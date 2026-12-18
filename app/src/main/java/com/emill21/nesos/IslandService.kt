@@ -1,6 +1,7 @@
 package com.emill21.nesos
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -55,18 +56,44 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         override fun media(): MediaWatcher? = media
     }
 
+    private var lastLevel = -1
+    private var plugged = false
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            val ctx = this@IslandService
             when (intent.action) {
-                Intent.ACTION_POWER_CONNECTED -> {
-                    val bm = getSystemService(BatteryManager::class.java)
-                    val level = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                    val pct = if (level >= 0) level * 100 / scale else -1
+                    plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+                    val prev = lastLevel
+                    lastLevel = pct
+                    view?.setBattery(plugged, pct)
+                    if (!isInitialStickyBroadcast && !plugged && prev > 0 && pct >= 0 &&
+                        Prefs.bool(ctx, Prefs.LOW_BATTERY)
+                    ) {
+                        val crossed = listOf(20, 10, 5).firstOrNull { prev > it && pct <= it }
+                        if (crossed != null) {
+                            view?.showAlert(AlertInfo(AlertKind.LOW_BATTERY, "Low battery", "$pct%", 0xFFFF453A.toInt()))
+                        }
+                    }
+                }
+                Intent.ACTION_POWER_CONNECTED -> if (Prefs.bool(ctx, Prefs.CHARGE_ALERT)) {
+                    val level = currentLevel()
                     view?.showAlert(
                         AlertInfo(AlertKind.CHARGING, "Charging", if (level >= 0) "$level%" else "", 0xFF34C759.toInt())
                     )
                 }
+                Intent.ACTION_POWER_DISCONNECTED -> if (Prefs.bool(ctx, Prefs.UNPLUG_ALERT)) {
+                    val level = currentLevel()
+                    view?.showAlert(
+                        AlertInfo(AlertKind.UNPLUGGED, "Unplugged", if (level >= 0) "$level%" else "", 0xFFB0B0B8.toInt())
+                    )
+                }
                 AudioManager.RINGER_MODE_CHANGED_ACTION -> {
-                    if (isInitialStickyBroadcast) return
+                    if (isInitialStickyBroadcast || !Prefs.bool(ctx, Prefs.RINGER_ALERT)) return
                     val mode = intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)
                     val info = when (mode) {
                         AudioManager.RINGER_MODE_SILENT -> AlertInfo(AlertKind.RINGER, "Silent", "On", 0xFFFF9F0A.toInt())
@@ -76,8 +103,19 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     }
                     info?.let { view?.showAlert(it) }
                 }
+                Intent.ACTION_SCREEN_OFF, Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> updateLock()
             }
         }
+    }
+
+    private fun currentLevel(): Int {
+        val bm = getSystemService(BatteryManager::class.java)
+        return bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+    }
+
+    private fun updateLock() {
+        val km = getSystemService(KeyguardManager::class.java)
+        view?.setLocked(km?.isKeyguardLocked == true)
     }
 
     override fun onServiceConnected() {
@@ -114,14 +152,20 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         IslandBus.onListenerConnected = { media?.start() }
 
         val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
         }
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
 
         Prefs.sp(this).registerOnSharedPreferenceChangeListener(this)
         updateGeometry()
+        updateLock()
     }
 
     private fun updateGeometry() {
@@ -159,9 +203,12 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     }
 
     fun demoCharging() {
-        val bm = getSystemService(BatteryManager::class.java)
-        val level = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 80
+        val level = currentLevel().takeIf { it >= 0 } ?: 80
         view?.showAlert(AlertInfo(AlertKind.CHARGING, "Charging", "$level%", 0xFF34C759.toInt()))
+    }
+
+    fun demoSilent() {
+        view?.showAlert(AlertInfo(AlertKind.RINGER, "Silent", "On", 0xFFFF9F0A.toInt()))
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}

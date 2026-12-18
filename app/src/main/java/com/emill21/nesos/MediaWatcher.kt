@@ -29,6 +29,9 @@ class MediaWatcher(
     private var lastRawArt: Bitmap? = null
     private var art: Bitmap? = null
     private var accent: Int = Color.WHITE
+    private var iconPkg: String? = null
+    private var appIcon: Bitmap? = null
+    private var appName: String = ""
 
     private val callback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = refresh()
@@ -109,6 +112,20 @@ class MediaWatcher(
             }
             accent = accentFrom(art)
         }
+        if (c.packageName != iconPkg) {
+            iconPkg = c.packageName
+            val pm = ctx.packageManager
+            appIcon = try {
+                pm.getApplicationIcon(c.packageName).toSquareBitmap((ctx.resources.displayMetrics.density * 40).toInt())
+            } catch (_: Exception) {
+                null
+            }
+            appName = try {
+                pm.getApplicationLabel(pm.getApplicationInfo(c.packageName, 0)).toString()
+            } catch (_: Exception) {
+                ""
+            }
+        }
         onChange(
             MediaInfo(
                 title = title,
@@ -121,6 +138,8 @@ class MediaWatcher(
                 positionTime = st?.lastPositionUpdateTime ?: 0L,
                 speed = st?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
                 pkg = c.packageName,
+                appIcon = appIcon,
+                appName = appName,
             )
         )
     }

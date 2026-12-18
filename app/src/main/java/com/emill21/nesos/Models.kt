@@ -24,6 +24,8 @@ data class MediaInfo(
     val positionTime: Long,
     val speed: Float,
     val pkg: String,
+    val appIcon: Bitmap? = null,
+    val appName: String = "",
 ) {
     fun currentPosition(): Long {
         val p = if (!playing) position
@@ -44,7 +46,7 @@ data class NotifInfo(
     val intent: PendingIntent?,
 )
 
-enum class AlertKind { CHARGING, RINGER }
+enum class AlertKind { CHARGING, UNPLUGGED, LOW_BATTERY, RINGER }
 
 data class AlertInfo(
     val kind: AlertKind,

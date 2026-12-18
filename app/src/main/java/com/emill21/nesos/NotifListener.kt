@@ -33,6 +33,7 @@ class NotifListener : NotificationListenerService() {
     private fun handle(sbn: StatusBarNotification, rankingMap: RankingMap?) {
         if (!Prefs.bool(this, Prefs.NOTIFICATIONS) || !Prefs.bool(this, Prefs.ENABLED)) return
         if (sbn.packageName == packageName) return
+        if (sbn.packageName in Prefs.set(this, Prefs.EXCLUDED)) return
         val n = sbn.notification
         if (sbn.isOngoing) return
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
@@ -49,6 +50,7 @@ class NotifListener : NotificationListenerService() {
             if (rankingMap.getRanking(sbn.key, ranking)) {
                 if (ranking.importance < NotificationManager.IMPORTANCE_DEFAULT) return
                 if (ranking.isSuspended) return
+                if (Prefs.bool(this, Prefs.RESPECT_DND) && !ranking.matchesInterruptionFilter()) return
             }
         }
 
@@ -58,10 +60,11 @@ class NotifListener : NotificationListenerService() {
         val ex = n.extras
         val title = (ex.getCharSequence(Notification.EXTRA_TITLE)
             ?: ex.getCharSequence(Notification.EXTRA_TITLE_BIG))?.toString()?.trim().orEmpty()
-        val text = (ex.getCharSequence(Notification.EXTRA_TEXT)
+        val rawText = (ex.getCharSequence(Notification.EXTRA_TEXT)
             ?: ex.getCharSequence(Notification.EXTRA_BIG_TEXT))?.toString()?.trim()
             ?.replace('\n', ' ').orEmpty()
-        if (title.isEmpty() && text.isEmpty()) return
+        val text = if (Prefs.bool(this, Prefs.NOTIF_TEXT)) rawText else ""
+        if (title.isEmpty() && rawText.isEmpty()) return
 
         val pm = packageManager
         val appName = try {
