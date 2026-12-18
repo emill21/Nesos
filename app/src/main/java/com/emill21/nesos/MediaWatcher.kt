@@ -1,0 +1,175 @@
+package com.emill21.nesos
+
+import android.app.ActivityOptions
+import android.content.ComponentName
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+
+/** Follows whatever app is playing music/video and exposes simple controls for it. */
+class MediaWatcher(
+    private val ctx: Context,
+    private val onChange: (MediaInfo?) -> Unit,
+) {
+    private val msm = ctx.getSystemService(MediaSessionManager::class.java)
+    private val component = ComponentName(ctx, NotifListener::class.java)
+    private val handler = Handler(Looper.getMainLooper())
+
+    private var controllers: List<MediaController> = emptyList()
+    private var active: MediaController? = null
+    private var started = false
+
+    private var lastRawArt: Bitmap? = null
+    private var art: Bitmap? = null
+    private var accent: Int = Color.WHITE
+
+    private val callback = object : MediaController.Callback() {
+        override fun onPlaybackStateChanged(state: PlaybackState?) = refresh()
+        override fun onMetadataChanged(metadata: MediaMetadata?) = refresh()
+        override fun onSessionDestroyed() = refresh()
+    }
+
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
+        setControllers(list ?: emptyList())
+    }
+
+    fun start() {
+        if (started) return
+        try {
+            msm.addOnActiveSessionsChangedListener(sessionsListener, component, handler)
+            setControllers(msm.getActiveSessions(component))
+            started = true
+        } catch (_: SecurityException) {
+            // Notification access not granted yet; we'll retry when the listener connects.
+        }
+    }
+
+    fun stop() {
+        try {
+            msm.removeOnActiveSessionsChangedListener(sessionsListener)
+        } catch (_: Exception) {
+        }
+        controllers.forEach { runCatching { it.unregisterCallback(callback) } }
+        controllers = emptyList()
+        active = null
+        started = false
+    }
+
+    private fun setControllers(list: List<MediaController>) {
+        controllers.forEach { runCatching { it.unregisterCallback(callback) } }
+        controllers = list
+        list.forEach { runCatching { it.registerCallback(callback, handler) } }
+        refresh()
+    }
+
+    private fun stateOf(c: MediaController): Int = c.playbackState?.state ?: PlaybackState.STATE_NONE
+
+    private fun refresh() {
+        val playing = controllers.firstOrNull { stateOf(it) == PlaybackState.STATE_PLAYING }
+        val keep = active?.let { a -> controllers.firstOrNull { it.sessionToken == a.sessionToken } }
+        val c = playing
+            ?: keep?.takeIf { stateOf(it) != PlaybackState.STATE_NONE && stateOf(it) != PlaybackState.STATE_STOPPED }
+            ?: controllers.firstOrNull {
+                stateOf(it) == PlaybackState.STATE_PAUSED || stateOf(it) == PlaybackState.STATE_BUFFERING
+            }
+        active = c
+        if (c == null) {
+            onChange(null)
+            return
+        }
+        val md = c.metadata
+        val st = c.playbackState
+        val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            ?: ""
+        if (title.isBlank()) {
+            onChange(null)
+            return
+        }
+        val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST)
+            ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+            ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+            ?: ""
+        val rawArt = md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        if (rawArt !== lastRawArt) {
+            lastRawArt = rawArt
+            art = try {
+                rawArt?.squareScaled(192)
+            } catch (_: Exception) {
+                null
+            }
+            accent = accentFrom(art)
+        }
+        onChange(
+            MediaInfo(
+                title = title,
+                artist = artist,
+                art = art,
+                accent = accent,
+                playing = st?.state == PlaybackState.STATE_PLAYING,
+                duration = md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
+                position = st?.position ?: 0L,
+                positionTime = st?.lastPositionUpdateTime ?: 0L,
+                speed = st?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
+                pkg = c.packageName,
+            )
+        )
+    }
+
+    fun playPause() {
+        val c = active ?: return
+        if (stateOf(c) == PlaybackState.STATE_PLAYING) c.transportControls.pause()
+        else c.transportControls.play()
+    }
+
+    fun next() {
+        active?.transportControls?.skipToNext()
+    }
+
+    fun previous() {
+        active?.transportControls?.skipToPrevious()
+    }
+
+    fun seekTo(ms: Long) {
+        active?.transportControls?.seekTo(ms)
+    }
+
+    fun openApp() {
+        val c = active ?: return
+        val pi = c.sessionActivity
+        if (pi != null) {
+            sendPendingIntent(ctx, pi)
+        } else {
+            ctx.packageManager.getLaunchIntentForPackage(c.packageName)?.let {
+                it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { ctx.startActivity(it) }
+            }
+        }
+    }
+}
+
+/** Opens a notification's / player's target, allowing the launch from our overlay. */
+fun sendPendingIntent(ctx: Context, pi: android.app.PendingIntent) {
+    try {
+        if (Build.VERSION.SDK_INT >= 34) {
+            val opts = ActivityOptions.makeBasic()
+            @Suppress("DEPRECATION")
+            opts.setPendingIntentBackgroundActivityStartMode(
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+            )
+            pi.send(ctx, 0, null, null, null, null, opts.toBundle())
+        } else {
+            pi.send()
+        }
+    } catch (_: Exception) {
+    }
+}

@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Nesos</string>
+    <string name="a11y_desc">Nesos draws the Dynamic Island around your front camera. It does not read your screen or what you type; it only needs this permission to draw over the status bar.</string>
+</resources>
