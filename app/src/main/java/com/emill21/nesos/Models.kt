@@ -46,7 +46,6 @@ data class LiveAction(val title: String, val intent: PendingIntent)
 data class MediaAction(val action: String, val name: String, val icon: Bitmap?)
 
 /** The volume pill: which stream and where it is. */
-data class VolumeInfo(val stream: Int, val level: Int, val max: Int, val label: String)
 
 data class QueueEntry(
     val id: Long,

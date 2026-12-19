@@ -67,12 +67,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         fun weather(): WeatherNow?
         fun cameraInUse(): Boolean
         fun micInUse(): Boolean
-        /** Change brightness by a fraction (-1..1); returns the new level 0..1 or -1 if not allowed. */
-        fun nudgeBrightness(delta: Float): Float
         fun openReply(n: NotifInfo, action: NotifAction)
     }
 
-    private enum class Kind { HIDDEN, IDLE, BATTERY, MEDIA, LIVE, SPLIT, ALERT, NOTIF, PLAYER, BATTERY_INFO, CALL, HUD }
+    private enum class Kind { HIDDEN, IDLE, BATTERY, MEDIA, LIVE, SPLIT, ALERT, NOTIF, PLAYER, BATTERY_INFO, CALL }
     private enum class Btn { NONE, PREV, PLAY, NEXT }
 
     /** w/h/r/alpha = geometry; cw/ch = the size its content is laid out for. */
@@ -143,7 +141,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var playerActions = true
     private var outputChip = true
     private var privacyDots = true
-    private var swipeBrightness = false
     private var holeCx = 0f
     private var holeCy = 0f
     private var holeR = 0f
@@ -241,9 +238,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private val actionHits = ArrayList<Pair<RectF, String>>()
     private var callKey: String? = null
     private val callHits = ArrayList<Pair<RectF, LiveAction>>()
-    private var hudX0 = 0f
-    private var hudX1 = 1f
-    private var hudDragging = false
     private var scrollAccum = 0f
     private var volDragging = false
     private val hitQueueBtn = RectF()
@@ -405,7 +399,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         playerActions = Prefs.bool(c, Prefs.PLAYER_ACTIONS)
         outputChip = Prefs.bool(c, Prefs.OUTPUT_CHIP)
         privacyDots = Prefs.bool(c, Prefs.PRIVACY_DOTS)
-        swipeBrightness = Prefs.bool(c, Prefs.SWIPE_BRIGHTNESS)
         textScale = Prefs.float(c, Prefs.TEXT_SCALE).coerceIn(0.7f, 1.5f)
         val family = when (Prefs.str(c, Prefs.FONT)) {
             "condensed" -> "sans-serif-condensed"
@@ -578,40 +571,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         showTransient(info, notifMs)
     }
 
-    /** The volume / brightness slider that drops down from the island. */
-    fun showHud(v: VolumeInfo) {
-        if (!enabled) return
-        val fresh = transient !is VolumeInfo
-        transient = v
-        transientAt = now()
-        main.removeCallbacks(clearTransient)
-        main.postDelayed(clearTransient, 1800L)
-        evaluate()
-        if (fresh) buzz()
-        invalidate()
-    }
-
-    private fun hudSet(x: Float) {
-        val v = transient as? VolumeInfo ?: return
-        val f = ((x - hudX0) / max(1f, hudX1 - hudX0)).coerceIn(0f, 1f)
-        main.removeCallbacks(clearTransient)
-        main.postDelayed(clearTransient, 1800L)
-        if (v.stream < 0) {
-            val cur = v.level / 255f
-            val lvl = host.nudgeBrightness(f - cur)
-            if (lvl >= 0f) transient = v.copy(level = (lvl * 255).roundToInt())
-        } else {
-            val lvl = (f * v.max).roundToInt()
-            try {
-                audioMgr?.setStreamVolume(v.stream, lvl, 0)
-            } catch (_: Exception) {
-            }
-            transient = v.copy(level = audioMgr?.getStreamVolume(v.stream) ?: lvl)
-        }
-        to = Shape(to.kind, to.w, to.h, to.r, to.alpha, transient, to.cw, to.ch, to.y)
-        if (!animating) from = to
-        invalidate()
-    }
 
     /** For the app's "Live now" card. */
     fun liveSummary(): List<String> = live.values.filter { it.key !in dismissedLive }.map { l ->
@@ -821,10 +780,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         if (card == Kind.PLAYER && m != null) {
             val h = playerHeight()
             return Shape(Kind.PLAYER, fullWidth(), h, cardR(h), 1f, m, y = cy)
-        }
-        if (tr is VolumeInfo) {
-            val h = dp(56f)
-            return Shape(Kind.HUD, min(fullWidth(), dp(320f)), h, h / 2, 1f, tr, y = cy)
         }
         if (card == Kind.BATTERY_INFO) {
             val h = batteryCardHeight()
@@ -1615,49 +1570,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
     }
 
-    /** Volume or brightness slider. */
-    private fun drawHud(c: Canvas, r: RectF, v: VolumeInfo, a: Float, record: Boolean) {
-        val pad = dp(18f)
-        val cy = r.centerY()
-        val iconX = r.left + pad + dp(8f)
-        if (v.stream < 0) {
-            fill.color = alphaOf(0xFFFFD60A.toInt(), a)
-            c.drawCircle(iconX, cy, dp(5f), fill)
-            strokePaint.color = alphaOf(0xFFFFD60A.toInt(), a)
-            strokePaint.strokeWidth = dp(1.6f)
-            for (i in 0 until 8) {
-                val ang = i * PI.toFloat() / 4
-                c.drawLine(iconX + cos(ang) * dp(7.5f), cy + sin(ang) * dp(7.5f), iconX + cos(ang) * dp(10f), cy + sin(ang) * dp(10f), strokePaint)
-            }
-        } else {
-            drawSpeaker(c, iconX - dp(2f), cy, dp(7f), if (v.level == 0) 0 else 2, alphaOf(Color.WHITE, a))
-        }
-        text.typeface = bold
-        text.textSize = sp(13f)
-        text.color = alphaOf(Color.WHITE, a)
-        text.textAlign = Paint.Align.RIGHT
-        val pct = if (v.max > 0) (v.level * 100 / v.max) else 0
-        c.drawText("$pct", r.right - pad, cy - (text.ascent() + text.descent()) / 2, text)
-        text.textAlign = Paint.Align.LEFT
-        val x0 = iconX + dp(20f)
-        val x1 = r.right - pad - dp(34f)
-        val bh = dp(8f)
-        fill.color = alphaOf(Color.WHITE, a * 0.2f)
-        tmp2.set(x0, cy - bh / 2, x1, cy + bh / 2)
-        c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
-        val f = if (v.max > 0) v.level / v.max.toFloat() else 0f
-        fill.color = alphaOf(if (v.stream < 0) 0xFFFFD60A.toInt() else Color.WHITE, a)
-        tmp2.set(x0, cy - bh / 2, x0 + max(bh, (x1 - x0) * f), cy + bh / 2)
-        c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
-        text.typeface = medium
-        text.textSize = sp(11f)
-        text.color = alphaOf(Color.WHITE, a * 0.55f)
-        c.drawText(v.label, x0, cy - bh / 2 - dp(6f), text)
-        if (record) {
-            hudX0 = x0
-            hudX1 = x1
-        }
-    }
 
     private fun drawBubble(c: Canvas, isl: RectF, camTop: Float, p: Float, a: Float) {
         val d = barH
@@ -1766,7 +1678,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             }
             Kind.BATTERY_INFO -> drawBatteryCard(c, r, alpha)
             Kind.CALL -> (s.payload as? LiveActivity)?.let { drawCallCard(c, r, live[it.key] ?: it, alpha, record) }
-            Kind.HUD -> (s.payload as? VolumeInfo)?.let { drawHud(c, r, it, alpha, record) }
             Kind.IDLE, Kind.HIDDEN -> Unit
         }
         c.restore()
@@ -3464,15 +3375,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             buzz()
         }
 
-        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
-            // Sideways drag on the resting island or a pill: brightness.
-            if (!swipeBrightness || abs(distanceX) < abs(distanceY)) return false
-            if (to.kind !in setOf(Kind.IDLE, Kind.MEDIA, Kind.LIVE, Kind.SPLIT, Kind.BATTERY, Kind.HUD)) return false
-            val lvl = host.nudgeBrightness(-distanceX / dp(260f))
-            if (lvl >= 0f) showHud(VolumeInfo(-1, (lvl * 255).roundToInt(), 255, "Brightness"))
-            return true
-        }
-
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
             if (abs(velocityY) < abs(velocityX)) return false
             if (velocityY < 0) {
@@ -3483,7 +3385,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                         (to.payload as? LiveActivity)?.let { if (it.incoming) dismissedLive.add(it.key) }
                         closeCard()
                     }
-                    Kind.HUD -> dismissTransient()
                     else -> Unit
                 }
             } else if (to.kind == Kind.MEDIA || to.kind == Kind.SPLIT || (to.kind == Kind.IDLE && media != null && showMedia)) {
@@ -3581,7 +3482,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 }
                 closeCard()
             }
-            Kind.HUD -> Unit
             Kind.NOTIF -> {
                 val n = to.payload as? NotifInfo
                 val hit = notifHits.firstOrNull { it.first.contains(x, y) }
@@ -3677,11 +3577,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     pressTarget = if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.NOTIF) 0.985f else 0.94f
                     invalidate()
                 }
-                if (to.kind == Kind.HUD) {
-                    hudDragging = true
-                    hudSet(e.x)
-                    return true
-                }
                 if (to.kind == Kind.PLAYER && !animating) {
                     if (!hitVol.isEmpty && hitVol.contains(e.x, e.y)) {
                         volDragging = true
@@ -3713,9 +3608,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             }
             MotionEvent.ACTION_MOVE -> if (bubDown) {
                 return true
-            } else if (hudDragging) {
-                hudSet(e.x)
-                return true
             } else if (volDragging) {
                 setVolumeAt(e.x)
                 invalidate()
@@ -3733,10 +3625,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 }
                 pressTarget = 1f
                 invalidate()
-                if (hudDragging) {
-                    hudDragging = false
-                    return true
-                }
                 if (volDragging) {
                     setVolumeAt(e.x)
                     volDragging = false
@@ -3755,7 +3643,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             }
             MotionEvent.ACTION_CANCEL -> {
                 bubDown = false
-                hudDragging = false
                 volDragging = false
                 scrubbing = false
                 pressed = Btn.NONE

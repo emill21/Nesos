@@ -154,29 +154,3 @@ object Lyrics {
     }
 }
 
-// ---------------------------------------------------------------- Brightness
-
-/**
- * Android's brightness slider isn't linear: it uses a curve so each step looks even
- * to your eye. These are the same formulas, so Nesos's slider matches the system one.
- */
-object Bright {
-    private const val R = 0.5f
-    private const val A = 0.17883277f
-    private const val B = 0.28466892f
-    private const val C = 0.55991073f
-
-    /** 0..255 setting value -> 0..1 slider position. */
-    fun linearToPerceived(linear: Int): Float {
-        val n = (linear.coerceIn(1, 255) - 1) / 254f * 12f
-        val g = if (n <= 1f) kotlin.math.sqrt(n) * R else A * kotlin.math.ln(n - B) + C
-        return g.coerceIn(0f, 1f)
-    }
-
-    /** 0..1 slider position -> 0..255 setting value. */
-    fun perceivedToLinear(p: Float): Int {
-        val v = p.coerceIn(0f, 1f)
-        val ret = if (v <= R) (v / R) * (v / R) else kotlin.math.exp((v - C) / A) + B
-        return (1 + (ret / 12f).coerceIn(0f, 1f) * 254f).toInt().coerceIn(1, 255)
-    }
-}

@@ -93,10 +93,6 @@ object Prefs {
     const val WEATHER_LAT = "weather_lat"
     const val WEATHER_LON = "weather_lon"
     const val WEATHER_PLACE = "weather_place"
-    const val VOLUME_PANEL = "volume_panel"
-    const val VOL_POS = "vol_pos"
-    const val VOL_SIDE = "vol_side"               // right | left
-    const val SWIPE_BRIGHTNESS = "swipe_brightness"
     const val PRIVACY_DOTS = "privacy_dots"
     const val SKIN = "skin"                       // classic | neon | glass | rainbow
     const val LYRICS = "lyrics"
@@ -144,7 +140,7 @@ object Prefs {
         RESPECT_DND to true, PRIVATE_LOCK to true,
         LIVE_TIMERS to true, LIVE_PROGRESS to true, LIVE_FIRST to true, HIDE_SYSTEM_CHIP to true,
         LIVE_NAV to true, LIVE_CALLS to true, LIVE_RECORD to true, COUNTDOWN_ON to false, WEATHER_ON to false, RAIN_ALERT to true,
-        VOLUME_PANEL to false, SWIPE_BRIGHTNESS to false, PRIVACY_DOTS to true, LYRICS to true, PLAYER_ACTIONS to true, OUTPUT_CHIP to true,
+        PRIVACY_DOTS to true, LYRICS to true, PLAYER_ACTIONS to true, OUTPUT_CHIP to true,
         CHARGE_ALERT to true, UNPLUG_ALERT to false, FULL_ALERT to true, LOW_BATTERY to true, CHARGE_PILL to false,
         BATTERY_DETAILS to true,
         RINGER_ALERT to true, DND_ALERT to true, TORCH_ALERT to true, NET_ALERT to false, HEADSET_ALERT to true, BT_ALERT to false,
@@ -153,7 +149,7 @@ object Prefs {
     )
 
     val floatDefaults = mapOf(
-        TEXT_SCALE to 1f, CARD_RADIUS to 40f, DROP_GAP to 8f, VOL_POS to 0.36f,
+        TEXT_SCALE to 1f, CARD_RADIUS to 40f, DROP_GAP to 8f,
         WIDTH to 80f, HEIGHT to 30f, OFFSET_X to 0f, OFFSET_Y to 0f, MUSIC_EXTRA to 14f, EDGE_MARGIN to 10f, ICON_GAP to 6f,
         ANIM_SPEED to 1f,
         PLAYER_SECONDS to 10f, PAUSE_LINGER to 20f,
@@ -164,7 +160,7 @@ object Prefs {
 
     val stringDefaults = mapOf(
         OUTLINE to "none", ISLAND_COLOR to "black", FONT to "default", BUBBLE_SIDE to "auto", TWO_MODE to "split", ACCENT to "auto", IDLE_SHOWS to "nothing",
-        APP_THEME to "system", SKIN to "classic", VOL_SIDE to "right", COUNTDOWN_LABEL to "Countdown", COUNTDOWN_AT to "0", WEATHER_LAT to "", WEATHER_LON to "", WEATHER_PLACE to "", APP_COLORS to "wallpaper", PLAYER_BG to "blur", PLAYER_STYLE to "classic", PILL_RIGHT to "wave",
+        APP_THEME to "system", SKIN to "classic", COUNTDOWN_LABEL to "Countdown", COUNTDOWN_AT to "0", WEATHER_LAT to "", WEATHER_LON to "", WEATHER_PLACE to "", APP_COLORS to "wallpaper", PLAYER_BG to "blur", PLAYER_STYLE to "classic", PILL_RIGHT to "wave",
         ANIM_STYLE to "smooth", CONTENT_ANIM to "fade",
         WAVE_STYLE to "bars", TAP_MUSIC to "player",
         TEMP_UNIT to "f",

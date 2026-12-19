@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WbSunny
@@ -144,7 +145,7 @@ fun HomeTab(pad: PaddingValues, resumeTick: Int, open: (Page) -> Unit, goTab: (T
                 QuickTile("Weather", Icons.Rounded.WbSunny, Prefs.WEATHER_ON, Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile("Volume", Icons.Rounded.VolumeUp, Prefs.VOLUME_PANEL, Modifier.weight(1f))
+                QuickTile("Privacy dots", Icons.Rounded.Videocam, Prefs.PRIVACY_DOTS, Modifier.weight(1f))
                 QuickTile("Haptics", Icons.Rounded.Vibration, Prefs.HAPTICS, Modifier.weight(1f))
             }
         }
@@ -505,8 +506,6 @@ val searchIndex = listOf(
     SearchItem("Weather", "rain temperature forecast", Page.WEATHER),
     SearchItem("Flashlight, headphones, Bluetooth", "torch alerts devices", Page.ALERTS),
     SearchItem("Ring mode", "silent vibrate", Page.ALERTS),
-    SearchItem("Volume slider", "volume buttons side", Page.PHONE),
-    SearchItem("Brightness swipe", "brightness", Page.PHONE),
     SearchItem("Camera and mic dots", "privacy indicator", Page.PHONE),
     SearchItem("When to hide", "landscape fullscreen lock shade apps", Page.BEHAVIOUR),
     SearchItem("Haptics", "vibration feel", Page.BEHAVIOUR),

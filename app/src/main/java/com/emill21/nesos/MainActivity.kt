@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.ColorScheme
@@ -188,7 +189,7 @@ enum class Page(val title: String, val subtitle: String, val icon: ImageVector, 
     BATTERY("Battery & charging", "Charging card, alerts, live stats", Icons.Rounded.BatteryChargingFull, Color(0xFF34B87A)),
     ALERTS("System alerts", "Ring mode, flashlight, Bluetooth", Icons.Rounded.Campaign, Color(0xFF2FB4C2)),
     WEATHER("Weather", "Temperature and rain alerts", Icons.Rounded.WbSunny, Color(0xFFF5B83D)),
-    PHONE("Phone controls", "Volume, brightness, camera & mic dots", Icons.Rounded.VolumeUp, Color(0xFF5E9CF2)),
+    PHONE("Privacy", "Camera & mic dots", Icons.Rounded.Videocam, Color(0xFF5E9CF2)),
     BEHAVIOUR("Behaviour", "When to hide, haptics", Icons.Rounded.Tune, Color(0xFF7C8796)),
     GESTURES("Gestures", "Tap, double-tap, long-press", Icons.Rounded.TouchApp, Color(0xFF4FA3E8)),
     ABOUT("About & help", "Permissions, app theme, reset", Icons.Rounded.Info, Color(0xFF8E8E93)),

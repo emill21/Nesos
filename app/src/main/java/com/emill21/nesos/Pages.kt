@@ -617,46 +617,6 @@ private fun WeatherPage() {
 
 @Composable
 private fun PhonePage() {
-    val ctx = LocalContext.current
-    var canWrite by remember { mutableStateOf(android.provider.Settings.System.canWrite(ctx)) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1000)
-            canWrite = android.provider.Settings.System.canWrite(ctx)
-        }
-    }
-    Section("Volume") {
-        PrefSwitch(
-            "Island volume slider",
-            "Pressing the volume buttons squeezes a slider out right beside them, instead of Android's panel",
-            Prefs.VOLUME_PANEL,
-        )
-        RowDivider()
-        PrefChoice("Buttons are on the", Prefs.VOL_SIDE, listOf("right" to "Right side", "left" to "Left side"))
-        RowDivider()
-        PrefSlider("Line it up with your buttons", Prefs.VOL_POS, 0.15f..0.75f, desc = "Press a volume button and move this until the slider sits beside it") {
-            "${(it * 100).roundToInt()}% down"
-        }
-        Hint(
-            "Hold a volume button to keep going faster. Drag the slider, tap the speaker to mute, and tap the bell for ring, vibrate or silent.",
-            Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp),
-        )
-        Hint(
-            "After turning this on, switch Nesos off and on under Accessibility once so it can use the volume buttons.",
-            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
-        )
-    }
-    Section("Brightness") {
-        PrefSwitch("Swipe for brightness", "Drag sideways on the island to change screen brightness", Prefs.SWIPE_BRIGHTNESS)
-        if (!canWrite) {
-            ActionRow("Allow brightness changes", "Android asks you to allow this once", "Allow") {
-                ctx.startActivity(
-                    Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${ctx.packageName}"))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }
-        }
-    }
     Section("Privacy") {
         PrefSwitch("Camera & mic dots", "A green dot when an app uses the camera, orange for the microphone", Prefs.PRIVACY_DOTS)
     }

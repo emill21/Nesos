@@ -162,115 +162,6 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         main.postDelayed(countdownDone, at - now)
     }
 
-    // ---- volume slider beside the buttons ----
-    private var volView: VolumeView? = null
-    private val volLp = WindowManager.LayoutParams()
-    private var repeatDir = 0
-    private var repeatGap = 110L
-    private val repeater = object : Runnable {
-        override fun run() {
-            if (repeatDir == 0) return
-            stepVolume(repeatDir)
-            repeatGap = max(28L, (repeatGap * 0.8f).toLong())
-            main.postDelayed(this, repeatGap)
-        }
-    }
-
-    private fun addVolumeWindow() {
-        val windowManager = wm ?: return
-        val vv = VolumeView(this) { touchable ->
-            volLp.flags = if (touchable) volLp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-            else volLp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            volView?.let { runCatching { wm?.updateViewLayout(it, volLp) } }
-        }
-        volLp.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-        volLp.format = PixelFormat.TRANSLUCENT
-        volLp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
-        volLp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        volLp.fitInsetsTypes = 0
-        volLp.title = "Nesos volume"
-        try {
-            windowManager.addView(vv, volLp)
-            volView = vv
-        } catch (_: Exception) {
-        }
-        placeVolumeWindow()
-    }
-
-    private fun placeVolumeWindow() {
-        val vv = volView ?: return
-        val dens = resources.displayMetrics.density
-        val right = Prefs.str(this, Prefs.VOL_SIDE) != "left"
-        vv.side = if (right) 1 else -1
-        volLp.gravity = Gravity.TOP or (if (right) Gravity.END else Gravity.START)
-        volLp.width = (270 * dens).toInt()
-        volLp.height = (400 * dens).toInt()
-        volLp.x = 0
-        val centerY = (screenH * Prefs.float(this, Prefs.VOL_POS)).toInt()
-        volLp.y = max(0, centerY - volLp.height / 2 + (24 * dens).toInt())
-        runCatching { wm?.updateViewLayout(vv, volLp) }
-    }
-
-    private fun stepVolume(dir: Int) {
-        val am = getSystemService(AudioManager::class.java) ?: return
-        val stream = when {
-            am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION -> AudioManager.STREAM_VOICE_CALL
-            am.isMusicActive -> AudioManager.STREAM_MUSIC
-            else -> AudioManager.STREAM_RING
-        }
-        val before = am.getStreamVolume(stream)
-        try {
-            am.adjustStreamVolume(stream, if (dir > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
-        } catch (_: SecurityException) {
-            // Turning the ringer all the way down needs Do Not Disturb access; stay at the lowest step.
-        }
-        val after = am.getStreamVolume(stream)
-        if (after != before && Prefs.bool(this, Prefs.HAPTICS)) {
-            try {
-                getSystemService(android.os.Vibrator::class.java)?.vibrate(
-                    android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_TICK)
-                )
-            } catch (_: Exception) {
-            }
-        }
-        val label = when (stream) {
-            AudioManager.STREAM_MUSIC -> "Media"
-            AudioManager.STREAM_VOICE_CALL -> "Call"
-            else -> "Ring"
-        }
-        volView?.show(stream, after, am.getStreamMaxVolume(stream), label, dir, after != before)
-    }
-
-    // ---- volume buttons ----
-    override fun onKeyEvent(event: KeyEvent): Boolean {
-        val code = event.keyCode
-        if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return false
-        if (!Prefs.bool(this, Prefs.VOLUME_PANEL) || !Prefs.bool(this, Prefs.ENABLED)) return false
-        val pm = getSystemService(PowerManager::class.java)
-        if (pm?.isInteractive != true) return false
-        val dir = if (code == KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
-        when (event.action) {
-            KeyEvent.ACTION_DOWN -> {
-                if (event.repeatCount > 0) return true // we run our own, faster repeat
-                stepVolume(dir)
-                repeatDir = dir
-                repeatGap = 110L
-                main.removeCallbacks(repeater)
-                main.postDelayed(repeater, 380L) // hold to keep going, speeding up
-            }
-            KeyEvent.ACTION_UP -> {
-                repeatDir = 0
-                main.removeCallbacks(repeater)
-            }
-        }
-        return true
-    }
 
 
     private var lastMedia: MediaInfo? = null
@@ -406,22 +297,6 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
         override fun micInUse(): Boolean = micOn
 
-        override fun nudgeBrightness(delta: Float): Float {
-            if (!Settings.System.canWrite(this@IslandService)) return -1f
-            return try {
-                val cr = contentResolver
-                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
-                // Work in the same "feels even" scale as Android's own brightness slider,
-                // so half way looks like half brightness instead of nearly full.
-                val linear = Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS, 128)
-                val cur = Bright.linearToPerceived(linear)
-                val next = (cur + delta).coerceIn(0f, 1f)
-                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, Bright.perceivedToLinear(next))
-                next
-            } catch (_: Exception) {
-                -1f
-            }
-        }
 
         override fun toggleTorch() {
             val id = torchId ?: return
@@ -752,7 +627,6 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         } catch (_: Exception) {
         }
         main.postDelayed(weatherLoop, 1500L)
-        addVolumeWindow()
         updateCountdown()
 
         Prefs.sp(this).registerOnSharedPreferenceChangeListener(this)
@@ -794,7 +668,6 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         view?.prefsChanged()
         updateAudio()
         when (key) {
-            Prefs.VOL_POS, Prefs.VOL_SIDE -> placeVolumeWindow()
             Prefs.COUNTDOWN_ON, Prefs.COUNTDOWN_AT, Prefs.COUNTDOWN_LABEL -> updateCountdown()
             Prefs.WEATHER_ON, Prefs.WEATHER_LAT, Prefs.WEATHER_LON, Prefs.TEMP_UNIT -> refreshWeather()
         }
@@ -893,7 +766,5 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         view = null
         touchView?.let { t -> runCatching { wm?.removeView(t) } }
         touchView = null
-        volView?.let { v -> runCatching { wm?.removeView(v) } }
-        volView = null
     }
 }
