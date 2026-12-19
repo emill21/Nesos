@@ -92,6 +92,8 @@ object Prefs {
     const val WEATHER_LON = "weather_lon"
     const val WEATHER_PLACE = "weather_place"
     const val VOLUME_PANEL = "volume_panel"
+    const val VOL_POS = "vol_pos"
+    const val VOL_SIDE = "vol_side"               // right | left
     const val SWIPE_BRIGHTNESS = "swipe_brightness"
     const val PRIVACY_DOTS = "privacy_dots"
     const val SKIN = "skin"                       // classic | neon | glass | rainbow
@@ -149,7 +151,7 @@ object Prefs {
     )
 
     val floatDefaults = mapOf(
-        TEXT_SCALE to 1f, CARD_RADIUS to 40f, DROP_GAP to 8f,
+        TEXT_SCALE to 1f, CARD_RADIUS to 40f, DROP_GAP to 8f, VOL_POS to 0.36f,
         WIDTH to 80f, HEIGHT to 30f, OFFSET_X to 0f, OFFSET_Y to 0f, MUSIC_EXTRA to 14f, EDGE_MARGIN to 10f, ICON_GAP to 6f,
         ANIM_SPEED to 1f,
         PLAYER_SECONDS to 10f, PAUSE_LINGER to 20f,
@@ -160,7 +162,7 @@ object Prefs {
 
     val stringDefaults = mapOf(
         OUTLINE to "none", ISLAND_COLOR to "black", FONT to "default", BUBBLE_SIDE to "auto", TWO_MODE to "split", ACCENT to "auto", IDLE_SHOWS to "nothing",
-        APP_THEME to "system", SKIN to "classic", COUNTDOWN_LABEL to "Countdown", COUNTDOWN_AT to "0", WEATHER_LAT to "", WEATHER_LON to "", WEATHER_PLACE to "", APP_COLORS to "wallpaper", PLAYER_BG to "blur", PILL_RIGHT to "wave",
+        APP_THEME to "system", SKIN to "classic", VOL_SIDE to "right", COUNTDOWN_LABEL to "Countdown", COUNTDOWN_AT to "0", WEATHER_LAT to "", WEATHER_LON to "", WEATHER_PLACE to "", APP_COLORS to "wallpaper", PLAYER_BG to "blur", PILL_RIGHT to "wave",
         ANIM_STYLE to "smooth", CONTENT_ANIM to "fade",
         WAVE_STYLE to "bars", TAP_MUSIC to "player",
         TEMP_UNIT to "f",

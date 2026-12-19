@@ -396,6 +396,12 @@ class NotifListener : NotificationListenerService() {
                 appIcon = appIcon,
                 iconIsAvatar = large != null,
                 intent = n.contentIntent,
+                actions = n.actions?.mapNotNull { act ->
+                    val pi = act.actionIntent ?: return@mapNotNull null
+                    val ri = act.remoteInputs?.firstOrNull { it.allowFreeFormInput }
+                    NotifAction(act.title?.toString() ?: "", pi, ri)
+                }?.take(3) ?: emptyList(),
+                accent = accentFrom(appIcon),
             )
         )
     }

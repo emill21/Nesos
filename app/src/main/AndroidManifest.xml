@@ -39,6 +39,15 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ReplyActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:windowSoftInputMode="adjustResize|stateVisible" />
+
         <service
             android:name=".IslandService"
             android:exported="true"

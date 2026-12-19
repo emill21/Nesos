@@ -69,6 +69,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         fun micInUse(): Boolean
         /** Change brightness by a fraction (-1..1); returns the new level 0..1 or -1 if not allowed. */
         fun nudgeBrightness(delta: Float): Float
+        fun openReply(n: NotifInfo, action: NotifAction)
     }
 
     private enum class Kind { HIDDEN, IDLE, BATTERY, MEDIA, LIVE, SPLIT, ALERT, NOTIF, PLAYER, BATTERY_INFO, CALL, HUD }
@@ -796,7 +797,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             return Shape(Kind.BATTERY_INFO, fullWidth(), h, cardR(h), 1f, "battery", y = cy)
         }
         if (tr is NotifInfo) {
-            val h = barH + if (tr.text.isNotEmpty()) dp(64f) * (0.8f + 0.2f * textScale) else dp(44f)
+            val h = notifHeight(tr)
             return Shape(Kind.NOTIF, fullWidth(), h, cardR(h), 1f, tr, y = cy)
         }
         if (tr is AlertInfo) {
@@ -1216,7 +1217,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
         val m = media
         val liveContent = (to.kind == Kind.MEDIA && m?.playing == true && (waveform || spinArt)) ||
-            to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.LIVE || to.kind == Kind.CALL ||
+            to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.LIVE || to.kind == Kind.CALL || to.kind == Kind.NOTIF ||
             (to.kind == Kind.ALERT && (to.payload as? AlertInfo)?.kind == AlertKind.UNLOCK) ||
             (bubTarget > 0f && (bubKind == Kind.LIVE || bubKind == Kind.MEDIA))
         if (animating) {
@@ -1717,7 +1718,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 (s.payload as? Pair<Pair<Kind, Any>, Pair<Kind, Any>>)?.let { drawSplit(c, r, it, alpha) }
             }
             Kind.ALERT -> (s.payload as? AlertInfo)?.let { drawAlert(c, r, it, alpha) }
-            Kind.NOTIF -> (s.payload as? NotifInfo)?.let { drawNotif(c, r, it, alpha) }
+            Kind.NOTIF -> (s.payload as? NotifInfo)?.let { drawNotif(c, r, it, alpha, record) }
             Kind.PLAYER -> (s.payload as? MediaInfo)?.let { drawPlayer(c, r, media ?: it, alpha, record) }
             Kind.BATTERY_INFO -> drawBatteryCard(c, r, alpha)
             Kind.CALL -> (s.payload as? LiveActivity)?.let { drawCallCard(c, r, live[it.key] ?: it, alpha, record) }
@@ -2055,16 +2056,72 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
     }
 
-    private fun drawNotif(c: Canvas, r: RectF, n: NotifInfo, a: Float) {
-        val iconS = dp(44f)
-        val ix = r.left + dp(16f)
-        val bodyTop = r.top + barH * 0.55f
-        val iy = bodyTop + (r.bottom - bodyTop - iconS) / 2
-        val iconRect = RectF(ix, iy, ix + iconS, iy + iconS)
+    private val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val notifHits = ArrayList<Pair<RectF, NotifAction>>()
+
+    private fun notifTextWidth(): Float = fullWidth() - 2 * dp(16f) - dp(48f) - dp(12f)
+
+    private fun bodyLayout(textStr: String, width: Int): android.text.StaticLayout {
+        bodyPaint.typeface = regular
+        bodyPaint.textSize = sp(14f)
+        return android.text.StaticLayout.Builder.obtain(textStr, 0, textStr.length, bodyPaint, max(1, width))
+            .setMaxLines(2)
+            .setEllipsize(TextUtils.TruncateAt.END)
+            .setLineSpacing(0f, 1.05f)
+            .build()
+    }
+
+    /** Card height from its real content: header, title, up to two lines, buttons. */
+    private fun notifHeight(n: NotifInfo): Float {
+        val pad = dp(16f)
+        val topInset = if (dropCards) 0f else barH * 0.85f
+        val titleH = sp(16f) * 1.25f
+        val bodyH = if (n.text.isNotEmpty()) bodyLayout(n.text, notifTextWidth().toInt()).height.toFloat() else 0f
+        val content = max(dp(48f), titleH + bodyH + dp(2f))
+        val actionsH = if (n.actions.isNotEmpty()) dp(12f) + dp(38f) else 0f
+        return topInset + pad + dp(20f) + dp(10f) + content + actionsH + pad + dp(4f)
+    }
+
+    private fun agoLabel(t: Long): String {
+        val s = (System.currentTimeMillis() - t) / 1000
+        return when {
+            s < 60 -> "now"
+            s < 3600 -> "${s / 60}m ago"
+            else -> "${s / 3600}h ago"
+        }
+    }
+
+    /** Notification card: app row, sender picture, title, two lines, buttons, and a line that runs down. */
+    private fun drawNotif(c: Canvas, r: RectF, n: NotifInfo, a: Float, record: Boolean = true) {
+        val pad = dp(16f)
+        drawTint(c, r, n.accent, a * 0.55f)
+        val top0 = r.top + (if (dropCards) 0f else barH * 0.85f) + pad
+
+        // App row.
+        val small = n.appIcon
+        val hx = r.left + pad
+        if (small != null) drawBitmapRounded(c, small, RectF(hx, top0 + dp(1f), hx + dp(18f), top0 + dp(19f)), dp(5f), a)
+        text.typeface = medium
+        text.textSize = sp(12.5f)
+        text.color = alphaOf(Color.WHITE, a * 0.62f)
+        val rowBase = top0 + dp(10f) - (text.ascent() + text.descent()) / 2
+        val time = agoLabel(n.postedAt)
+        val timeW = text.measureText(time)
+        if (showAppName) {
+            val app = TextUtils.ellipsize(n.appName, text, max(0f, r.right - pad - timeW - dp(12f) - (hx + dp(26f))), TextUtils.TruncateAt.END)
+            c.drawText(app, 0, app.length, hx + dp(26f), rowBase, text)
+        }
+        text.textAlign = Paint.Align.RIGHT
+        c.drawText(time, r.right - pad, rowBase, text)
+        text.textAlign = Paint.Align.LEFT
+
+        // Picture + words.
+        val c0 = top0 + dp(30f)
+        val iconS = dp(48f)
+        val iconRect = RectF(r.left + pad, c0, r.left + pad + iconS, c0 + iconS)
         val bmp = n.icon
         if (bmp != null) {
-            drawBitmapRounded(c, bmp, iconRect, if (n.iconIsAvatar) iconS / 2 else dp(12f), a)
-            val small = n.appIcon
+            drawBitmapRounded(c, bmp, iconRect, if (n.iconIsAvatar) iconS / 2 else dp(13f), a)
             if (n.iconIsAvatar && small != null) {
                 val ss = dp(18f)
                 val badge = RectF(iconRect.right - ss + dp(3f), iconRect.bottom - ss + dp(3f), iconRect.right + dp(3f), iconRect.bottom + dp(3f))
@@ -2073,41 +2130,59 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 drawBitmapRounded(c, small, badge, ss / 2, a)
             }
         } else {
-            fill.color = alphaOf(0xFF3A3A3C.toInt(), a)
-            c.drawRoundRect(iconRect, dp(12f), dp(12f), fill)
+            fill.color = alphaOf(n.accent, a * 0.5f)
+            c.drawRoundRect(iconRect, dp(13f), dp(13f), fill)
         }
-
         val tx = iconRect.right + dp(12f)
-        val tRight = r.right - dp(20f)
-
-        text.typeface = regular
-        text.textSize = sp(12f)
-        text.color = alphaOf(0xFF9A9AA0.toInt(), a)
-        val bandBase = r.top + barH / 2 - (text.ascent() + text.descent()) / 2
-        if (showAppName) {
-            val bandLimit = if (dropCards) tRight - dp(40f) else r.centerX() - max(holeW / 2 + dp(10f), dp(12f))
-            val app = TextUtils.ellipsize(n.appName, text, max(0f, bandLimit - tx), TextUtils.TruncateAt.END)
-            c.drawText(app, 0, app.length, tx, bandBase, text)
-        }
-        text.textAlign = Paint.Align.RIGHT
-        c.drawText("now", tRight, bandBase, text)
-        text.textAlign = Paint.Align.LEFT
-
+        val tw = r.right - pad - tx
         text.typeface = bold
-        text.textSize = sp(15f)
+        text.textSize = sp(16f)
         text.color = alphaOf(Color.WHITE, a)
-        val hasBody = n.text.isNotEmpty()
-        val titleBase = if (hasBody) r.top + barH + sp(17f) else iconRect.centerY() - (text.ascent() + text.descent()) / 2
-        val title = TextUtils.ellipsize(n.title, text, max(0f, tRight - tx), TextUtils.TruncateAt.END)
+        val titleBase = c0 - text.ascent()
+        val title = TextUtils.ellipsize(n.title, text, max(0f, tw), TextUtils.TruncateAt.END)
         c.drawText(title, 0, title.length, tx, titleBase, text)
-
-        if (hasBody) {
-            text.typeface = regular
-            text.textSize = sp(14f)
-            text.color = alphaOf(0xFFB8B8BE.toInt(), a)
-            val body = TextUtils.ellipsize(n.text, text, max(0f, tRight - tx), TextUtils.TruncateAt.END)
-            c.drawText(body, 0, body.length, tx, titleBase + sp(21f), text)
+        var contentBottom = max(iconRect.bottom, titleBase + text.descent())
+        if (n.text.isNotEmpty()) {
+            val layout = bodyLayout(n.text, tw.toInt())
+            bodyPaint.color = alphaOf(Color.WHITE, a * 0.78f)
+            c.save()
+            c.translate(tx, titleBase + text.descent() + dp(2f))
+            layout.draw(c)
+            c.restore()
+            contentBottom = max(contentBottom, titleBase + text.descent() + dp(2f) + layout.height)
         }
+
+        // Buttons.
+        if (record) notifHits.clear()
+        if (n.actions.isNotEmpty()) {
+            val by = max(contentBottom, iconRect.bottom) + dp(12f)
+            val gap = dp(8f)
+            val count = n.actions.size
+            val bw = (r.width() - 2 * pad - gap * (count - 1)) / count
+            for ((i, act) in n.actions.withIndex()) {
+                val b = RectF(r.left + pad + i * (bw + gap), by, r.left + pad + i * (bw + gap) + bw, by + dp(38f))
+                val isReply = act.remoteInput != null
+                fill.color = if (isReply) alphaOf(n.accent, a * 0.32f) else alphaOf(Color.WHITE, a * 0.12f)
+                c.drawRoundRect(b, dp(19f), dp(19f), fill)
+                text.typeface = bold
+                text.textSize = sp(13.5f)
+                text.color = alphaOf(Color.WHITE, a)
+                text.textAlign = Paint.Align.CENTER
+                val lab = TextUtils.ellipsize(act.title, text, bw - dp(14f), TextUtils.TruncateAt.END)
+                c.drawText(lab, 0, lab.length, b.centerX(), b.centerY() - (text.ascent() + text.descent()) / 2, text)
+                text.textAlign = Paint.Align.LEFT
+                if (record) notifHits.add(b to act)
+            }
+        }
+
+        // A thin line that runs down while the card is up.
+        val left = ((notifMs - (now() - transientAt)).toFloat() / notifMs).coerceIn(0f, 1f)
+        val lx0 = r.left + dp(28f)
+        val lx1 = r.right - dp(28f)
+        strokePaint.strokeWidth = dp(2.5f)
+        strokePaint.color = alphaOf(if (n.accent == Color.WHITE) Color.WHITE else n.accent, a * 0.7f)
+        val ly = r.bottom - dp(5f)
+        if (left > 0f) c.drawLine(lx0, ly, lx0 + (lx1 - lx0) * left, ly, strokePaint)
     }
 
     private fun drawPlayer(c: Canvas, r: RectF, m: MediaInfo, a: Float, record: Boolean) {
@@ -2837,8 +2912,19 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             Kind.HUD -> Unit
             Kind.NOTIF -> {
                 val n = to.payload as? NotifInfo
+                val hit = notifHits.firstOrNull { it.first.contains(x, y) }
                 dismissTransient()
-                n?.intent?.let { sendPendingIntent(context, it) }
+                if (n != null && hit != null) {
+                    val act = hit.second
+                    if (act.remoteInput != null) host.openReply(n, act)
+                    else try {
+                        act.intent.send()
+                    } catch (_: Exception) {
+                    }
+                    buzz()
+                } else {
+                    n?.intent?.let { sendPendingIntent(context, it) }
+                }
             }
             Kind.BATTERY_INFO -> closeCard()
             Kind.PLAYER -> {

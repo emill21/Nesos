@@ -65,7 +65,14 @@ data class NotifInfo(
     val appIcon: Bitmap?,
     val iconIsAvatar: Boolean,
     val intent: PendingIntent?,
+    /** The notification's buttons (Reply, Mark as read, …). */
+    val actions: List<NotifAction> = emptyList(),
+    /** A colour picked from the app's icon, for the card's tint and buttons. */
+    val accent: Int = android.graphics.Color.WHITE,
+    val postedAt: Long = System.currentTimeMillis(),
 )
+
+data class NotifAction(val title: String, val intent: PendingIntent, val remoteInput: android.app.RemoteInput?)
 
 enum class AlertKind { CHARGING, UNPLUGGED, LOW_BATTERY, FULL, RINGER, DND, TORCH, NETWORK, HEADSET, BLUETOOTH, UNLOCK, RAIN }
 
