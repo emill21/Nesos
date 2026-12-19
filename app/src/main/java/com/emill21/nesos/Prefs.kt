@@ -24,6 +24,7 @@ object Prefs {
     const val ACCENT = "accent"                   // auto | purple | blue | green | pink | orange
     const val CARD_SHADOW = "card_shadow"
     const val IDLE_SHOWS = "idle_shows"           // nothing | ring | battery | time
+    const val ONBOARDED = "onboarded"
     const val APP_THEME = "app_theme"             // system | light | dark
     const val APP_COLORS = "app_colors"           // wallpaper | nesos
 

@@ -613,7 +613,20 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         invalidate()
     }
 
-    fun privacyChanged() = invalidate()
+    /** For the app's "Live now" card. */
+    fun liveSummary(): List<String> = live.values.filter { it.key !in dismissedLive }.map { l ->
+        val t = l.timerText()
+        when {
+            l.isNav -> "Directions · ${l.title}"
+            t != null -> "${l.title} · $t"
+            l.progressMax > 0 -> "${l.appName} · ${(l.progress * 100 / l.progressMax)}%"
+            else -> l.title
+        }
+    }
+
+    fun batteryNow(): Pair<Int, Boolean> = batteryLevel to charging
+
+        fun privacyChanged() = invalidate()
 
     fun weatherChanged() = invalidate()
 

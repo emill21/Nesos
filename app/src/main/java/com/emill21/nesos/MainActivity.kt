@@ -19,6 +19,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideInVertically
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -188,49 +194,99 @@ enum class Page(val title: String, val subtitle: String, val icon: ImageVector, 
     ABOUT("About & help", "Permissions, app theme, reset", Icons.Rounded.Info, Color(0xFF8E8E93)),
 }
 
+enum class Tab(val label: String, val icon: ImageVector) {
+    HOME("Home", Icons.Rounded.Home),
+    ISLAND("Island", Icons.Rounded.Palette),
+    FEATURES("Features", Icons.Rounded.Apps),
+    SETTINGS("Settings", Icons.Rounded.Settings),
+}
+
 @Composable
 fun NesosApp(resumeTick: Int) {
+    val ctx = LocalContext.current
+    var onboarded by remember { mutableStateOf(Prefs.bool(ctx, Prefs.ONBOARDED)) }
+    if (!onboarded) {
+        Onboarding(resumeTick) {
+            Prefs.setBool(ctx, Prefs.ONBOARDED, true)
+            onboarded = true
+        }
+        return
+    }
+
+    var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var resetKey by remember { mutableIntStateOf(0) }
     BackHandler(enabled = page != Page.HOME) { page = Page.HOME }
+    BackHandler(enabled = page == Page.HOME && tab != Tab.HOME) { tab = Tab.HOME }
 
     AnimatedContent(
         targetState = page,
         transitionSpec = {
             val forward = targetState != Page.HOME
             if (forward) {
-                (slideInHorizontally(tween(320)) { it / 3 } + fadeIn(tween(260))) togetherWith
-                    (slideOutHorizontally(tween(320)) { -it / 8 } + fadeOut(tween(200)))
+                (slideInHorizontally(tween(340)) { it / 3 } + fadeIn(tween(260))) togetherWith
+                    (slideOutHorizontally(tween(340)) { -it / 8 } + fadeOut(tween(200)))
             } else {
-                (slideInHorizontally(tween(320)) { -it / 8 } + fadeIn(tween(260))) togetherWith
-                    (slideOutHorizontally(tween(320)) { it / 3 } + fadeOut(tween(200)))
+                (slideInHorizontally(tween(340)) { -it / 8 } + fadeIn(tween(260))) togetherWith
+                    (slideOutHorizontally(tween(340)) { it / 3 } + fadeOut(tween(200)))
             }
         },
         label = "pages",
     ) { p ->
-        val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-        Scaffold(
-            modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
-            topBar = {
-                LargeTopAppBar(
-                    title = { Text(p.title, fontWeight = FontWeight.SemiBold) },
-                    navigationIcon = {
-                        if (p != Page.HOME) {
+        if (p == Page.HOME) {
+            Scaffold(
+                bottomBar = {
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                        Tab.entries.forEach { t ->
+                            NavigationBarItem(
+                                selected = tab == t,
+                                onClick = { tab = t },
+                                icon = { Icon(t.icon, contentDescription = null) },
+                                label = { Text(t.label) },
+                            )
+                        }
+                    }
+                },
+            ) { pad ->
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = { (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 24 }) togetherWith fadeOut(tween(150)) },
+                    label = "tabs",
+                ) { t ->
+                    androidx.compose.runtime.key(resetKey) {
+                        when (t) {
+                            Tab.HOME -> HomeTab(pad, resumeTick, open = { page = it }, goTab = { tab = it })
+                            Tab.ISLAND -> GroupTab(pad, "Island", "Make it look and move the way you like.", islandPages) { page = it }
+                            Tab.FEATURES -> GroupTab(pad, "Features", "Everything the island can show you.", featurePages) { page = it }
+                            Tab.SETTINGS -> GroupTab(pad, "Settings", "How it behaves, gestures and help.", settingsPages) { page = it }
+                        }
+                    }
+                }
+            }
+        } else {
+            val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+            Scaffold(
+                modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+                topBar = {
+                    LargeTopAppBar(
+                        title = { Text(p.title, fontWeight = FontWeight.Bold) },
+                        navigationIcon = {
                             IconButton(onClick = { page = Page.HOME }) {
                                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                             }
-                        }
-                    },
-                    scrollBehavior = scroll,
-                )
-            },
-        ) { pad ->
-            androidx.compose.runtime.key(resetKey) {
-                when (p) {
-                    Page.HOME -> HomePage(pad, resumeTick) { page = it }
-                    else -> SettingsPage(p, pad, resumeTick, onResetAll = { resetKey++ })
+                        },
+                        scrollBehavior = scroll,
+                    )
+                },
+            ) { pad ->
+                androidx.compose.runtime.key(resetKey) {
+                    SettingsPage(p, pad, resumeTick, onResetAll = { resetKey++ })
                 }
             }
         }
     }
 }
+
+val islandPages = listOf(Page.APPEARANCE, Page.LAYOUT, Page.ANIMATION)
+val featurePages = listOf(Page.MUSIC, Page.NOTIFICATIONS, Page.LIVE, Page.BATTERY, Page.WEATHER, Page.ALERTS, Page.PHONE)
+val settingsPages = listOf(Page.BEHAVIOUR, Page.GESTURES, Page.ABOUT)

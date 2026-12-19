@@ -389,6 +389,12 @@ private fun MusicPage() {
     }
     Section("Player") {
         PrefChoice(
+            "Design", Prefs.PLAYER_STYLE,
+            listOf("classic" to "Classic", "lyrics" to "Lyrics", "waveform" to "Waveform", "glass" to "Glass", "carousel" to "Carousel"),
+            desc = "Lyrics shows words in time; Waveform turns the progress bar into the song; Glass is control-centre tiles; Carousel puts up next first",
+        )
+        RowDivider()
+        PrefChoice(
             "Background", Prefs.PLAYER_BG,
             listOf("blur" to "Blurred art", "tint" to "Album colour", "plain" to "Plain"),
         )
@@ -622,8 +628,18 @@ private fun PhonePage() {
     Section("Volume") {
         PrefSwitch(
             "Island volume slider",
-            "Pressing the volume buttons drops a slider out of the island instead of Android's panel. Drag it to fine-tune",
+            "Pressing the volume buttons squeezes a slider out right beside them, instead of Android's panel",
             Prefs.VOLUME_PANEL,
+        )
+        RowDivider()
+        PrefChoice("Buttons are on the", Prefs.VOL_SIDE, listOf("right" to "Right side", "left" to "Left side"))
+        RowDivider()
+        PrefSlider("Line it up with your buttons", Prefs.VOL_POS, 0.15f..0.75f, desc = "Press a volume button and move this until the slider sits beside it") {
+            "${(it * 100).roundToInt()}% down"
+        }
+        Hint(
+            "Hold a volume button to keep going faster. Drag the slider, tap the speaker to mute, and tap the bell for ring, vibrate or silent.",
+            Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp),
         )
         Hint(
             "After turning this on, switch Nesos off and on under Accessibility once so it can use the volume buttons.",

@@ -791,7 +791,25 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         requestScan()
     }
 
-    // ---------- "Try it" buttons ----------
+    data class Snapshot(
+        val musicTitle: String?,
+        val musicArtist: String?,
+        val playing: Boolean,
+        val live: List<String>,
+        val battery: Int,
+        val charging: Boolean,
+        val weather: String?,
+    )
+
+    /** What's on the island right now, for the app's home screen. */
+    fun snapshot(): Snapshot {
+        val m = lastMedia
+        val (lvl, chg) = view?.batteryNow() ?: (-1 to false)
+        val w = if (Prefs.bool(this, Prefs.WEATHER_ON)) weatherNow?.let { "${it.temp}°" } else null
+        return Snapshot(m?.title, m?.artist, m?.playing == true, view?.liveSummary() ?: emptyList(), lvl, chg, w)
+    }
+
+        // ---------- "Try it" buttons ----------
 
     fun demoNotification() {
         val icon = try {
