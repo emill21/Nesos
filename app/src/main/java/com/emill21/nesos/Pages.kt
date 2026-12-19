@@ -62,6 +62,7 @@ fun SettingsPage(page: Page, pad: PaddingValues, resumeTick: Int, onResetAll: ()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            PageHeader(page)
             when (page) {
                 Page.APPEARANCE -> AppearancePage { localReset++ }
                 Page.LAYOUT -> LayoutPage { localReset++ }
@@ -77,6 +78,21 @@ fun SettingsPage(page: Page, pad: PaddingValues, resumeTick: Int, onResetAll: ()
                 Page.HOME -> Unit
             }
             Spacer(Modifier.height(28.dp))
+        }
+    }
+}
+
+@Composable
+private fun PageHeader(page: Page) {
+    Surface(
+        shape = RoundedCornerShape(26.dp),
+        color = page.color.copy(alpha = 0.12f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(page.icon, page.color, 52)
+            Spacer(Modifier.width(16.dp))
+            Text(page.subtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }
@@ -112,14 +128,29 @@ private fun AppearancePage(onReset: () -> Unit) {
             desc = "A thin edge so it stands out on dark wallpapers",
         )
         RowDivider()
+        PrefChoice(
+            "Accent", Prefs.ACCENT,
+            listOf("auto" to "Match content", "purple" to "Purple", "blue" to "Blue", "green" to "Green", "pink" to "Pink", "orange" to "Orange"),
+            desc = "Used for ripples, outlines, the battery ring and glow",
+        )
+        RowDivider()
         PrefSwitch("Glow", "A soft, breathing glow behind music and charging", Prefs.GLOW)
     }
-    Section("Bubble") {
-        PrefSwitch(
-            "Second activity bubble",
-            "When two things are going (say music and a timer), the second splits off into a little bubble beside the island",
-            Prefs.BUBBLE,
+    Section("When it's resting") {
+        PrefChoice(
+            "Idle island shows", Prefs.IDLE_SHOWS,
+            listOf("nothing" to "Nothing", "ring" to "Battery ring", "battery" to "Battery %", "time" to "Time"),
+            desc = "Battery ring draws a thin charge ring around the camera",
         )
+    }
+    Section("Two things at once") {
+        PrefChoice(
+            "Layout", Prefs.TWO_MODE,
+            listOf("split" to "Either side of camera", "bubble" to "Bubble"),
+            desc = "Music and a timer, say: one on each side of the camera, or the second in a bubble",
+        )
+        RowDivider()
+        PrefSwitch("Bubble", "Allow the bubble when that layout is picked", Prefs.BUBBLE)
         RowDivider()
         PrefChoice(
             "Bubble side", Prefs.BUBBLE_SIDE,
@@ -143,6 +174,8 @@ private fun AppearancePage(onReset: () -> Unit) {
             "Cards and the bubble stretch and pull away from the island like a droplet",
             Prefs.GOO,
         )
+        RowDivider()
+        PrefSwitch("Card shadow", "A soft shadow under cards so they float above your apps", Prefs.CARD_SHADOW)
     }
     Section("Text") {
         PrefChoice(
@@ -160,7 +193,8 @@ private fun AppearancePage(onReset: () -> Unit) {
     ResetButton(
         "Reset appearance",
         listOf(Prefs.ISLAND_COLOR, Prefs.OUTLINE, Prefs.GLOW, Prefs.FONT, Prefs.TEXT_SCALE, Prefs.CARD_RADIUS,
-            Prefs.BUBBLE, Prefs.BUBBLE_SIDE, Prefs.DROP_CARDS, Prefs.DROP_GAP, Prefs.GOO),
+            Prefs.BUBBLE, Prefs.BUBBLE_SIDE, Prefs.DROP_CARDS, Prefs.DROP_GAP, Prefs.GOO,
+            Prefs.TWO_MODE, Prefs.ACCENT, Prefs.CARD_SHADOW, Prefs.IDLE_SHOWS),
         onReset,
     )
 }
@@ -280,24 +314,67 @@ private fun TryRow() {
 
 @Composable
 private fun MusicPage() {
+    val ctx = LocalContext.current
+    var status by remember { mutableStateOf(IslandService.instance?.audioStatus() ?: "Turn on the island to use this") }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            status = IslandService.instance?.audioStatus() ?: "Turn on the island to use this"
+        }
+    }
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     Section("Music pill") {
         PrefSwitch("Now playing", "Show what's playing on the island", Prefs.MEDIA)
         RowDivider()
-        PrefChoice("Pill shows", Prefs.ART_IN_PILL, listOf("true" to "Album art", "false" to "App icon"), isBool = true)
-        RowDivider()
-        PrefSwitch("Spinning record", "Album art turns like a vinyl record while playing", Prefs.SPIN_ART)
-        RowDivider()
-        PrefSwitch("Waveform", "Moving visualiser while music plays", Prefs.WAVEFORM)
+        PrefChoice("Left side", Prefs.ART_IN_PILL, listOf("true" to "Album art", "false" to "App icon"), isBool = true)
         RowDivider()
         PrefChoice(
-            "Waveform style", Prefs.WAVE_STYLE,
+            "Right side", Prefs.PILL_RIGHT,
+            listOf("wave" to "Waveform", "time" to "Time left", "none" to "Nothing"),
+        )
+        RowDivider()
+        PrefSwitch("Spinning record", "Album art turns like a vinyl record while playing", Prefs.SPIN_ART)
+    }
+    Section("Waveform") {
+        PrefSwitch("Waveform", "Moving bars while music plays", Prefs.WAVEFORM)
+        RowDivider()
+        PrefSwitch(
+            "Dance to the music",
+            "Bars follow the real beat and loudness of what's playing",
+            Prefs.AUDIO_REACTIVE,
+            onChanged = { on ->
+                if (on && ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+        )
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Hint(status, Modifier.weight(1f))
+            if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                TextButton(onClick = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Allow") }
+            }
+        }
+        Hint(
+            "Android calls this the microphone permission. Nesos only measures how loud each part of the music is; it never records or saves anything.",
+            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+        )
+        RowDivider()
+        PrefChoice(
+            "Style", Prefs.WAVE_STYLE,
             listOf("bars" to "Bars", "mirror" to "Mirror", "wave" to "Wave", "dots" to "Dots"),
         )
         RowDivider()
-        PrefChoice("Waveform colour", Prefs.WAVE_ALBUM_COLOR, listOf("true" to "Album", "false" to "White"), isBool = true)
+        PrefChoice("Colour", Prefs.WAVE_ALBUM_COLOR, listOf("true" to "Album", "false" to "White"), isBool = true)
     }
     Section("Player") {
-        PrefSwitch("Album colour wash", "Tint the big player with the album's colour", Prefs.PLAYER_TINT)
+        PrefChoice(
+            "Background", Prefs.PLAYER_BG,
+            listOf("blur" to "Blurred art", "tint" to "Album colour", "plain" to "Plain"),
+        )
+        RowDivider()
+        PrefSwitch("Up next", "Show the queue button when the app shares its queue", Prefs.PLAYER_QUEUE)
+        RowDivider()
+        PrefSwitch("Volume slider", "Change media volume right in the player", Prefs.PLAYER_VOLUME)
         RowDivider()
         PrefChoice(
             "Tapping the music pill", Prefs.TAP_MUSIC,
@@ -605,13 +682,22 @@ private fun AboutPage(resumeTick: Int, onResetAll: () -> Unit) {
             ) { Text("Open App info") }
         }
     }
+    Section("App look") {
+        PrefChoice("Theme", Prefs.APP_THEME, listOf("system" to "System", "light" to "Light", "dark" to "Dark"))
+        RowDivider()
+        PrefChoice(
+            "Colours", Prefs.APP_COLORS,
+            listOf("wallpaper" to "From wallpaper", "nesos" to "Nesos purple"),
+        )
+    }
     Section("Privacy") {
         Row(Modifier.padding(20.dp), verticalAlignment = Alignment.Top) {
             Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(14.dp))
             Hint(
                 "Nesos only looks at the status bar (to keep clear of its icons) and at which app is open " +
-                    "(for \"Hide in these apps\"). Notifications are shown and forgotten. Nothing is stored or sent anywhere."
+                    "(for \"Hide in these apps\"). With \"Dance to the music\" on it measures how loud the music is, " +
+                    "without recording. Notifications are shown and forgotten. Nothing is stored or sent anywhere."
             )
         }
     }

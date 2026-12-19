@@ -4,6 +4,7 @@ package com.emill21.nesos
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -46,6 +47,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -68,7 +70,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            NesosTheme {
+            // Re-theme live when the app theme settings change.
+            var themeTick by remember { mutableIntStateOf(0) }
+            val listener = remember {
+                SharedPreferences.OnSharedPreferenceChangeListener { _, k ->
+                    if (k == Prefs.APP_THEME || k == Prefs.APP_COLORS || k == null) themeTick++
+                }
+            }
+            DisposableEffect(Unit) {
+                val sp = Prefs.sp(this@MainActivity)
+                sp.registerOnSharedPreferenceChangeListener(listener)
+                onDispose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
+            NesosTheme(themeTick) {
                 NesosApp(resumeTick)
             }
         }
@@ -80,14 +94,66 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private val NesosDark = darkColorScheme(
+    primary = Color(0xFFC4B5FD),
+    onPrimary = Color(0xFF2E1065),
+    primaryContainer = Color(0xFF4C1D95),
+    onPrimaryContainer = Color(0xFFEDE9FE),
+    secondary = Color(0xFFA5B4FC),
+    secondaryContainer = Color(0xFF312E81),
+    onSecondaryContainer = Color(0xFFE0E7FF),
+    tertiary = Color(0xFF67E8F9),
+    tertiaryContainer = Color(0xFF155E75),
+    onTertiaryContainer = Color(0xFFCFFAFE),
+    background = Color(0xFF0E0C15),
+    surface = Color(0xFF0E0C15),
+    surfaceContainerLowest = Color(0xFF0A0910),
+    surfaceContainerLow = Color(0xFF15121E),
+    surfaceContainer = Color(0xFF1A1724),
+    surfaceContainerHigh = Color(0xFF221E2E),
+    surfaceContainerHighest = Color(0xFF2B2639),
+    onSurface = Color(0xFFECE8F5),
+    onSurfaceVariant = Color(0xFFB3ACC4),
+    outlineVariant = Color(0xFF3A3448),
+)
+
+private val NesosLight = lightColorScheme(
+    primary = Color(0xFF6D28D9),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFEDE9FE),
+    onPrimaryContainer = Color(0xFF2E1065),
+    secondary = Color(0xFF4F46E5),
+    secondaryContainer = Color(0xFFE0E7FF),
+    onSecondaryContainer = Color(0xFF1E1B4B),
+    tertiary = Color(0xFF0E7490),
+    tertiaryContainer = Color(0xFFCFFAFE),
+    onTertiaryContainer = Color(0xFF083344),
+    background = Color(0xFFFBFAFF),
+    surface = Color(0xFFFBFAFF),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF6F3FD),
+    surfaceContainer = Color(0xFFF1EDFA),
+    surfaceContainerHigh = Color(0xFFEBE6F6),
+    surfaceContainerHighest = Color(0xFFE4DEF1),
+    onSurface = Color(0xFF1B1726),
+    onSurfaceVariant = Color(0xFF5F586E),
+    outlineVariant = Color(0xFFD6CFE4),
+)
+
 @Composable
-fun NesosTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+fun NesosTheme(tick: Int = 0, content: @Composable () -> Unit) {
     val ctx = LocalContext.current
-    val scheme: ColorScheme = if (Build.VERSION.SDK_INT >= 31) {
+    val themePref = remember(tick) { Prefs.str(ctx, Prefs.APP_THEME) }
+    val colorsPref = remember(tick) { Prefs.str(ctx, Prefs.APP_COLORS) }
+    val dark = when (themePref) {
+        "light" -> false
+        "dark" -> true
+        else -> isSystemInDarkTheme()
+    }
+    val scheme: ColorScheme = if (colorsPref != "nesos" && Build.VERSION.SDK_INT >= 31) {
         if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
     } else {
-        if (dark) darkColorScheme() else lightColorScheme()
+        if (dark) NesosDark else NesosLight
     }
     MaterialTheme(colorScheme = scheme, content = content)
 }
@@ -105,17 +171,17 @@ fun notificationsOn(ctx: Context): Boolean =
 
 enum class Page(val title: String, val subtitle: String, val icon: ImageVector, val color: Color) {
     HOME("Nesos", "", Icons.Rounded.Tune, Color.Gray),
-    APPEARANCE("Appearance", "Bubble, drop-down cards, colour, font", Icons.Rounded.Palette, Color(0xFFEC6AA0)),
+    APPEARANCE("Appearance", "Colours, two-at-once, cards, idle", Icons.Rounded.Palette, Color(0xFFEC6AA0)),
     LAYOUT("Size & position", "Fit it to your camera and icons", Icons.Rounded.OpenWith, Color(0xFF5B8DEF)),
     ANIMATION("Animations", "Morph style, speed and effects", Icons.Rounded.AutoAwesome, Color(0xFFA574F2)),
-    MUSIC("Music", "Pill, waveform and player", Icons.Rounded.MusicNote, Color(0xFFF26D5B)),
+    MUSIC("Music", "Pill, live waveform, player, queue", Icons.Rounded.MusicNote, Color(0xFFF26D5B)),
     NOTIFICATIONS("Notifications", "Pop-ups, privacy, hidden apps", Icons.Rounded.Notifications, Color(0xFFE9A72F)),
     LIVE("Live activities", "Timers, calls and downloads", Icons.Rounded.Timer, Color(0xFFF2853D)),
     BATTERY("Battery & charging", "Charging card, alerts, live stats", Icons.Rounded.BatteryChargingFull, Color(0xFF34B87A)),
     ALERTS("System alerts", "Ring mode, flashlight, Bluetooth", Icons.Rounded.Campaign, Color(0xFF2FB4C2)),
     BEHAVIOUR("Behaviour", "When to hide, haptics", Icons.Rounded.Tune, Color(0xFF7C8796)),
     GESTURES("Gestures", "Tap, double-tap, long-press", Icons.Rounded.TouchApp, Color(0xFF4FA3E8)),
-    ABOUT("About & help", "Permissions, reset, privacy", Icons.Rounded.Info, Color(0xFF8E8E93)),
+    ABOUT("About & help", "Permissions, app theme, reset", Icons.Rounded.Info, Color(0xFF8E8E93)),
 }
 
 @Composable

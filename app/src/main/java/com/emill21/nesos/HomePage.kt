@@ -1,5 +1,8 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.emill21.nesos
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -34,6 +37,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -52,6 +56,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -82,7 +89,7 @@ fun HomePage(pad: PaddingValues, resumeTick: Int, open: (Page) -> Unit) {
             .padding(pad)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         HeroCard(a11y && notif)
 
@@ -96,11 +103,7 @@ fun HomePage(pad: PaddingValues, resumeTick: Int, open: (Page) -> Unit) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
                         Spacer(Modifier.width(10.dp))
-                        Text(
-                            "Finish setting up",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
+                        Text("Finish setting up", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
@@ -117,35 +120,84 @@ fun HomePage(pad: PaddingValues, resumeTick: Int, open: (Page) -> Unit) {
             }
         }
 
-        // Quick "try it" chips.
-        Column {
-            Text(
-                "Try it",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 20.dp, bottom = 8.dp),
-            )
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TryChip("Notification", Icons.Rounded.Notifications, a11y) { IslandService.instance?.demoNotification() }
-                TryChip("Charging", Icons.Rounded.BatteryChargingFull, a11y) { IslandService.instance?.demoCharging() }
-                TryChip("Timer", Icons.Rounded.Timer, a11y) { IslandService.instance?.demoTimer() }
-                TryChip("Silent", Icons.Rounded.NotificationsOff, a11y) { IslandService.instance?.demoSilent() }
+        SectionLabel("Quick toggles")
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickTile("Music", Icons.Rounded.MusicNote, Prefs.MEDIA, Modifier.weight(1f))
+                QuickTile("Alerts", Icons.Rounded.Notifications, Prefs.NOTIFICATIONS, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickTile("Timers", Icons.Rounded.Timer, Prefs.LIVE_TIMERS, Modifier.weight(1f))
+                QuickTile("Haptics", Icons.Rounded.Vibration, Prefs.HAPTICS, Modifier.weight(1f))
             }
         }
 
-        CategoryGroup("Look & feel", listOf(Page.APPEARANCE, Page.LAYOUT, Page.ANIMATION), open)
-        CategoryGroup("What it shows", listOf(Page.MUSIC, Page.NOTIFICATIONS, Page.LIVE, Page.BATTERY, Page.ALERTS), open)
-        CategoryGroup("Control", listOf(Page.BEHAVIOUR, Page.GESTURES, Page.ABOUT), open)
+        SectionLabel("Try it")
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TryChip("Notification", Icons.Rounded.Notifications, a11y) { IslandService.instance?.demoNotification() }
+            TryChip("Charging", Icons.Rounded.BatteryChargingFull, a11y) { IslandService.instance?.demoCharging() }
+            TryChip("Timer", Icons.Rounded.Timer, a11y) { IslandService.instance?.demoTimer() }
+            TryChip("Silent", Icons.Rounded.NotificationsOff, a11y) { IslandService.instance?.demoSilent() }
+        }
+
+        CategoryGrid("Look & feel", listOf(Page.APPEARANCE, Page.LAYOUT, Page.ANIMATION), open)
+        CategoryGrid("What it shows", listOf(Page.MUSIC, Page.NOTIFICATIONS, Page.LIVE, Page.BATTERY, Page.ALERTS), open)
+        CategoryGrid("Control", listOf(Page.BEHAVIOUR, Page.GESTURES, Page.ABOUT), open)
         Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun TryChip(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean, onClick: () -> Unit) {
+private fun SectionLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 6.dp, bottom = 0.dp),
+    )
+}
+
+/** A quick-settings style tile that flips one setting. */
+@Composable
+private fun QuickTile(label: String, icon: ImageVector, key: String, modifier: Modifier) {
+    val ctx = LocalContext.current
+    var on by remember { mutableStateOf(Prefs.bool(ctx, key)) }
+    val scheme = MaterialTheme.colorScheme
+    val bg by animateColorAsState(if (on) scheme.primaryContainer else scheme.surfaceContainerHigh, tween(250), label = "bg")
+    val fg by animateColorAsState(if (on) scheme.onPrimaryContainer else scheme.onSurfaceVariant, tween(250), label = "fg")
+    Surface(
+        onClick = {
+            on = !on
+            Prefs.setBool(ctx, key, on)
+        },
+        shape = RoundedCornerShape(24.dp),
+        color = bg,
+        modifier = modifier.height(76.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .background(if (on) scheme.primary else scheme.surfaceContainerHighest, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = if (on) scheme.onPrimary else scheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(label, style = MaterialTheme.typography.titleSmall, color = fg, fontWeight = FontWeight.SemiBold)
+                Text(if (on) "On" else "Off", style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.75f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TryChip(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
     AssistChip(
         onClick = onClick,
         enabled = enabled,
@@ -155,12 +207,39 @@ private fun TryChip(label: String, icon: androidx.compose.ui.graphics.vector.Ima
     )
 }
 
+/** Categories as a two-column grid of cards. */
 @Composable
-private fun CategoryGroup(title: String, pages: List<Page>, open: (Page) -> Unit) {
-    Section(title) {
-        pages.forEachIndexed { i, p ->
-            NavRow(p.icon, p.color, p.title, p.subtitle) { open(p) }
-            if (i < pages.size - 1) RowDivider()
+private fun CategoryGrid(title: String, pages: List<Page>, open: (Page) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionLabel(title)
+        pages.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { p -> CategoryCard(p, Modifier.weight(1f)) { open(p) } }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryCard(p: Page, modifier: Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.height(128.dp),
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            IconBadge(p.icon, p.color, 42)
+            Spacer(Modifier.weight(1f))
+            Text(p.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Text(
+                p.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -172,31 +251,22 @@ private fun HeroCard(ready: Boolean) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(32.dp),
-        color = Color.Transparent,
+        color = scheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(
-            Modifier
-                .background(
-                    Brush.linearGradient(listOf(scheme.primaryContainer, scheme.tertiaryContainer)),
-                    RoundedCornerShape(32.dp),
-                )
-                .padding(20.dp)
-        ) {
-            IslandPreview()
-            Spacer(Modifier.height(18.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.padding(12.dp)) {
+            PhoneMock()
+            Row(Modifier.padding(start = 10.dp, end = 6.dp, top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         if (on) "Island is on" else "Island is off",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = scheme.onPrimaryContainer,
                     )
                     Text(
                         if (ready) "Everything's set up" else "A couple of permissions needed",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onPrimaryContainer.copy(alpha = 0.75f),
+                        color = scheme.onSurfaceVariant,
                     )
                 }
                 Switch(checked = on, onCheckedChange = {
@@ -205,6 +275,58 @@ private fun HeroCard(ready: Boolean) {
                 })
             }
         }
+    }
+}
+
+/** The top of a phone: a drifting wallpaper, a status bar and the island demo. */
+@Composable
+private fun PhoneMock() {
+    val scheme = MaterialTheme.colorScheme
+    val inf = rememberInfiniteTransition(label = "wall")
+    val drift by inf.animateFloat(0f, 1f, infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Reverse), label = "d")
+    val measurer = rememberTextMeasurer()
+    val clock = remember {
+        val cal = java.util.Calendar.getInstance()
+        val h = cal.get(java.util.Calendar.HOUR).let { if (it == 0) 12 else it }
+        "%d:%02d".format(h, cal.get(java.util.Calendar.MINUTE))
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(190.dp)
+            .clip(RoundedCornerShape(24.dp)),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(Color(0xFF0C0A14))
+            val r = size.maxDimension * 0.7f
+            drawCircle(
+                Brush.radialGradient(listOf(scheme.primary.copy(alpha = 0.65f), Color.Transparent), Offset(size.width * (0.15f + 0.3f * drift), size.height * 1.0f), r),
+                r, Offset(size.width * (0.15f + 0.3f * drift), size.height * 1.0f),
+            )
+            drawCircle(
+                Brush.radialGradient(listOf(scheme.tertiary.copy(alpha = 0.55f), Color.Transparent), Offset(size.width * (0.95f - 0.3f * drift), size.height * 0.7f), r * 0.8f),
+                r * 0.8f, Offset(size.width * (0.95f - 0.3f * drift), size.height * 0.7f),
+            )
+            // Status bar: clock on the left, Wi-Fi and battery on the right.
+            val cy = 31.dp.toPx()
+            val t = measurer.measure(clock, TextStyle(color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold))
+            drawText(t, topLeft = Offset(18.dp.toPx(), cy - t.size.height / 2))
+            val bw = 22.dp.toPx()
+            val bh = 11.dp.toPx()
+            val bx = size.width - 18.dp.toPx() - bw
+            drawRoundRect(Color.White.copy(alpha = 0.5f), Offset(bx, cy - bh / 2), Size(bw, bh), CornerRadius(3.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
+            drawRoundRect(Color.White, Offset(bx + 2.dp.toPx(), cy - bh / 2 + 2.dp.toPx()), Size((bw - 4.dp.toPx()) * 0.8f, bh - 4.dp.toPx()), CornerRadius(1.5.dp.toPx()))
+            val wx = bx - 14.dp.toPx()
+            for (i in 1..3) {
+                val rr = 3.5.dp.toPx() * i
+                drawArc(
+                    Color.White, 225f, 90f, false, Offset(wx - rr, cy + 4.dp.toPx() - rr), Size(rr * 2, rr * 2),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx()),
+                )
+            }
+        }
+        IslandPreview()
     }
 }
 
