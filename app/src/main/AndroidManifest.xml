@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Only to download album covers that music apps share as web links. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Brightness slider (you grant this in Settings). -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <!-- Weather: only used once, while the Nesos app is open, to find your area. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />

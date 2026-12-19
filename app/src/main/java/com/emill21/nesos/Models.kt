@@ -30,6 +30,8 @@ data class MediaInfo(
     val blur: Bitmap? = null,
     /** Songs coming up next, if the app shares its queue. */
     val queue: List<QueueEntry> = emptyList(),
+    /** Extra buttons the app offers (like, shuffle, repeat…). */
+    val customActions: List<MediaAction> = emptyList(),
 ) {
     fun currentPosition(): Long {
         val p = if (!playing) position
@@ -37,6 +39,14 @@ data class MediaInfo(
         return if (duration > 0) p.coerceIn(0, duration) else max(0, p)
     }
 }
+
+data class LiveAction(val title: String, val intent: PendingIntent)
+
+/** A button a music app offers on top of play/pause (like, shuffle, repeat, …). */
+data class MediaAction(val action: String, val name: String, val icon: Bitmap?)
+
+/** The volume pill: which stream and where it is. */
+data class VolumeInfo(val stream: Int, val level: Int, val max: Int, val label: String)
 
 data class QueueEntry(
     val id: Long,
@@ -57,7 +67,7 @@ data class NotifInfo(
     val intent: PendingIntent?,
 )
 
-enum class AlertKind { CHARGING, UNPLUGGED, LOW_BATTERY, FULL, RINGER, DND, TORCH, NETWORK, HEADSET, BLUETOOTH, UNLOCK }
+enum class AlertKind { CHARGING, UNPLUGGED, LOW_BATTERY, FULL, RINGER, DND, TORCH, NETWORK, HEADSET, BLUETOOTH, UNLOCK, RAIN }
 
 /** Everything the charging card shows. Null fields mean the phone didn't report them. */
 data class BatteryDetails(
@@ -93,6 +103,17 @@ data class LiveActivity(
     val frozenMs: Long = -1L,
     /** True when the app didn't say how much time is left; we show its title instead. */
     val timeUnknown: Boolean = false,
+    /** Google Maps turn-by-turn: title = distance, subtitle = the instruction. */
+    val isNav: Boolean = false,
+    /** Screen recording in progress. */
+    val isRecord: Boolean = false,
+    /** A call that is ringing and not answered yet. */
+    val incoming: Boolean = false,
+    val subtitle: String = "",
+    /** Buttons the app put on its notification (Hang up, Speaker, Stop…). */
+    val actions: List<LiveAction> = emptyList(),
+    /** Countdowns longer than a day show days and hours. */
+    val longCountdown: Boolean = false,
 ) {
     /** What the timer reads right now, or null when unknown. */
     fun timerText(): String? {
@@ -100,6 +121,11 @@ data class LiveActivity(
         if (frozenMs >= 0) return formatTime(frozenMs)
         val now = System.currentTimeMillis()
         val ms = if (countDown) base - now else now - base
+        if (longCountdown && ms >= 86_400_000L) {
+            val d = ms / 86_400_000L
+            val h = (ms % 86_400_000L) / 3_600_000L
+            return "${d}d ${h}h"
+        }
         return (if (ms < 0) "-" else "") + formatTime(kotlin.math.abs(ms))
     }
 }

@@ -24,9 +24,12 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
 import android.os.SystemClock
 import android.annotation.SuppressLint
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -58,6 +61,138 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     var scanInfo: String = "Waiting for the status bar…"
         private set
     private val reactor = AudioReactor()
+
+    // ---- music sleep timer ----
+    private var sleepAt = 0L
+    private val sleepRunnable = Runnable {
+        sleepAt = 0
+        media?.let { m -> if (lastMedia?.playing == true) m.playPause() }
+        view?.invalidate()
+    }
+
+    // ---- camera / mic in use ----
+    private val camerasInUse = HashSet<String>()
+    private var micOn = false
+    private val cameraAvailability = object : CameraManager.AvailabilityCallback() {
+        override fun onCameraAvailable(cameraId: String) {
+            if (camerasInUse.remove(cameraId)) view?.privacyChanged()
+        }
+
+        override fun onCameraUnavailable(cameraId: String) {
+            if (camerasInUse.add(cameraId)) view?.privacyChanged()
+        }
+    }
+    private val recordingCallback = object : AudioManager.AudioRecordingCallback() {
+        override fun onRecordingConfigChanged(configs: MutableList<android.media.AudioRecordingConfiguration>?) {
+            val on = configs?.any { !it.isClientSilenced } == true
+            if (on != micOn) {
+                micOn = on
+                view?.privacyChanged()
+            }
+        }
+    }
+
+    private fun currentOutputName(): String {
+        val am = getSystemService(AudioManager::class.java) ?: return "This phone"
+        val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val pick = outs.firstOrNull {
+            it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == 26 /* BLE headset */
+        } ?: outs.firstOrNull {
+            it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+        }
+        return pick?.productName?.toString()?.takeIf { it.isNotBlank() } ?: "This phone"
+    }
+
+    // ---- weather ----
+    @Volatile
+    private var weatherNow: WeatherNow? = null
+    private var lastRainAlert = 0L
+    private val weatherLoop = object : Runnable {
+        override fun run() {
+            refreshWeather()
+            main.postDelayed(this, 20 * 60_000L)
+        }
+    }
+
+    fun refreshWeather() {
+        if (!Prefs.bool(this, Prefs.WEATHER_ON)) return
+        Thread {
+            val w = Weather.fetch(this) ?: return@Thread
+            main.post {
+                weatherNow = w
+                view?.weatherChanged()
+                val soon = w.rainInMin in 1..45
+                if (soon && Prefs.bool(this, Prefs.RAIN_ALERT) &&
+                    System.currentTimeMillis() - lastRainAlert > 2 * 3600_000L
+                ) {
+                    lastRainAlert = System.currentTimeMillis()
+                    alert(AlertKind.RAIN, "Rain soon", "in ${w.rainInMin} min", IslandView.BLUE)
+                }
+            }
+        }.start()
+    }
+
+    // ---- custom countdown ----
+    private val countdownDone = Runnable {
+        view?.removeLive("countdown")
+        if (Prefs.bool(this, Prefs.COUNTDOWN_ON)) {
+            alert(AlertKind.UNLOCK, Prefs.str(this, Prefs.COUNTDOWN_LABEL).ifBlank { "Countdown" }, "Now", IslandView.ORANGE)
+            Prefs.setBool(this, Prefs.COUNTDOWN_ON, false)
+        }
+    }
+
+    private fun updateCountdown() {
+        main.removeCallbacks(countdownDone)
+        val at = Prefs.str(this, Prefs.COUNTDOWN_AT).toLongOrNull() ?: 0L
+        val now = System.currentTimeMillis()
+        if (!Prefs.bool(this, Prefs.COUNTDOWN_ON) || at <= now) {
+            view?.removeLive("countdown")
+            return
+        }
+        view?.putLive(
+            LiveActivity(
+                key = "countdown", pkg = packageName, appName = "Nesos",
+                title = Prefs.str(this, Prefs.COUNTDOWN_LABEL).ifBlank { "Countdown" }, icon = null,
+                base = at, countDown = true, isTimer = true, isCall = false,
+                progress = 0, progressMax = 0, indeterminate = false, intent = null, longCountdown = true,
+            )
+        )
+        main.postDelayed(countdownDone, at - now)
+    }
+
+    // ---- volume buttons ----
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if (code != KeyEvent.KEYCODE_VOLUME_UP && code != KeyEvent.KEYCODE_VOLUME_DOWN) return false
+        if (!Prefs.bool(this, Prefs.VOLUME_PANEL) || !Prefs.bool(this, Prefs.ENABLED)) return false
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm?.isInteractive != true) return false
+        val am = getSystemService(AudioManager::class.java) ?: return false
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            val stream = when {
+                am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION -> AudioManager.STREAM_VOICE_CALL
+                am.isMusicActive -> AudioManager.STREAM_MUSIC
+                else -> AudioManager.STREAM_RING
+            }
+            val dir = if (code == KeyEvent.KEYCODE_VOLUME_UP) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+            try {
+                am.adjustStreamVolume(stream, dir, 0)
+            } catch (_: SecurityException) {
+                // Going to silent needs Do Not Disturb access; let Android handle it then.
+                return false
+            }
+            val label = when (stream) {
+                AudioManager.STREAM_MUSIC -> "Media"
+                AudioManager.STREAM_VOICE_CALL -> "Call"
+                else -> "Ring"
+            }
+            view?.showHud(VolumeInfo(stream, am.getStreamVolume(stream), am.getStreamMaxVolume(stream), label))
+        }
+        return true
+    }
+
     private var lastMedia: MediaInfo? = null
     private var audioFailed = false
 
@@ -135,6 +270,67 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         override fun batteryDetails(): BatteryDetails = BatteryReader.read(this@IslandService)
 
         override fun audioLevels(): FloatArray? = if (reactor.isLive()) reactor.levels else null
+
+        override fun outputName(): String = currentOutputName()
+
+        override fun openOutputSwitcher() {
+            val pkg = lastMedia?.pkg ?: ""
+            val panel = Intent("com.android.settings.panel.action.MEDIA_OUTPUT")
+                .putExtra("com.android.settings.panel.extra.PACKAGE_NAME", pkg)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                startActivity(panel)
+            } catch (_: Exception) {
+                try {
+                    sendBroadcast(
+                        Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG")
+                            .setPackage("com.android.systemui")
+                            .putExtra("package_name", pkg)
+                    )
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        override fun sleepLeft(): Long = if (sleepAt > 0) max(0L, sleepAt - SystemClock.elapsedRealtime()) else 0L
+
+        override fun cycleSleepTimer() {
+            val left = sleepLeft()
+            val next = when {
+                left <= 0 -> 15
+                left <= 15 * 60_000L -> 30
+                left <= 30 * 60_000L -> 60
+                else -> 0
+            }
+            main.removeCallbacks(sleepRunnable)
+            if (next == 0) {
+                sleepAt = 0
+            } else {
+                sleepAt = SystemClock.elapsedRealtime() + next * 60_000L
+                main.postDelayed(sleepRunnable, next * 60_000L)
+            }
+            view?.invalidate()
+        }
+
+        override fun weather(): WeatherNow? = if (Prefs.bool(this@IslandService, Prefs.WEATHER_ON)) weatherNow else null
+
+        override fun cameraInUse(): Boolean = camerasInUse.isNotEmpty()
+
+        override fun micInUse(): Boolean = micOn
+
+        override fun nudgeBrightness(delta: Float): Float {
+            if (!Settings.System.canWrite(this@IslandService)) return -1f
+            return try {
+                val cr = contentResolver
+                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                val cur = Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS, 128) / 255f
+                val next = (cur + delta).coerceIn(0.01f, 1f)
+                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, (next * 255).toInt())
+                next
+            } catch (_: Exception) {
+                -1f
+            }
+        }
 
         override fun toggleTorch() {
             val id = torchId ?: return
@@ -454,6 +650,19 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         } catch (_: Exception) {
         }
 
+        try {
+            getSystemService(CameraManager::class.java)?.registerAvailabilityCallback(cameraAvailability, main)
+        } catch (_: Exception) {
+        }
+        try {
+            val am = getSystemService(AudioManager::class.java)
+            am?.registerAudioRecordingCallback(recordingCallback, main)
+            micOn = am?.activeRecordingConfigurations?.any { !it.isClientSilenced } == true
+        } catch (_: Exception) {
+        }
+        main.postDelayed(weatherLoop, 1500L)
+        updateCountdown()
+
         Prefs.sp(this).registerOnSharedPreferenceChangeListener(this)
         updateGeometry()
         updateLock()
@@ -491,6 +700,10 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     override fun onSharedPreferenceChanged(sp: SharedPreferences?, key: String?) {
         view?.prefsChanged()
         updateAudio()
+        when (key) {
+            Prefs.COUNTDOWN_ON, Prefs.COUNTDOWN_AT, Prefs.COUNTDOWN_LABEL -> updateCountdown()
+            Prefs.WEATHER_ON, Prefs.WEATHER_LAT, Prefs.WEATHER_LON, Prefs.TEMP_UNIT -> refreshWeather()
+        }
         requestScan()
     }
 
@@ -553,6 +766,8 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             receiverRegistered = false
         }
         runCatching { getSystemService(CameraManager::class.java)?.unregisterTorchCallback(torchCallback) }
+        runCatching { getSystemService(CameraManager::class.java)?.unregisterAvailabilityCallback(cameraAvailability) }
+        runCatching { getSystemService(AudioManager::class.java)?.unregisterAudioRecordingCallback(recordingCallback) }
         runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(netCallback) }
         IslandBus.onNotification = null
         IslandBus.onListenerConnected = null

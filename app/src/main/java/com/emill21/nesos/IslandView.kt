@@ -59,9 +59,19 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         fun toggleTorch()
         /** Live loudness per frequency band (0..1), or null when real audio isn't available. */
         fun audioLevels(): FloatArray?
+        fun outputName(): String
+        fun openOutputSwitcher()
+        /** Milliseconds left on the music sleep timer, or 0. */
+        fun sleepLeft(): Long
+        fun cycleSleepTimer()
+        fun weather(): WeatherNow?
+        fun cameraInUse(): Boolean
+        fun micInUse(): Boolean
+        /** Change brightness by a fraction (-1..1); returns the new level 0..1 or -1 if not allowed. */
+        fun nudgeBrightness(delta: Float): Float
     }
 
-    private enum class Kind { HIDDEN, IDLE, BATTERY, MEDIA, LIVE, SPLIT, ALERT, NOTIF, PLAYER, BATTERY_INFO }
+    private enum class Kind { HIDDEN, IDLE, BATTERY, MEDIA, LIVE, SPLIT, ALERT, NOTIF, PLAYER, BATTERY_INFO, CALL, HUD }
     private enum class Btn { NONE, PREV, PLAY, NEXT }
 
     /** w/h/r/alpha = geometry; cw/ch = the size its content is laid out for. */
@@ -126,6 +136,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var playerVolume = true
     private var playerQueue = true
     private var pillRight = "wave"
+    private var skin = "classic"
+    private var lyricsOn = true
+    private var playerActions = true
+    private var outputChip = true
+    private var privacyDots = true
+    private var swipeBrightness = false
     private var holeCx = 0f
     private var holeCy = 0f
     private var holeR = 0f
@@ -216,6 +232,17 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     // ---- player extras ----
     private var queueOpen = false
+    private var lyricsOpen = false
+    private val hitLyrics = RectF()
+    private val hitOutput = RectF()
+    private val hitSleep = RectF()
+    private val actionHits = ArrayList<Pair<RectF, String>>()
+    private var callKey: String? = null
+    private val callHits = ArrayList<Pair<RectF, LiveAction>>()
+    private var hudX0 = 0f
+    private var hudX1 = 1f
+    private var hudDragging = false
+    private var scrollAccum = 0f
     private var volDragging = false
     private val hitQueueBtn = RectF()
     private val hitAppBtn = RectF()
@@ -370,6 +397,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         playerVolume = Prefs.bool(c, Prefs.PLAYER_VOLUME)
         playerQueue = Prefs.bool(c, Prefs.PLAYER_QUEUE)
         pillRight = Prefs.str(c, Prefs.PILL_RIGHT)
+        skin = Prefs.str(c, Prefs.SKIN)
+        lyricsOn = Prefs.bool(c, Prefs.LYRICS)
+        playerActions = Prefs.bool(c, Prefs.PLAYER_ACTIONS)
+        outputChip = Prefs.bool(c, Prefs.OUTPUT_CHIP)
+        privacyDots = Prefs.bool(c, Prefs.PRIVACY_DOTS)
+        swipeBrightness = Prefs.bool(c, Prefs.SWIPE_BRIGHTNESS)
         textScale = Prefs.float(c, Prefs.TEXT_SCALE).coerceIn(0.7f, 1.5f)
         val family = when (Prefs.str(c, Prefs.FONT)) {
             "condensed" -> "sans-serif-condensed"
@@ -542,6 +575,45 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         showTransient(info, notifMs)
     }
 
+    /** The volume / brightness slider that drops down from the island. */
+    fun showHud(v: VolumeInfo) {
+        if (!enabled) return
+        val fresh = transient !is VolumeInfo
+        transient = v
+        transientAt = now()
+        main.removeCallbacks(clearTransient)
+        main.postDelayed(clearTransient, 1800L)
+        evaluate()
+        if (fresh) buzz()
+        invalidate()
+    }
+
+    private fun hudSet(x: Float) {
+        val v = transient as? VolumeInfo ?: return
+        val f = ((x - hudX0) / max(1f, hudX1 - hudX0)).coerceIn(0f, 1f)
+        main.removeCallbacks(clearTransient)
+        main.postDelayed(clearTransient, 1800L)
+        if (v.stream < 0) {
+            val cur = v.level / 255f
+            val lvl = host.nudgeBrightness(f - cur)
+            if (lvl >= 0f) transient = v.copy(level = (lvl * 255).roundToInt())
+        } else {
+            val lvl = (f * v.max).roundToInt()
+            try {
+                audioMgr?.setStreamVolume(v.stream, lvl, 0)
+            } catch (_: Exception) {
+            }
+            transient = v.copy(level = audioMgr?.getStreamVolume(v.stream) ?: lvl)
+        }
+        to = Shape(to.kind, to.w, to.h, to.r, to.alpha, transient, to.cw, to.ch, to.y)
+        if (!animating) from = to
+        invalidate()
+    }
+
+    fun privacyChanged() = invalidate()
+
+    fun weatherChanged() = invalidate()
+
     fun showAlert(a: AlertInfo) {
         if (!enabled || (hideLocked && locked)) return
         if (transient is NotifInfo) return // don't cover a notification that's still up
@@ -608,19 +680,29 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         measurePaint.textSize = sp(11.5f)
         val timeBase = barY + dp(10f) - measurePaint.ascent()
         val cy = timeBase + dp(36f)
-        return if (playerVolume) cy + dp(30f) + dp(26f) + dp(6f) else cy + dp(30f)
+        val afterVol = if (playerVolume) cy + dp(30f) + dp(26f) + dp(6f) else cy + dp(30f)
+        return if (hasExtrasRow()) afterVol + dp(58f) else afterVol
     }
+
+    private fun hasExtrasRow(): Boolean =
+        lyricsOn || outputChip || (playerActions && (media?.customActions?.isNotEmpty() == true)) || true
+
+    private fun lyricsBlock() = dp(20f) + 5 * dp(34f) * (0.85f + 0.15f * textScale) + dp(12f)
 
     private fun queueBlock(rows: Int) = dp(26f) + dp(18f) + rows * dp(56f) + dp(10f)
 
     private fun playerHeight(): Float {
         val q = media?.queue ?: emptyList()
         val bottom = playerContentBottom()
-        return if (queueOpen && playerQueue && q.isNotEmpty()) bottom + queueBlock(min(q.size, 4))
-        else bottom + dp(22f)
+        return when {
+            lyricsOpen -> bottom + lyricsBlock()
+            queueOpen && playerQueue && q.isNotEmpty() -> bottom + queueBlock(min(q.size, 4))
+            else -> bottom + dp(22f)
+        }
     }
 
-    private fun playerMaxHeight(): Float = playerContentBottom() + queueBlock(4)
+    private fun playerMaxHeight(): Float = playerContentBottom() + max(queueBlock(4), lyricsBlock())
+    private fun callCardHeight() = dp(176f) * (0.85f + 0.15f * textScale)
 
     private fun batteryCardHeight() = barH + dp(206f) * (0.85f + 0.15f * textScale)
 
@@ -695,9 +777,19 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val tr = transient
         val m = media
         val cy = cardTop()
+        val ringing = live.values.firstOrNull { it.isCall && it.incoming && it.key !in dismissedLive }
+        if (ringing != null || (card == Kind.CALL && live[callKey] != null)) {
+            val l = ringing ?: live[callKey]!!
+            val h = callCardHeight()
+            return Shape(Kind.CALL, fullWidth(), h, cardR(h), 1f, l, y = cy)
+        }
         if (card == Kind.PLAYER && m != null) {
             val h = playerHeight()
             return Shape(Kind.PLAYER, fullWidth(), h, cardR(h), 1f, m, y = cy)
+        }
+        if (tr is VolumeInfo) {
+            val h = dp(56f)
+            return Shape(Kind.HUD, min(fullWidth(), dp(320f)), h, h / 2, 1f, tr, y = cy)
         }
         if (card == Kind.BATTERY_INFO) {
             val h = batteryCardHeight()
@@ -1067,6 +1159,29 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             }
             c.restore()
 
+            // Camera / microphone in use: little dots like the iPhone's.
+            if (privacyDots && to.kind in setOf(Kind.IDLE, Kind.MEDIA, Kind.LIVE, Kind.SPLIT, Kind.BATTERY) && !animating) {
+                val cam = host.cameraInUse()
+                val mic = host.micInUse()
+                if (cam || mic) {
+                    var dx = island.right - dp(7f)
+                    if (to.kind != Kind.IDLE) dx = island.right + dp(9f)
+                    if (cam) {
+                        fill.color = alphaOf(GREEN, a)
+                        c.drawCircle(dx, island.centerY(), dp(3.5f), fill)
+                        dx += if (to.kind != Kind.IDLE) dp(10f) else -dp(10f)
+                    }
+                    if (mic) {
+                        fill.color = alphaOf(ORANGE, a)
+                        c.drawCircle(dx, island.centerY(), dp(3.5f), fill)
+                    }
+                }
+            }
+
+            if (skin != "classic") {
+                needFrames = drawSkin(c, island, r, a) || needFrames
+            }
+
             if (outline != "none") {
                 val oc = if (outline == "album") accentNow() else Color.WHITE
                 strokePaint.strokeWidth = dp(1.2f)
@@ -1101,7 +1216,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
         val m = media
         val liveContent = (to.kind == Kind.MEDIA && m?.playing == true && (waveform || spinArt)) ||
-            to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.LIVE ||
+            to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.LIVE || to.kind == Kind.CALL ||
             (to.kind == Kind.ALERT && (to.payload as? AlertInfo)?.kind == AlertKind.UNLOCK) ||
             (bubTarget > 0f && (bubKind == Kind.LIVE || bubKind == Kind.MEDIA))
         if (animating) {
@@ -1180,6 +1295,17 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 c.drawText("$level", island.right - pillPad(island.height()) + dp(2f), island.centerY() - (text.ascent() + text.descent()) / 2, text)
                 text.textAlign = Paint.Align.LEFT
             }
+            "weather" -> {
+                val w = host.weather() ?: return
+                val ix = island.left + pillPad(island.height()) - dp(3f)
+                drawWeatherIcon(c, ix + dp(7f), island.centerY(), dp(7f), w.icon, a)
+                text.typeface = bold
+                text.textSize = sp(11.5f)
+                text.color = alphaOf(Color.WHITE, a)
+                text.textAlign = Paint.Align.RIGHT
+                c.drawText("${w.temp}°", island.right - pillPad(island.height()) + dp(3f), island.centerY() - (text.ascent() + text.descent()) / 2, text)
+                text.textAlign = Paint.Align.LEFT
+            }
             "time" -> {
                 val cal = java.util.Calendar.getInstance()
                 val h12 = cal.get(java.util.Calendar.HOUR).let { if (it == 0) 12 else it }
@@ -1200,7 +1326,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         drawHalf(c, RectF(r.centerX() + hole, r.top, r.right, r.bottom), pair.second, false, a)
     }
 
-    private fun drawHalf(c: Canvas, r: RectF, item: Pair<Kind, Any>, left: Boolean, a: Float) {
+    private fun drawHalf(c: Canvas, r: RectF, item: Pair<Kind, Any>, left: Boolean, a: Float, iconOnly: Boolean = false) {
         val h = r.height()
         val s = h - dp(9f)
         val inset = (h - s) / 2 + dp(1f)
@@ -1219,7 +1345,29 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             Kind.LIVE -> {
                 val l = item.second as? LiveActivity ?: return
                 val col = liveColor(l)
-                if (l.isTimer) {
+                if (iconOnly || l.isNav) {
+                    // Maneuver arrow / app icon on the outer edge; distance on the other side.
+                    if (iconOnly) {
+                        if (l.isRecord) {
+                            val pulse = 0.6f + 0.4f * sin(SystemClock.uptimeMillis() / 400f)
+                            fill.color = alphaOf(RED, a * pulse)
+                            c.drawCircle(if (left) r.left + inset + s / 2 else r.right - inset - s / 2, r.centerY(), s * 0.32f, fill)
+                        } else {
+                            val ix = if (left) r.left + inset else r.right - inset - s
+                            val icon = l.icon
+                            if (icon != null) drawBitmapRounded(c, icon, RectF(ix, r.centerY() - s / 2, ix + s, r.centerY() + s / 2), s * 0.25f, a)
+                        }
+                        return
+                    }
+                    text.typeface = bold
+                    text.textSize = sp(12.5f)
+                    text.color = alphaOf(BLUE, a)
+                    text.textAlign = if (left) Paint.Align.LEFT else Paint.Align.RIGHT
+                    val x = if (left) r.left + inset + dp(2f) else r.right - inset - dp(2f)
+                    val label = TextUtils.ellipsize(l.title, text, max(0f, r.width() - inset - dp(4f)), TextUtils.TruncateAt.END)
+                    c.drawText(label, 0, label.length, x, r.centerY() - (text.ascent() + text.descent()) / 2, text)
+                    text.textAlign = Paint.Align.LEFT
+                } else if (l.isTimer) {
                     text.typeface = bold
                     text.textSize = sp(12.5f)
                     text.fontFeatureSettings = "tnum"
@@ -1259,6 +1407,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     private fun itemTap(item: Pair<Kind, Any>) {
+        val l = item.second as? LiveActivity
+        if (item.first == Kind.LIVE && l != null && l.isCall) {
+            callKey = l.key
+            openCard(Kind.CALL)
+            return
+        }
         when (item.first) {
             Kind.MEDIA -> when (tapMusic) {
                 "playpause" -> host.media()?.playPause()
@@ -1268,6 +1422,204 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             Kind.LIVE -> (item.second as? LiveActivity)?.intent?.let { sendPendingIntent(context, it) }
             Kind.BATTERY -> if (batteryDetailsOn) openCard(Kind.BATTERY_INFO)
             else -> Unit
+        }
+    }
+
+    /** Island skins: neon edge, frosted glass, rainbow. Returns true when it animates. */
+    private fun drawSkin(c: Canvas, isl: RectF, r: Float, a: Float): Boolean {
+        when (skin) {
+            "glass" -> {
+                fill.color = Color.argb((40 * a).toInt(), 255, 255, 255)
+                c.drawRoundRect(isl, r, r, fill)
+                strokePaint.strokeWidth = dp(1f)
+                strokePaint.color = alphaOf(Color.WHITE, a * 0.3f)
+                tmp.set(isl)
+                tmp.inset(dp(0.5f), dp(0.5f))
+                c.drawRoundRect(tmp, r, r, strokePaint)
+                return false
+            }
+            "neon" -> {
+                val pulse = 0.65f + 0.35f * sin(SystemClock.uptimeMillis() / 600f)
+                glowPaint.maskFilter = BlurMaskFilter(dp(6f), BlurMaskFilter.Blur.NORMAL)
+                glowBlur = -1f
+                glowPaint.style = Paint.Style.STROKE
+                glowPaint.strokeWidth = dp(3f)
+                glowPaint.color = alphaOf(accentNow().let { if (it == Color.WHITE) 0xFFA78BFA.toInt() else it }, a * pulse)
+                c.drawRoundRect(isl, r, r, glowPaint)
+                glowPaint.style = Paint.Style.FILL
+                strokePaint.strokeWidth = dp(1.4f)
+                strokePaint.color = glowPaint.color
+                c.drawRoundRect(isl, r, r, strokePaint)
+                return true
+            }
+            "rainbow" -> {
+                val angle = (SystemClock.uptimeMillis() % 4000L) / 4000f * 360f
+                val sweep = android.graphics.SweepGradient(
+                    isl.centerX(), isl.centerY(),
+                    intArrayOf(0xFFFF5E5E.toInt(), 0xFFFFC75E.toInt(), 0xFF5EFF8B.toInt(), 0xFF5EC8FF.toInt(), 0xFFB45EFF.toInt(), 0xFFFF5E5E.toInt()),
+                    null,
+                )
+                val mtx = android.graphics.Matrix()
+                mtx.setRotate(angle, isl.centerX(), isl.centerY())
+                sweep.setLocalMatrix(mtx)
+                rainbowPaint.shader = sweep
+                rainbowPaint.alpha = (255 * a).toInt()
+                tmp.set(isl)
+                tmp.inset(dp(0.8f), dp(0.8f))
+                c.drawRoundRect(tmp, r, r, rainbowPaint)
+                return true
+            }
+        }
+        return false
+    }
+
+    private val rainbowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    private fun drawWeatherIcon(c: Canvas, cx: Float, cy: Float, s: Float, icon: String, a: Float) {
+        when (icon) {
+            "sun" -> {
+                fill.color = alphaOf(0xFFFFD60A.toInt(), a)
+                c.drawCircle(cx, cy, s * 0.55f, fill)
+            }
+            "moon" -> {
+                fill.color = alphaOf(0xFFE5E7EB.toInt(), a)
+                c.drawCircle(cx, cy, s * 0.6f, fill)
+                fill.color = alphaOf(islandColor, 1f)
+                c.drawCircle(cx + s * 0.35f, cy - s * 0.25f, s * 0.5f, fill)
+            }
+            else -> {
+                val col = if (icon == "storm") 0xFFFFD60A.toInt() else 0xFFE5E7EB.toInt()
+                fill.color = alphaOf(0xFFD1D5DB.toInt(), a)
+                c.drawCircle(cx - s * 0.35f, cy, s * 0.42f, fill)
+                c.drawCircle(cx + s * 0.15f, cy - s * 0.2f, s * 0.55f, fill)
+                tmp2.set(cx - s * 0.75f, cy, cx + s * 0.7f, cy + s * 0.42f)
+                c.drawRoundRect(tmp2, s * 0.21f, s * 0.21f, fill)
+                if (icon == "rain" || icon == "storm" || icon == "snow") {
+                    fill.color = alphaOf(if (icon == "snow") Color.WHITE else if (icon == "storm") col else BLUE, a)
+                    for (i in -1..1) c.drawCircle(cx + i * s * 0.4f, cy + s * 0.8f, s * 0.13f, fill)
+                }
+            }
+        }
+    }
+
+    private fun drawOutputIcon(c: Canvas, cx: Float, cy: Float, s: Float, color: Int) {
+        strokePaint.color = color
+        strokePaint.strokeWidth = dp(1.6f)
+        tmp2.set(cx - s, cy - s * 0.6f, cx + s, cy + s * 0.6f)
+        c.drawRoundRect(tmp2, s * 0.3f, s * 0.3f, strokePaint)
+        fill.color = color
+        c.drawCircle(cx, cy, s * 0.22f, fill)
+    }
+
+    private fun drawMoon(c: Canvas, cx: Float, cy: Float, s: Float, color: Int) {
+        iconPath.reset()
+        iconPath.addCircle(cx, cy, s, Path.Direction.CW)
+        val cut = Path()
+        cut.addCircle(cx + s * 0.55f, cy - s * 0.4f, s * 0.85f, Path.Direction.CW)
+        iconPath.op(cut, Path.Op.DIFFERENCE)
+        fill.color = color
+        c.drawPath(iconPath, fill)
+    }
+
+    private fun drawQuote(c: Canvas, cx: Float, cy: Float, s: Float, color: Int) {
+        fill.color = color
+        for (i in 0..2) {
+            tmp2.set(cx - s, cy - s * 0.7f + i * s * 0.7f - dp(1f), cx + s - (if (i == 2) s * 0.6f else 0f), cy - s * 0.7f + i * s * 0.7f + dp(1f))
+            c.drawRoundRect(tmp2, dp(1f), dp(1f), fill)
+        }
+    }
+
+    /** Call card: caller, timer or "Incoming call", and the call's own buttons. */
+    private fun drawCallCard(c: Canvas, r: RectF, l: LiveActivity, a: Float, record: Boolean) {
+        val pad = dp(20f)
+        val av = dp(56f)
+        val avR = RectF(r.left + pad, r.top + pad, r.left + pad + av, r.top + pad + av)
+        val icon = l.icon
+        if (icon != null) drawBitmapRounded(c, icon, avR, av / 2, a) else {
+            fill.color = alphaOf(GREEN, a)
+            c.drawCircle(avR.centerX(), avR.centerY(), av / 2, fill)
+        }
+        val tx = avR.right + dp(14f)
+        text.typeface = bold
+        text.textSize = sp(18f)
+        text.color = alphaOf(Color.WHITE, a)
+        val name = TextUtils.ellipsize(l.title, text, r.right - pad - tx, TextUtils.TruncateAt.END)
+        c.drawText(name, 0, name.length, tx, avR.centerY() - dp(3f), text)
+        text.typeface = medium
+        text.textSize = sp(14f)
+        text.color = alphaOf(if (l.incoming) Color.WHITE else GREEN, a * if (l.incoming) 0.65f else 1f)
+        val sub = if (l.incoming) (l.subtitle.ifEmpty { "Incoming call" }) else (l.timerText() ?: l.subtitle)
+        val subE = TextUtils.ellipsize(sub, text, r.right - pad - tx, TextUtils.TruncateAt.END)
+        c.drawText(subE, 0, subE.length, tx, avR.centerY() + sp(17f), text)
+
+        if (record) callHits.clear()
+        val acts = l.actions.take(3)
+        if (acts.isEmpty()) return
+        val by = avR.bottom + dp(42f)
+        val gap = dp(10f)
+        val bw = (r.width() - 2 * pad - gap * (acts.size - 1)) / acts.size
+        for ((i, act) in acts.withIndex()) {
+            val t = act.title.lowercase()
+            val col = when {
+                "decline" in t || "hang" in t || "end" in t || "reject" in t -> RED
+                "answer" in t || "accept" in t -> GREEN
+                else -> 0xFF3A3A3C.toInt()
+            }
+            val b = RectF(r.left + pad + i * (bw + gap), by - dp(24f), r.left + pad + i * (bw + gap) + bw, by + dp(24f))
+            fill.color = alphaOf(col, a)
+            c.drawRoundRect(b, dp(24f), dp(24f), fill)
+            text.typeface = bold
+            text.textSize = sp(14f)
+            text.color = alphaOf(Color.WHITE, a)
+            text.textAlign = Paint.Align.CENTER
+            val lab = TextUtils.ellipsize(act.title, text, bw - dp(12f), TextUtils.TruncateAt.END)
+            c.drawText(lab, 0, lab.length, b.centerX(), by - (text.ascent() + text.descent()) / 2, text)
+            text.textAlign = Paint.Align.LEFT
+            if (record) callHits.add(b to act)
+        }
+    }
+
+    /** Volume or brightness slider. */
+    private fun drawHud(c: Canvas, r: RectF, v: VolumeInfo, a: Float, record: Boolean) {
+        val pad = dp(18f)
+        val cy = r.centerY()
+        val iconX = r.left + pad + dp(8f)
+        if (v.stream < 0) {
+            fill.color = alphaOf(0xFFFFD60A.toInt(), a)
+            c.drawCircle(iconX, cy, dp(5f), fill)
+            strokePaint.color = alphaOf(0xFFFFD60A.toInt(), a)
+            strokePaint.strokeWidth = dp(1.6f)
+            for (i in 0 until 8) {
+                val ang = i * PI.toFloat() / 4
+                c.drawLine(iconX + cos(ang) * dp(7.5f), cy + sin(ang) * dp(7.5f), iconX + cos(ang) * dp(10f), cy + sin(ang) * dp(10f), strokePaint)
+            }
+        } else {
+            drawSpeaker(c, iconX - dp(2f), cy, dp(7f), if (v.level == 0) 0 else 2, alphaOf(Color.WHITE, a))
+        }
+        text.typeface = bold
+        text.textSize = sp(13f)
+        text.color = alphaOf(Color.WHITE, a)
+        text.textAlign = Paint.Align.RIGHT
+        val pct = if (v.max > 0) (v.level * 100 / v.max) else 0
+        c.drawText("$pct", r.right - pad, cy - (text.ascent() + text.descent()) / 2, text)
+        text.textAlign = Paint.Align.LEFT
+        val x0 = iconX + dp(20f)
+        val x1 = r.right - pad - dp(34f)
+        val bh = dp(8f)
+        fill.color = alphaOf(Color.WHITE, a * 0.2f)
+        tmp2.set(x0, cy - bh / 2, x1, cy + bh / 2)
+        c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
+        val f = if (v.max > 0) v.level / v.max.toFloat() else 0f
+        fill.color = alphaOf(if (v.stream < 0) 0xFFFFD60A.toInt() else Color.WHITE, a)
+        tmp2.set(x0, cy - bh / 2, x0 + max(bh, (x1 - x0) * f), cy + bh / 2)
+        c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
+        text.typeface = medium
+        text.textSize = sp(11f)
+        text.color = alphaOf(Color.WHITE, a * 0.55f)
+        c.drawText(v.label, x0, cy - bh / 2 - dp(6f), text)
+        if (record) {
+            hudX0 = x0
+            hudX1 = x1
         }
     }
 
@@ -1368,6 +1720,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             Kind.NOTIF -> (s.payload as? NotifInfo)?.let { drawNotif(c, r, it, alpha) }
             Kind.PLAYER -> (s.payload as? MediaInfo)?.let { drawPlayer(c, r, media ?: it, alpha, record) }
             Kind.BATTERY_INFO -> drawBatteryCard(c, r, alpha)
+            Kind.CALL -> (s.payload as? LiveActivity)?.let { drawCallCard(c, r, live[it.key] ?: it, alpha, record) }
+            Kind.HUD -> (s.payload as? VolumeInfo)?.let { drawHud(c, r, it, alpha, record) }
             Kind.IDLE, Kind.HIDDEN -> Unit
         }
         c.restore()
@@ -1523,12 +1877,19 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun liveColor(l: LiveActivity?): Int = when {
         l == null -> Color.WHITE
+        l.isRecord -> RED
+        l.isNav -> BLUE
         l.isCall -> GREEN
         l.isTimer -> ORANGE
         else -> BLUE
     }
 
     private fun drawLivePill(c: Canvas, r: RectF, l: LiveActivity, a: Float) {
+        if (l.isNav || l.isRecord) {
+            drawHalf(c, RectF(r.left, r.top, r.centerX() - max(holeW / 2 + dp(5f), dp(8f)), r.bottom), Kind.LIVE to l, true, a, iconOnly = true)
+            drawHalf(c, RectF(r.centerX() + max(holeW / 2 + dp(5f), dp(8f)), r.top, r.right, r.bottom), Kind.LIVE to l, false, a)
+            return
+        }
         val h = r.height()
         val s = h - dp(10f)
         val inset = (h - s) / 2
@@ -1897,9 +2258,112 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             bottom = vy + dp(6f)
         } else if (record) hitVol.setEmpty()
 
+        // Extras row: where it's playing, lyrics, the app's own buttons, sleep timer.
+        if (record) {
+            actionHits.clear()
+            hitLyrics.setEmpty()
+            hitOutput.setEmpty()
+            hitSleep.setEmpty()
+        }
+        if (hasExtrasRow()) {
+            val ey = bottom + dp(32f)
+            var x = bx0
+            if (outputChip) {
+                val name = host.outputName()
+                text.typeface = medium
+                text.textSize = sp(12.5f)
+                val tw = min(text.measureText(name), dp(110f))
+                val chip = RectF(x, ey - dp(17f), x + dp(34f) + tw + dp(12f), ey + dp(17f))
+                fill.color = alphaOf(Color.WHITE, a * 0.12f)
+                c.drawRoundRect(chip, dp(17f), dp(17f), fill)
+                drawOutputIcon(c, chip.left + dp(18f), ey, dp(7f), alphaOf(Color.WHITE, a))
+                text.color = alphaOf(Color.WHITE, a)
+                val nm = TextUtils.ellipsize(name, text, tw, TextUtils.TruncateAt.END)
+                c.drawText(nm, 0, nm.length, chip.left + dp(32f), ey - (text.ascent() + text.descent()) / 2, text)
+                if (record) hitOutput.set(chip)
+                x = chip.right + dp(8f)
+            }
+            // Right-aligned round buttons.
+            var rx = bx1
+            fun roundBtn(on: Boolean): RectF {
+                val b = RectF(rx - dp(34f), ey - dp(17f), rx, ey + dp(17f))
+                fill.color = alphaOf(if (on) Color.WHITE else Color.WHITE, a * if (on) 0.9f else 0.12f)
+                c.drawRoundRect(b, dp(17f), dp(17f), fill)
+                rx -= dp(42f)
+                return b
+            }
+            val sleepLeft = host.sleepLeft()
+            val sb = roundBtn(sleepLeft > 0)
+            drawMoon(c, sb.centerX(), ey, dp(7f), alphaOf(if (sleepLeft > 0) Color.BLACK else Color.WHITE, a))
+            if (sleepLeft > 0) {
+                text.typeface = bold
+                text.textSize = sp(10f)
+                text.color = alphaOf(Color.WHITE, a)
+                text.textAlign = Paint.Align.CENTER
+                c.drawText("${(sleepLeft / 60_000L) + 1}m", sb.centerX(), sb.bottom + dp(12f), text)
+                text.textAlign = Paint.Align.LEFT
+            }
+            if (record) hitSleep.set(sb)
+            if (lyricsOn) {
+                val lb = roundBtn(lyricsOpen)
+                drawQuote(c, lb.centerX(), ey, dp(7f), alphaOf(if (lyricsOpen) Color.BLACK else Color.WHITE, a))
+                if (record) hitLyrics.set(lb)
+            }
+            if (playerActions) {
+                for (act in m.customActions.take(2)) {
+                    if (rx - dp(34f) < x) break
+                    val b = roundBtn(false)
+                    val ic = act.icon
+                    if (ic != null) drawBitmapRounded(c, ic, RectF(b.centerX() - dp(9f), ey - dp(9f), b.centerX() + dp(9f), ey + dp(9f)), 0f, a)
+                    else {
+                        text.typeface = bold
+                        text.textSize = sp(11f)
+                        text.color = alphaOf(Color.WHITE, a)
+                        text.textAlign = Paint.Align.CENTER
+                        c.drawText(act.name.take(1).uppercase(), b.centerX(), ey - (text.ascent() + text.descent()) / 2, text)
+                        text.textAlign = Paint.Align.LEFT
+                    }
+                    if (record) actionHits.add(b to act.action)
+                }
+            }
+            bottom = ey + dp(17f)
+        }
+
+        // Synced lyrics.
+        if (lyricsOpen) {
+            val lines = Lyrics.get(m.title, m.artist, m.duration) { evaluate(); invalidate() }
+            val ts = 0.85f + 0.15f * textScale
+            var y = bottom + dp(20f)
+            if (lines == null) {
+                text.typeface = medium
+                text.textSize = sp(14f)
+                text.color = alphaOf(Color.WHITE, a * 0.6f)
+                val msg = if (Lyrics.isMissing(m.title, m.artist)) "No synced lyrics for this song" else "Finding lyrics…"
+                c.drawText(msg, bx0, y + dp(30f), text)
+            } else {
+                val pos = m.currentPosition() + 300
+                var idx = lines.indexOfLast { it.timeMs <= pos }
+                if (idx < 0) idx = 0
+                for (k in -1..3) {
+                    val li = idx + k
+                    if (li !in lines.indices) {
+                        y += dp(34f) * ts
+                        continue
+                    }
+                    val current = k == 0
+                    text.typeface = bold
+                    text.textSize = sp(if (current) 19f else 16f)
+                    text.color = alphaOf(Color.WHITE, a * if (current) 1f else if (k < 0) 0.35f else 0.55f)
+                    val line = TextUtils.ellipsize(lines[li].text.ifEmpty { "♪" }, text, bx1 - bx0, TextUtils.TruncateAt.END)
+                    c.drawText(line, 0, line.length, bx0, y + dp(24f) * ts, text)
+                    y += dp(34f) * ts
+                }
+            }
+        }
+
         // Up next.
         if (record) queueHits.clear()
-        if (queueOpen && hasQueue) {
+        if (queueOpen && hasQueue && !lyricsOpen) {
             var y = bottom + dp(26f)
             text.typeface = bold
             text.textSize = sp(13f)
@@ -2249,12 +2713,26 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             buzz()
         }
 
+        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
+            // Sideways drag on the resting island or a pill: brightness.
+            if (!swipeBrightness || abs(distanceX) < abs(distanceY)) return false
+            if (to.kind !in setOf(Kind.IDLE, Kind.MEDIA, Kind.LIVE, Kind.SPLIT, Kind.BATTERY, Kind.HUD)) return false
+            val lvl = host.nudgeBrightness(-distanceX / dp(260f))
+            if (lvl >= 0f) showHud(VolumeInfo(-1, (lvl * 255).roundToInt(), 255, "Brightness"))
+            return true
+        }
+
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
             if (abs(velocityY) < abs(velocityX)) return false
             if (velocityY < 0) {
                 when (to.kind) {
                     Kind.NOTIF, Kind.ALERT -> dismissTransient()
                     Kind.PLAYER, Kind.BATTERY_INFO -> closeCard()
+                    Kind.CALL -> {
+                        (to.payload as? LiveActivity)?.let { if (it.incoming) dismissedLive.add(it.key) }
+                        closeCard()
+                    }
+                    Kind.HUD -> dismissTransient()
                     else -> Unit
                 }
             } else if (to.kind == Kind.MEDIA || to.kind == Kind.SPLIT || (to.kind == Kind.IDLE && media != null && showMedia)) {
@@ -2304,6 +2782,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun closeCard() {
         card = null
         queueOpen = false
+        lyricsOpen = false
         main.removeCallbacks(batteryPoll)
         evaluate()
     }
@@ -2331,7 +2810,27 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 if (pair != null) itemTap(if (x < island.centerX()) pair.first else pair.second)
             }
             Kind.ALERT -> if (isChargeAlert() && batteryDetailsOn) openCard(Kind.BATTERY_INFO) else dismissTransient()
-            Kind.LIVE -> (to.payload as? LiveActivity)?.intent?.let { sendPendingIntent(context, it) }
+            Kind.LIVE -> {
+                val l = to.payload as? LiveActivity
+                if (l != null && l.isCall) {
+                    callKey = l.key
+                    openCard(Kind.CALL)
+                } else l?.intent?.let { sendPendingIntent(context, it) }
+            }
+            Kind.CALL -> {
+                val hit = callHits.firstOrNull { it.first.contains(x, y) }
+                if (hit != null) {
+                    try {
+                        hit.second.intent.send()
+                    } catch (_: Exception) {
+                    }
+                    buzz()
+                } else {
+                    (to.payload as? LiveActivity)?.intent?.let { sendPendingIntent(context, it) }
+                }
+                closeCard()
+            }
+            Kind.HUD -> Unit
             Kind.NOTIF -> {
                 val n = to.payload as? NotifInfo
                 dismissTransient()
@@ -2342,7 +2841,16 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 val mw = host.media()
                 bumpCollapse()
                 val queueRow = queueHits.firstOrNull { it.first.contains(x, y) }
+                val actionBtn = actionHits.firstOrNull { it.first.contains(x, y) }
                 when {
+                    actionBtn != null -> mw?.sendAction(actionBtn.second)
+                    !hitLyrics.isEmpty && hitLyrics.contains(x, y) -> {
+                        lyricsOpen = !lyricsOpen
+                        if (lyricsOpen) queueOpen = false
+                        evaluate()
+                    }
+                    !hitOutput.isEmpty && hitOutput.contains(x, y) -> host.openOutputSwitcher()
+                    !hitSleep.isEmpty && hitSleep.contains(x, y) -> host.cycleSleepTimer()
                     queueRow != null -> mw?.skipTo(queueRow.second)
                     hitPlay.contains(x, y) -> mw?.playPause()
                     hitPrev.contains(x, y) -> mw?.previous()
@@ -2350,6 +2858,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     hitQueueBtn.contains(x, y) -> {
                         if ((media?.queue ?: emptyList()).isNotEmpty()) {
                             queueOpen = !queueOpen
+                            if (queueOpen) lyricsOpen = false
                             evaluate()
                         }
                     }
@@ -2403,6 +2912,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     pressTarget = if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.NOTIF) 0.985f else 0.94f
                     invalidate()
                 }
+                if (to.kind == Kind.HUD) {
+                    hudDragging = true
+                    hudSet(e.x)
+                    return true
+                }
                 if (to.kind == Kind.PLAYER && !animating) {
                     if (!hitVol.isEmpty && hitVol.contains(e.x, e.y)) {
                         volDragging = true
@@ -2434,6 +2948,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             }
             MotionEvent.ACTION_MOVE -> if (bubDown) {
                 return true
+            } else if (hudDragging) {
+                hudSet(e.x)
+                return true
             } else if (volDragging) {
                 setVolumeAt(e.x)
                 invalidate()
@@ -2451,6 +2968,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 }
                 pressTarget = 1f
                 invalidate()
+                if (hudDragging) {
+                    hudDragging = false
+                    return true
+                }
                 if (volDragging) {
                     setVolumeAt(e.x)
                     volDragging = false
@@ -2469,6 +2990,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             }
             MotionEvent.ACTION_CANCEL -> {
                 bubDown = false
+                hudDragging = false
                 volDragging = false
                 scrubbing = false
                 pressed = Btn.NONE

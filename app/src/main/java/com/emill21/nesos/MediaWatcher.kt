@@ -32,6 +32,32 @@ class MediaWatcher(
     private var accent: Int = Color.WHITE
     private var blur: Bitmap? = null
     private val queueIcons = HashMap<Long, Bitmap?>()
+    private val actionIcons = HashMap<String, Bitmap?>()
+
+    private fun readActions(c: MediaController, st: PlaybackState?): List<MediaAction> {
+        val list = st?.customActions ?: return emptyList()
+        val res = try {
+            ctx.packageManager.getResourcesForApplication(c.packageName)
+        } catch (_: Exception) {
+            null
+        }
+        val size = (ctx.resources.displayMetrics.density * 28).toInt()
+        return list.take(4).map { a ->
+            val k = c.packageName + "/" + a.icon
+            val icon = actionIcons.getOrPut(k) {
+                try {
+                    res?.getDrawable(a.icon, null)?.toSquareBitmap(size)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            MediaAction(a.action, a.name?.toString() ?: "", icon)
+        }
+    }
+
+    fun sendAction(action: String) {
+        active?.transportControls?.sendCustomAction(action, null)
+    }
 
     // Covers that apps share as links (content:// or https) are fetched in the background.
     private val loader = java.util.concurrent.Executors.newFixedThreadPool(2)
@@ -208,6 +234,7 @@ class MediaWatcher(
                 appName = appName,
                 blur = blur,
                 queue = readQueue(c, st),
+                customActions = readActions(c, st),
             )
         )
     }

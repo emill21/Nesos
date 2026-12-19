@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">Nesos</string>
-    <string name="a11y_desc">Nesos draws the Dynamic Island around your front camera. It looks only at the status bar, to keep the island clear of your status icons, and at which app is open, so it can hide in apps you choose. In clock apps it notices when you tap buttons like Stop or Pause, so a timer on the island stays in sync. It never reads what you type or what other apps show, and nothing leaves your phone.</string>
+    <string name="a11y_desc">Nesos draws the Dynamic Island around your front camera. It looks only at the status bar, to keep the island clear of your status icons, and at which app is open, so it can hide in apps you choose. In clock apps it notices when you tap buttons like Stop or Pause, so a timer on the island stays in sync. If you turn on the volume slider, it handles the volume buttons; it never sees any other key. It never reads what you type or what other apps show, and nothing leaves your phone.</string>
 </resources>

@@ -125,7 +125,7 @@ class NotifListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap?) {
         try {
-            if (sbn.isOngoing) handleLive(sbn) else handle(sbn, rankingMap)
+            if (sbn.isOngoing || sbn.notification.category == Notification.CATEGORY_CALL) handleLive(sbn) else handle(sbn, rankingMap)
         } catch (_: Throwable) {
             // Never let one odd notification crash the listener.
         }
@@ -175,6 +175,7 @@ class NotifListener : NotificationListenerService() {
             n.category == "stopwatch" || n.category == Notification.CATEGORY_CALL
 
         val title = (ex.getCharSequence(Notification.EXTRA_TITLE))?.toString()?.trim().orEmpty()
+        if (handleSpecial(sbn, n, title, chrono)) return
         val allText = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_BIG_TEXT)
             .mapNotNull { ex.getCharSequence(it)?.toString() }
             .joinToString("  ")
@@ -253,6 +254,91 @@ class NotifListener : NotificationListenerService() {
                 timeUnknown = unknown,
             )
         )
+    }
+
+    private fun actionsOf(n: Notification): List<LiveAction> =
+        n.actions?.mapNotNull { a -> a.actionIntent?.let { LiveAction(a.title?.toString() ?: "", it) } } ?: emptyList()
+
+    private fun bigIcon(n: Notification): Bitmap? = try {
+        n.getLargeIcon()?.loadDrawable(this)?.toSquareBitmap(iconSize())
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun drop(key: String) {
+        if (liveKeys.remove(key)) IslandBus.liveRemoved(key)
+    }
+
+    /** Maps directions, phone calls and screen recordings. Returns true when handled. */
+    private fun handleSpecial(sbn: StatusBarNotification, n: Notification, title: String, chrono: Boolean): Boolean {
+        val ex = n.extras
+        val text = (ex.getCharSequence(Notification.EXTRA_TEXT))?.toString()?.trim().orEmpty()
+        val actions = actionsOf(n)
+        val (appName, appIcon) = appInfo(sbn.packageName)
+
+        // Turn-by-turn directions.
+        if (sbn.packageName == "com.google.android.apps.maps" || n.category == "navigation") {
+            if (!Prefs.bool(this, Prefs.LIVE_NAV)) {
+                drop(sbn.key)
+                return true
+            }
+            liveKeys.add(sbn.key)
+            IslandBus.postLive(
+                LiveActivity(
+                    key = sbn.key, pkg = sbn.packageName, appName = appName,
+                    title = title.ifEmpty { "Directions" }, icon = bigIcon(n) ?: appIcon,
+                    base = 0L, countDown = false, isTimer = false, isCall = false,
+                    progress = 0, progressMax = 0, indeterminate = false, intent = n.contentIntent,
+                    isNav = true, subtitle = text, actions = actions,
+                )
+            )
+            return true
+        }
+
+        // Phone and video calls.
+        if (n.category == Notification.CATEGORY_CALL) {
+            if (!Prefs.bool(this, Prefs.LIVE_CALLS)) {
+                drop(sbn.key)
+                return true
+            }
+            val ringing = !chrono && actions.any {
+                val t = it.title.lowercase()
+                "answer" in t || "accept" in t
+            }
+            liveKeys.add(sbn.key)
+            IslandBus.postLive(
+                LiveActivity(
+                    key = sbn.key, pkg = sbn.packageName, appName = appName,
+                    title = title.ifEmpty { "Call" }, icon = bigIcon(n) ?: appIcon,
+                    base = n.`when`, countDown = false, isTimer = chrono, isCall = true,
+                    progress = 0, progressMax = 0, indeterminate = false, intent = n.contentIntent,
+                    incoming = ringing, subtitle = text, actions = actions,
+                )
+            )
+            return true
+        }
+
+        // Screen recording (the system recorder or any app recording with a Stop button).
+        val lower = (title + " " + text).lowercase()
+        val hasStop = actions.any { it.title.lowercase().contains("stop") }
+        if ("record" in lower && hasStop && "screen" in lower || (sbn.packageName == "com.android.systemui" && "record" in lower && hasStop)) {
+            if (!Prefs.bool(this, Prefs.LIVE_RECORD)) {
+                drop(sbn.key)
+                return true
+            }
+            liveKeys.add(sbn.key)
+            IslandBus.postLive(
+                LiveActivity(
+                    key = sbn.key, pkg = sbn.packageName, appName = appName,
+                    title = "Recording", icon = appIcon,
+                    base = n.`when`, countDown = false, isTimer = true, isCall = false,
+                    progress = 0, progressMax = 0, indeterminate = false, intent = n.contentIntent,
+                    isRecord = true, subtitle = text, actions = actions,
+                )
+            )
+            return true
+        }
+        return false
     }
 
     private fun handle(sbn: StatusBarNotification, rankingMap: RankingMap?) {

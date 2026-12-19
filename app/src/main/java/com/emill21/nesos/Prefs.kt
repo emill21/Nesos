@@ -80,6 +80,24 @@ object Prefs {
     const val LIVE_PROGRESS = "live_progress"
     const val LIVE_FIRST = "live_first"
     const val HIDE_SYSTEM_CHIP = "hide_system_chip"
+    const val LIVE_NAV = "live_nav"
+    const val LIVE_CALLS = "live_calls"
+    const val LIVE_RECORD = "live_record"
+    const val COUNTDOWN_ON = "countdown_on"
+    const val COUNTDOWN_AT = "countdown_at"       // wall clock ms, stored as string
+    const val COUNTDOWN_LABEL = "countdown_label"
+    const val WEATHER_ON = "weather_on"
+    const val RAIN_ALERT = "rain_alert"
+    const val WEATHER_LAT = "weather_lat"
+    const val WEATHER_LON = "weather_lon"
+    const val WEATHER_PLACE = "weather_place"
+    const val VOLUME_PANEL = "volume_panel"
+    const val SWIPE_BRIGHTNESS = "swipe_brightness"
+    const val PRIVACY_DOTS = "privacy_dots"
+    const val SKIN = "skin"                       // classic | neon | glass | rainbow
+    const val LYRICS = "lyrics"
+    const val PLAYER_ACTIONS = "player_actions"
+    const val OUTPUT_CHIP = "output_chip"
 
     // ---- Battery ----
     const val CHARGE_ALERT = "charge_alert"
@@ -121,6 +139,8 @@ object Prefs {
         NOTIFICATIONS to true, NOTIF_TEXT to true, NOTIF_APPNAME to true, NOTIF_AVATARS to true, NOTIF_SILENT to false,
         RESPECT_DND to true, PRIVATE_LOCK to true,
         LIVE_TIMERS to true, LIVE_PROGRESS to true, LIVE_FIRST to true, HIDE_SYSTEM_CHIP to true,
+        LIVE_NAV to true, LIVE_CALLS to true, LIVE_RECORD to true, COUNTDOWN_ON to false, WEATHER_ON to false, RAIN_ALERT to true,
+        VOLUME_PANEL to false, SWIPE_BRIGHTNESS to false, PRIVACY_DOTS to true, LYRICS to true, PLAYER_ACTIONS to true, OUTPUT_CHIP to true,
         CHARGE_ALERT to true, UNPLUG_ALERT to false, FULL_ALERT to true, LOW_BATTERY to true, CHARGE_PILL to false,
         BATTERY_DETAILS to true,
         RINGER_ALERT to true, DND_ALERT to true, TORCH_ALERT to true, NET_ALERT to false, HEADSET_ALERT to true, BT_ALERT to false,
@@ -140,7 +160,7 @@ object Prefs {
 
     val stringDefaults = mapOf(
         OUTLINE to "none", ISLAND_COLOR to "black", FONT to "default", BUBBLE_SIDE to "auto", TWO_MODE to "split", ACCENT to "auto", IDLE_SHOWS to "nothing",
-        APP_THEME to "system", APP_COLORS to "wallpaper", PLAYER_BG to "blur", PILL_RIGHT to "wave",
+        APP_THEME to "system", SKIN to "classic", COUNTDOWN_LABEL to "Countdown", COUNTDOWN_AT to "0", WEATHER_LAT to "", WEATHER_LON to "", WEATHER_PLACE to "", APP_COLORS to "wallpaper", PLAYER_BG to "blur", PILL_RIGHT to "wave",
         ANIM_STYLE to "smooth", CONTENT_ANIM to "fade",
         WAVE_STYLE to "bars", TAP_MUSIC to "player",
         TEMP_UNIT to "f",
