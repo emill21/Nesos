@@ -7,96 +7,125 @@ import android.content.SharedPreferences
 object Prefs {
     const val FILE = "nesos"
 
-    // ---- on / off ----
+    // ---- Island & appearance ----
     const val ENABLED = "enabled"
-    const val NOTIFICATIONS = "notifications"
-    const val NOTIF_TEXT = "notif_text"
-    const val NOTIF_APPNAME = "notif_appname"
-    const val RESPECT_DND = "respect_dnd"
-    const val PRIVATE_LOCK = "private_lock"
-    const val MEDIA = "media"
-    const val ART_IN_PILL = "art_in_pill"
-    const val WAVEFORM = "waveform"
-    const val WAVE_ALBUM_COLOR = "wave_album_color"
-    const val PLAYER_TINT = "player_tint"
-    const val CHARGE_ALERT = "charge_alert"
-    const val UNPLUG_ALERT = "unplug_alert"
-    const val LOW_BATTERY = "low_battery"
-    const val RINGER_ALERT = "ringer_alert"
-    const val CHARGE_PILL = "charge_pill"
-    const val HIDE_IDLE = "hide_idle"
-    const val HIDE_LANDSCAPE = "hide_landscape"
-    const val HIDE_FULLSCREEN = "hide_fullscreen"
-    const val HIDE_LOCKED = "hide_locked"
-    const val HAPTICS = "haptics"
-    const val BOUNCY = "bouncy"
+    const val OUTLINE = "outline"                 // none | subtle | album
+    const val ISLAND_COLOR = "island_color"       // black | graphite | midnight
+    const val FONT = "font"                       // default | rounded | condensed | serif | mono
+    const val TEXT_SCALE = "text_scale"
+    const val CARD_RADIUS = "card_radius"
+    const val GLOW = "glow"
 
-    // ---- numbers ----
+    // ---- Size & position ----
     const val WIDTH = "width"
     const val HEIGHT = "height"
     const val OFFSET_X = "offset_x"
     const val OFFSET_Y = "offset_y"
     const val MUSIC_EXTRA = "music_extra"
     const val EDGE_MARGIN = "edge_margin"
-    const val NOTIF_SECONDS = "notif_seconds"
+    const val AVOID_ICONS = "avoid_icons"
+    const val ICON_GAP = "icon_gap"
+
+    // ---- Animation ----
+    const val ANIM_STYLE = "anim_style"           // smooth | bouncy | jelly | snappy | gentle
+    const val ANIM_SPEED = "anim_speed"
+    const val CONTENT_ANIM = "content_anim"       // fade | slide | pop
+    const val TAP_RIPPLE = "tap_ripple"
+    const val PRESS_SQUISH = "press_squish"
+    const val ARRIVAL_WIGGLE = "arrival_wiggle"
+    const val CHARGE_SWEEP = "charge_sweep"
+    const val UNLOCK_ANIM = "unlock_anim"
+
+    // ---- Music ----
+    const val MEDIA = "media"
+    const val ART_IN_PILL = "art_in_pill"
+    const val SPIN_ART = "spin_art"
+    const val WAVEFORM = "waveform"
+    const val WAVE_STYLE = "wave_style"           // bars | mirror | wave | dots
+    const val WAVE_ALBUM_COLOR = "wave_album_color"
+    const val PLAYER_TINT = "player_tint"
+    const val TAP_MUSIC = "tap_music"             // player | playpause | app
     const val PLAYER_SECONDS = "player_seconds"
     const val PAUSE_LINGER = "pause_linger"
-    const val ANIM_SPEED = "anim_speed"
-    const val TEXT_SCALE = "text_scale"
 
-    // ---- choices ----
-    const val TAP_MUSIC = "tap_music"          // player | playpause | app
-    const val LONG_PRESS = "long_press"        // settings | none
-    const val HAPTIC_STRENGTH = "haptic_strength" // light | medium | strong
-    const val OUTLINE = "outline"              // none | subtle | album
-
-    // ---- sets ----
+    // ---- Notifications ----
+    const val NOTIFICATIONS = "notifications"
+    const val NOTIF_TEXT = "notif_text"
+    const val NOTIF_APPNAME = "notif_appname"
+    const val NOTIF_AVATARS = "notif_avatars"
+    const val NOTIF_SILENT = "notif_silent"
+    const val RESPECT_DND = "respect_dnd"
+    const val PRIVATE_LOCK = "private_lock"
+    const val NOTIF_SECONDS = "notif_seconds"
     const val EXCLUDED = "excluded_apps"
 
+    // ---- Live activities ----
+    const val LIVE_TIMERS = "live_timers"
+    const val LIVE_PROGRESS = "live_progress"
+    const val LIVE_FIRST = "live_first"
+
+    // ---- Battery ----
+    const val CHARGE_ALERT = "charge_alert"
+    const val UNPLUG_ALERT = "unplug_alert"
+    const val FULL_ALERT = "full_alert"
+    const val LOW_BATTERY = "low_battery"
+    const val LOW_LEVEL = "low_level"
+    const val CHARGE_PILL = "charge_pill"
+    const val BATTERY_DETAILS = "battery_details"
+    const val TEMP_UNIT = "temp_unit"             // f | c
+
+    // ---- Other alerts ----
+    const val RINGER_ALERT = "ringer_alert"
+    const val DND_ALERT = "dnd_alert"
+    const val TORCH_ALERT = "torch_alert"
+    const val NET_ALERT = "net_alert"
+    const val HEADSET_ALERT = "headset_alert"
+    const val BT_ALERT = "bt_alert"
+    const val ALERT_SECONDS = "alert_seconds"
+
+    // ---- Behaviour ----
+    const val HIDE_IDLE = "hide_idle"
+    const val HIDE_LANDSCAPE = "hide_landscape"
+    const val HIDE_FULLSCREEN = "hide_fullscreen"
+    const val HIDE_LOCKED = "hide_locked"
+    const val HIDE_SHADE = "hide_shade"
+    const val HIDDEN_IN_APPS = "hidden_in_apps"
+    const val HAPTICS = "haptics"
+    const val HAPTIC_STRENGTH = "haptic_strength" // light | medium | strong
+    const val LONG_PRESS = "long_press"           // settings | none
+    const val DOUBLE_TAP = "double_tap"           // none | playpause | torch
+
     val boolDefaults = mapOf(
-        ENABLED to true,
-        NOTIFICATIONS to true,
-        NOTIF_TEXT to true,
-        NOTIF_APPNAME to true,
-        RESPECT_DND to true,
-        PRIVATE_LOCK to true,
-        MEDIA to true,
-        ART_IN_PILL to true,
-        WAVEFORM to true,
-        WAVE_ALBUM_COLOR to true,
-        PLAYER_TINT to true,
-        CHARGE_ALERT to true,
-        UNPLUG_ALERT to false,
-        LOW_BATTERY to true,
-        RINGER_ALERT to true,
-        CHARGE_PILL to false,
-        HIDE_IDLE to false,
-        HIDE_LANDSCAPE to true,
-        HIDE_FULLSCREEN to false,
-        HIDE_LOCKED to false,
+        ENABLED to true, GLOW to false,
+        AVOID_ICONS to true,
+        TAP_RIPPLE to true, PRESS_SQUISH to true, ARRIVAL_WIGGLE to false, CHARGE_SWEEP to true, UNLOCK_ANIM to true,
+        MEDIA to true, ART_IN_PILL to true, SPIN_ART to false, WAVEFORM to true, WAVE_ALBUM_COLOR to true, PLAYER_TINT to true,
+        NOTIFICATIONS to true, NOTIF_TEXT to true, NOTIF_APPNAME to true, NOTIF_AVATARS to true, NOTIF_SILENT to false,
+        RESPECT_DND to true, PRIVATE_LOCK to true,
+        LIVE_TIMERS to true, LIVE_PROGRESS to true, LIVE_FIRST to true,
+        CHARGE_ALERT to true, UNPLUG_ALERT to false, FULL_ALERT to true, LOW_BATTERY to true, CHARGE_PILL to false,
+        BATTERY_DETAILS to true,
+        RINGER_ALERT to true, DND_ALERT to true, TORCH_ALERT to true, NET_ALERT to false, HEADSET_ALERT to true, BT_ALERT to false,
+        HIDE_IDLE to false, HIDE_LANDSCAPE to true, HIDE_FULLSCREEN to true, HIDE_LOCKED to false, HIDE_SHADE to true,
         HAPTICS to true,
-        BOUNCY to false,
     )
 
     val floatDefaults = mapOf(
-        WIDTH to 96f,
-        HEIGHT to 32f,
-        OFFSET_X to 0f,
-        OFFSET_Y to 0f,
-        MUSIC_EXTRA to 24f,
-        EDGE_MARGIN to 10f,
-        NOTIF_SECONDS to 4f,
-        PLAYER_SECONDS to 10f,
-        PAUSE_LINGER to 20f,
+        TEXT_SCALE to 1f, CARD_RADIUS to 40f,
+        WIDTH to 96f, HEIGHT to 32f, OFFSET_X to 0f, OFFSET_Y to 0f, MUSIC_EXTRA to 24f, EDGE_MARGIN to 10f, ICON_GAP to 6f,
         ANIM_SPEED to 1f,
-        TEXT_SCALE to 1f,
+        PLAYER_SECONDS to 10f, PAUSE_LINGER to 20f,
+        NOTIF_SECONDS to 4f,
+        LOW_LEVEL to 20f,
+        ALERT_SECONDS to 2.6f,
     )
 
     val stringDefaults = mapOf(
-        TAP_MUSIC to "player",
-        LONG_PRESS to "settings",
-        HAPTIC_STRENGTH to "light",
-        OUTLINE to "none",
+        OUTLINE to "none", ISLAND_COLOR to "black", FONT to "default",
+        ANIM_STYLE to "smooth", CONTENT_ANIM to "fade",
+        WAVE_STYLE to "bars", TAP_MUSIC to "player",
+        TEMP_UNIT to "f",
+        HAPTIC_STRENGTH to "light", LONG_PRESS to "settings", DOUBLE_TAP to "none",
     )
 
     fun sp(c: Context): SharedPreferences = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -111,16 +140,17 @@ object Prefs {
     fun setStr(c: Context, key: String, v: String) = sp(c).edit().putString(key, v).apply()
     fun setSet(c: Context, key: String, v: Set<String>) = sp(c).edit().putStringSet(key, HashSet(v)).apply()
 
-    fun resetLayout(c: Context) {
-        sp(c).edit()
-            .remove(WIDTH).remove(HEIGHT).remove(OFFSET_X).remove(OFFSET_Y)
-            .remove(MUSIC_EXTRA).remove(EDGE_MARGIN)
-            .apply()
+    fun reset(c: Context, keys: Collection<String>) {
+        val e = sp(c).edit()
+        keys.forEach { e.remove(it) }
+        e.apply()
     }
 
     fun resetAll(c: Context) {
-        val keep = set(c, EXCLUDED)
+        val keepA = set(c, EXCLUDED)
+        val keepB = set(c, HIDDEN_IN_APPS)
         sp(c).edit().clear().apply()
-        setSet(c, EXCLUDED, keep)
+        setSet(c, EXCLUDED, keepA)
+        setSet(c, HIDDEN_IN_APPS, keepB)
     }
 }

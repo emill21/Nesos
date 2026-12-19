@@ -46,7 +46,39 @@ data class NotifInfo(
     val intent: PendingIntent?,
 )
 
-enum class AlertKind { CHARGING, UNPLUGGED, LOW_BATTERY, RINGER }
+enum class AlertKind { CHARGING, UNPLUGGED, LOW_BATTERY, FULL, RINGER, DND, TORCH, NETWORK, HEADSET, BLUETOOTH, UNLOCK }
+
+/** Everything the charging card shows. Null fields mean the phone didn't report them. */
+data class BatteryDetails(
+    val level: Int,
+    val charging: Boolean,
+    val full: Boolean,
+    val source: String,
+    val currentMa: Int?,
+    val watts: Float?,
+    val voltage: Float?,
+    val tempC: Float?,
+    val health: String,
+    val timeToFullMs: Long,
+    val cycles: Int,
+)
+
+/** An ongoing timer, stopwatch, call, recording or download shown as a pill. */
+data class LiveActivity(
+    val key: String,
+    val pkg: String,
+    val appName: String,
+    val title: String,
+    val icon: android.graphics.Bitmap?,
+    val base: Long,
+    val countDown: Boolean,
+    val isTimer: Boolean,
+    val isCall: Boolean,
+    val progress: Int,
+    val progressMax: Int,
+    val indeterminate: Boolean,
+    val intent: PendingIntent?,
+)
 
 data class AlertInfo(
     val kind: AlertKind,
@@ -60,6 +92,16 @@ object IslandBus {
     private val main = Handler(Looper.getMainLooper())
     var onNotification: ((NotifInfo) -> Unit)? = null
     var onListenerConnected: (() -> Unit)? = null
+    var onLive: ((LiveActivity) -> Unit)? = null
+    var onLiveRemoved: ((String) -> Unit)? = null
+
+    fun postLive(a: LiveActivity) {
+        main.post { onLive?.invoke(a) }
+    }
+
+    fun liveRemoved(key: String) {
+        main.post { onLiveRemoved?.invoke(key) }
+    }
 
     fun postNotification(n: NotifInfo) {
         main.post { onNotification?.invoke(n) }

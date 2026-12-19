@@ -1,20 +1,34 @@
 package com.emill21.nesos
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
+import android.app.NotificationManager
+import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.inputmethod.InputMethodManager
 import androidx.core.content.ContextCompat
 
 /**
@@ -26,13 +40,30 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     companion object {
         var instance: IslandService? = null
             private set
+        private const val SYSTEM_UI = "com.android.systemui"
     }
 
+    private val main = Handler(Looper.getMainLooper())
     private var wm: WindowManager? = null
     private var view: IslandView? = null
     private var media: MediaWatcher? = null
+    private var scanner: StatusBarScanner? = null
     private val lp = WindowManager.LayoutParams()
     private var receiverRegistered = false
+    private var screenW = 0
+    private var screenH = 0
+    private var locked = false
+
+    private var lastLevel = -1
+    private var plugged = false
+    private var fullShown = false
+
+    private var torchId: String? = null
+    private var torchOn = false
+    private var torchRegisteredAt = 0L
+    private var netRegisteredAt = 0L
+    private var wasOffline = false
+    private var imePackages: Set<String> = emptySet()
 
     private val host = object : IslandView.Host {
         override fun setWindow(width: Int, height: Int, centerX: Int, touchable: Boolean) {
@@ -54,10 +85,21 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         }
 
         override fun media(): MediaWatcher? = media
+
+        override fun batteryDetails(): BatteryDetails = BatteryReader.read(this@IslandService)
+
+        override fun toggleTorch() {
+            val id = torchId ?: return
+            try {
+                getSystemService(CameraManager::class.java)?.setTorchMode(id, !torchOn)
+            } catch (_: Exception) {
+            }
+        }
     }
 
-    private var lastLevel = -1
-    private var plugged = false
+    private fun alert(kind: AlertKind, label: String, value: String, color: Int) {
+        view?.showAlert(AlertInfo(kind, label, value, color))
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -71,52 +113,163 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     val prev = lastLevel
                     lastLevel = pct
                     view?.setBattery(plugged, pct)
-                    if (!isInitialStickyBroadcast && !plugged && prev > 0 && pct >= 0 &&
-                        Prefs.bool(ctx, Prefs.LOW_BATTERY)
-                    ) {
-                        val crossed = listOf(20, 10, 5).firstOrNull { prev > it && pct <= it }
-                        if (crossed != null) {
-                            view?.showAlert(AlertInfo(AlertKind.LOW_BATTERY, "Low battery", "$pct%", 0xFFFF453A.toInt()))
-                        }
+                    if (isInitialStickyBroadcast) return
+                    if (!plugged && prev > 0 && pct >= 0 && Prefs.bool(ctx, Prefs.LOW_BATTERY)) {
+                        val threshold = Prefs.float(ctx, Prefs.LOW_LEVEL).toInt()
+                        val crossed = listOf(threshold, 10, 5).firstOrNull { it in 1 until prev && pct <= it }
+                        if (crossed != null) alert(AlertKind.LOW_BATTERY, "Low battery", "$pct%", IslandView.RED)
                     }
+                    if (plugged && pct >= 100 && !fullShown && Prefs.bool(ctx, Prefs.FULL_ALERT)) {
+                        fullShown = true
+                        alert(AlertKind.FULL, "Fully charged", "100%", IslandView.GREEN)
+                    }
+                    if (!plugged) fullShown = false
                 }
                 Intent.ACTION_POWER_CONNECTED -> if (Prefs.bool(ctx, Prefs.CHARGE_ALERT)) {
                     val level = currentLevel()
-                    view?.showAlert(
-                        AlertInfo(AlertKind.CHARGING, "Charging", if (level >= 0) "$level%" else "", 0xFF34C759.toInt())
-                    )
+                    alert(AlertKind.CHARGING, "Charging", if (level >= 0) "$level%" else "", IslandView.GREEN)
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> if (Prefs.bool(ctx, Prefs.UNPLUG_ALERT)) {
                     val level = currentLevel()
-                    view?.showAlert(
-                        AlertInfo(AlertKind.UNPLUGGED, "Unplugged", if (level >= 0) "$level%" else "", 0xFFB0B0B8.toInt())
-                    )
+                    alert(AlertKind.UNPLUGGED, "Unplugged", if (level >= 0) "$level%" else "", 0xFFB0B0B8.toInt())
                 }
                 AudioManager.RINGER_MODE_CHANGED_ACTION -> {
                     if (isInitialStickyBroadcast || !Prefs.bool(ctx, Prefs.RINGER_ALERT)) return
-                    val mode = intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)
-                    val info = when (mode) {
-                        AudioManager.RINGER_MODE_SILENT -> AlertInfo(AlertKind.RINGER, "Silent", "On", 0xFFFF9F0A.toInt())
-                        AudioManager.RINGER_MODE_VIBRATE -> AlertInfo(AlertKind.RINGER, "Vibrate", "On", 0xFFBF5AF2.toInt())
-                        AudioManager.RINGER_MODE_NORMAL -> AlertInfo(AlertKind.RINGER, "Ring", "On", Color.WHITE)
-                        else -> null
+                    when (intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)) {
+                        AudioManager.RINGER_MODE_SILENT -> alert(AlertKind.RINGER, "Silent", "On", IslandView.ORANGE)
+                        AudioManager.RINGER_MODE_VIBRATE -> alert(AlertKind.RINGER, "Vibrate", "On", 0xFFBF5AF2.toInt())
+                        AudioManager.RINGER_MODE_NORMAL -> alert(AlertKind.RINGER, "Ring", "On", Color.WHITE)
                     }
-                    info?.let { view?.showAlert(it) }
+                }
+                NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> if (Prefs.bool(ctx, Prefs.DND_ALERT)) {
+                    val nm = getSystemService(NotificationManager::class.java)
+                    val on = (nm?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL) >
+                        NotificationManager.INTERRUPTION_FILTER_ALL
+                    alert(AlertKind.DND, "Do Not Disturb", if (on) "On" else "Off", if (on) 0xFF7D7AFF.toInt() else 0xFFB0B0B8.toInt())
+                }
+                Intent.ACTION_HEADSET_PLUG -> {
+                    if (isInitialStickyBroadcast || !Prefs.bool(ctx, Prefs.HEADSET_ALERT)) return
+                    val on = intent.getIntExtra("state", 0) == 1
+                    alert(AlertKind.HEADSET, "Headphones", if (on) "Connected" else "Removed", if (on) Color.WHITE else 0xFFB0B0B8.toInt())
+                }
+                BluetoothDevice.ACTION_ACL_CONNECTED, BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                    if (!Prefs.bool(ctx, Prefs.BT_ALERT)) return
+                    val on = intent.action == BluetoothDevice.ACTION_ACL_CONNECTED
+                    alert(AlertKind.BLUETOOTH, bluetoothName(intent), if (on) "Connected" else "Disconnected",
+                        if (on) IslandView.BLUE else 0xFFB0B0B8.toInt())
                 }
                 Intent.ACTION_SCREEN_OFF, Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> updateLock()
             }
         }
     }
 
-    private fun currentLevel(): Int {
-        val bm = getSystemService(BatteryManager::class.java)
-        return bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+    @Suppress("DEPRECATION")
+    private fun bluetoothName(intent: Intent): String {
+        if (Build.VERSION.SDK_INT >= 31 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) return "Bluetooth"
+        return try {
+            val dev: BluetoothDevice? = if (Build.VERSION.SDK_INT >= 33)
+                intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+            else intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+            dev?.name ?: "Bluetooth"
+        } catch (_: SecurityException) {
+            "Bluetooth"
+        }
     }
 
-    private fun updateLock() {
-        val km = getSystemService(KeyguardManager::class.java)
-        view?.setLocked(km?.isKeyguardLocked == true)
+    private val torchCallback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            if (cameraId != torchId) return
+            val changed = enabled != torchOn
+            torchOn = enabled
+            if (!changed || SystemClock.uptimeMillis() - torchRegisteredAt < 1500) return
+            if (Prefs.bool(this@IslandService, Prefs.TORCH_ALERT)) {
+                alert(AlertKind.TORCH, "Flashlight", if (enabled) "On" else "Off", if (enabled) 0xFFFFD60A.toInt() else 0xFFB0B0B8.toInt())
+            }
+        }
     }
+
+    private val netCallback = object : ConnectivityManager.NetworkCallback() {
+        private val offlineCheck = Runnable {
+            val cm = getSystemService(ConnectivityManager::class.java)
+            if (cm?.activeNetwork == null) {
+                wasOffline = true
+                if (Prefs.bool(this@IslandService, Prefs.NET_ALERT)) alert(AlertKind.NETWORK, "No connection", "Offline", IslandView.RED)
+            }
+        }
+
+        override fun onAvailable(network: Network) {
+            main.removeCallbacks(offlineCheck)
+            if (SystemClock.uptimeMillis() - netRegisteredAt < 1500) return
+            if (wasOffline) {
+                wasOffline = false
+                main.post {
+                    if (!Prefs.bool(this@IslandService, Prefs.NET_ALERT)) return@post
+                    val cm = getSystemService(ConnectivityManager::class.java)
+                    val caps = cm?.getNetworkCapabilities(network)
+                    val label = when {
+                        caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> "Wi-Fi"
+                        caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "Mobile data"
+                        else -> "Connected"
+                    }
+                    alert(AlertKind.NETWORK, label, "Online", IslandView.GREEN)
+                }
+            }
+        }
+
+        override fun onLost(network: Network) {
+            main.removeCallbacks(offlineCheck)
+            main.postDelayed(offlineCheck, 1800L)
+        }
+    }
+
+    // ---------- status bar scanning ----------
+
+    private var lastScan = 0L
+    private val scanRunnable = Runnable { scanNow() }
+    private val periodicScan = object : Runnable {
+        override fun run() {
+            scanNow()
+            main.postDelayed(this, 4000L)
+        }
+    }
+
+    private fun requestScan() {
+        val since = SystemClock.uptimeMillis() - lastScan
+        main.removeCallbacks(scanRunnable)
+        main.postDelayed(scanRunnable, if (since > 350) 60L else 350L - since)
+    }
+
+    private fun scanNow() {
+        lastScan = SystemClock.uptimeMillis()
+        val v = view ?: return
+        val s = scanner ?: return
+        val result = try {
+            s.scan(v.cameraCenterX(), screenW, screenH, locked)
+        } catch (_: Exception) {
+            null
+        } ?: return
+        v.setStatusBar(result.left, result.right, result.statusBarVisible, result.shadeOpen)
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val e = event ?: return
+        val pkg = e.packageName?.toString() ?: return
+        if (pkg == SYSTEM_UI) {
+            requestScan()
+            return
+        }
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (pkg == packageName || pkg == "android" || pkg in imePackages) return
+            view?.setForegroundHidden(pkg in Prefs.set(this, Prefs.HIDDEN_IN_APPS))
+            requestScan()
+        } else if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            requestScan()
+        }
+    }
+
+    // ---------- lifecycle ----------
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -146,16 +299,28 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             return
         }
         view = v
+        scanner = StatusBarScanner(this)
+        imePackages = try {
+            getSystemService(InputMethodManager::class.java)?.inputMethodList?.map { it.packageName }?.toSet() ?: emptySet()
+        } catch (_: Exception) {
+            emptySet()
+        }
 
         media = MediaWatcher(this) { info -> view?.setMedia(info) }.also { it.start() }
         IslandBus.onNotification = { n -> view?.showNotification(n) }
         IslandBus.onListenerConnected = { media?.start() }
+        IslandBus.onLive = { a -> view?.putLive(a) }
+        IslandBus.onLiveRemoved = { k -> view?.removeLive(k) }
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
+            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+            addAction(Intent.ACTION_HEADSET_PLUG)
+            addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
@@ -163,17 +328,48 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
 
+        try {
+            val cam = getSystemService(CameraManager::class.java)
+            torchId = cam?.cameraIdList?.firstOrNull { id ->
+                cam.getCameraCharacteristics(id).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+            torchRegisteredAt = SystemClock.uptimeMillis()
+            cam?.registerTorchCallback(torchCallback, main)
+        } catch (_: Exception) {
+        }
+        try {
+            netRegisteredAt = SystemClock.uptimeMillis()
+            getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(netCallback, main)
+        } catch (_: Exception) {
+        }
+
         Prefs.sp(this).registerOnSharedPreferenceChangeListener(this)
         updateGeometry()
         updateLock()
+        main.postDelayed(periodicScan, 500L)
+    }
+
+    private fun currentLevel(): Int {
+        val bm = getSystemService(BatteryManager::class.java)
+        return bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+    }
+
+    private fun updateLock() {
+        val km = getSystemService(KeyguardManager::class.java)
+        locked = km?.isKeyguardLocked == true
+        view?.setLocked(locked)
+        requestScan()
     }
 
     private fun updateGeometry() {
         val windowManager = wm ?: return
         val metrics = windowManager.currentWindowMetrics
         val bounds = metrics.bounds
+        screenW = bounds.width()
+        screenH = bounds.height()
         val cutout = metrics.windowInsets.displayCutout?.boundingRectTop
         view?.configure(bounds.width(), cutout, bounds.width() > bounds.height())
+        requestScan()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -183,9 +379,11 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     override fun onSharedPreferenceChanged(sp: SharedPreferences?, key: String?) {
         view?.prefsChanged()
+        requestScan()
     }
 
-    /** Used by the settings screen's "Try it" buttons. */
+    // ---------- "Try it" buttons ----------
+
     fun demoNotification() {
         val icon = try {
             packageManager.getApplicationIcon(packageName).toSquareBitmap((resources.displayMetrics.density * 48).toInt())
@@ -204,14 +402,23 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     fun demoCharging() {
         val level = currentLevel().takeIf { it >= 0 } ?: 80
-        view?.showAlert(AlertInfo(AlertKind.CHARGING, "Charging", "$level%", 0xFF34C759.toInt()))
+        view?.showAlert(AlertInfo(AlertKind.CHARGING, "Charging", "$level%", IslandView.GREEN))
     }
 
     fun demoSilent() {
-        view?.showAlert(AlertInfo(AlertKind.RINGER, "Silent", "On", 0xFFFF9F0A.toInt()))
+        view?.showAlert(AlertInfo(AlertKind.RINGER, "Silent", "On", IslandView.ORANGE))
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    fun demoTimer() {
+        view?.putLive(
+            LiveActivity(
+                key = "demo-timer", pkg = packageName, appName = "Nesos", title = "Timer", icon = null,
+                base = System.currentTimeMillis() + 5 * 60_000L, countDown = true, isTimer = true, isCall = false,
+                progress = 0, progressMax = 0, indeterminate = false, intent = null,
+            )
+        )
+        main.postDelayed({ view?.removeLive("demo-timer") }, 8000L)
+    }
 
     override fun onInterrupt() {}
 
@@ -227,13 +434,18 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     private fun cleanup() {
         if (instance === this) instance = null
+        main.removeCallbacksAndMessages(null)
         Prefs.sp(this).unregisterOnSharedPreferenceChangeListener(this)
         if (receiverRegistered) {
             runCatching { unregisterReceiver(receiver) }
             receiverRegistered = false
         }
+        runCatching { getSystemService(CameraManager::class.java)?.unregisterTorchCallback(torchCallback) }
+        runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(netCallback) }
         IslandBus.onNotification = null
         IslandBus.onListenerConnected = null
+        IslandBus.onLive = null
+        IslandBus.onLiveRemoved = null
         media?.stop()
         media = null
         view?.let { v -> runCatching { wm?.removeView(v) } }

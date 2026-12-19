@@ -1,0 +1,616 @@
+package com.emill21.nesos
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+
+@Composable
+fun SettingsPage(page: Page, pad: PaddingValues, resumeTick: Int, onResetAll: () -> Unit) {
+    var localReset by remember { mutableIntStateOf(0) }
+    androidx.compose.runtime.key(localReset) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(pad)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            when (page) {
+                Page.APPEARANCE -> AppearancePage { localReset++ }
+                Page.LAYOUT -> LayoutPage { localReset++ }
+                Page.ANIMATION -> AnimationPage { localReset++ }
+                Page.MUSIC -> MusicPage()
+                Page.NOTIFICATIONS -> NotificationsPage()
+                Page.LIVE -> LivePage()
+                Page.BATTERY -> BatteryPage()
+                Page.ALERTS -> AlertsPage()
+                Page.BEHAVIOUR -> BehaviourPage()
+                Page.GESTURES -> GesturesPage()
+                Page.ABOUT -> AboutPage(resumeTick, onResetAll)
+                Page.HOME -> Unit
+            }
+            Spacer(Modifier.height(28.dp))
+        }
+    }
+}
+
+@Composable
+private fun ResetButton(label: String, keys: List<String>, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    OutlinedButton(
+        onClick = {
+            Prefs.reset(ctx, keys)
+            onDone()
+        },
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text(label) }
+}
+
+// ---------------------------------------------------------------- Appearance
+
+@Composable
+private fun AppearancePage(onReset: () -> Unit) {
+    Section("Island") {
+        PrefSwitch("Island on", "Show the island at all", Prefs.ENABLED)
+        RowDivider()
+        PrefChoice(
+            "Colour", Prefs.ISLAND_COLOR,
+            listOf("black" to "Black", "graphite" to "Graphite", "midnight" to "Midnight"),
+            desc = "Black blends best with the camera",
+        )
+        RowDivider()
+        PrefChoice(
+            "Outline", Prefs.OUTLINE,
+            listOf("none" to "None", "subtle" to "Subtle", "album" to "Matches content"),
+            desc = "A thin edge so it stands out on dark wallpapers",
+        )
+        RowDivider()
+        PrefSwitch("Glow", "A soft, breathing glow behind music and charging", Prefs.GLOW)
+    }
+    Section("Text") {
+        PrefChoice(
+            "Font", Prefs.FONT,
+            listOf("default" to "Default", "condensed" to "Condensed", "serif" to "Serif", "mono" to "Mono"),
+        )
+        RowDivider()
+        PrefSlider("Text size", Prefs.TEXT_SCALE, 0.8f..1.3f) { "${(it * 100).roundToInt()}%" }
+    }
+    Section("Cards") {
+        PrefSlider("Corner roundness", Prefs.CARD_RADIUS, 16f..48f, desc = "For notifications, the player and the charging card") {
+            "${it.roundToInt()} dp"
+        }
+    }
+    ResetButton(
+        "Reset appearance",
+        listOf(Prefs.ISLAND_COLOR, Prefs.OUTLINE, Prefs.GLOW, Prefs.FONT, Prefs.TEXT_SCALE, Prefs.CARD_RADIUS),
+        onReset,
+    )
+}
+
+// ---------------------------------------------------------------- Size & position
+
+@Composable
+private fun LayoutPage(onReset: () -> Unit) {
+    Section("Status bar") {
+        PrefSwitch(
+            "Stay clear of status bar icons",
+            "Pills never grow over your clock, notification icons, Bluetooth, ringer or battery icons",
+            Prefs.AVOID_ICONS,
+        )
+        RowDivider()
+        PrefSlider("Space around icons", Prefs.ICON_GAP, 0f..20f) { "${it.roundToInt()} dp" }
+    }
+    Section("Idle island") {
+        Hint(
+            "It centres on your front camera automatically. Fine-tune it here and watch it move live.",
+            Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+        PrefSlider("Width", Prefs.WIDTH, 60f..200f) { "${it.roundToInt()} dp" }
+        PrefSlider("Height", Prefs.HEIGHT, 20f..48f) { "${it.roundToInt()} dp" }
+        PrefSlider("Move up / down", Prefs.OFFSET_Y, -20f..40f) { "${it.roundToInt()} dp" }
+        PrefSlider("Move left / right", Prefs.OFFSET_X, -80f..80f) { "${it.roundToInt()} dp" }
+    }
+    Section("Pills & cards") {
+        PrefSlider("Music pill width", Prefs.MUSIC_EXTRA, 10f..70f, desc = "Extra width on each side of the camera") {
+            "+${it.roundToInt()} dp"
+        }
+        RowDivider()
+        PrefSlider("Card edge gap", Prefs.EDGE_MARGIN, 4f..40f, desc = "Space between big cards and the screen edges") {
+            "${it.roundToInt()} dp"
+        }
+    }
+    ResetButton(
+        "Reset size & position",
+        listOf(Prefs.WIDTH, Prefs.HEIGHT, Prefs.OFFSET_X, Prefs.OFFSET_Y, Prefs.MUSIC_EXTRA, Prefs.EDGE_MARGIN, Prefs.ICON_GAP, Prefs.AVOID_ICONS),
+        onReset,
+    )
+}
+
+// ---------------------------------------------------------------- Animations
+
+@Composable
+private fun AnimationPage(onReset: () -> Unit) {
+    Section("Opening & closing") {
+        PrefChoice(
+            "Style", Prefs.ANIM_STYLE,
+            listOf("smooth" to "Smooth", "bouncy" to "Bouncy", "jelly" to "Jelly", "snappy" to "Snappy", "gentle" to "Gentle"),
+            desc = "How the island stretches when it opens and closes",
+        )
+        RowDivider()
+        PrefSlider("Speed", Prefs.ANIM_SPEED, 0.5f..2f) {
+            when {
+                it < 0.8f -> "Relaxed"
+                it > 1.3f -> "Quick"
+                else -> "Normal"
+            }
+        }
+        RowDivider()
+        PrefChoice(
+            "Content", Prefs.CONTENT_ANIM,
+            listOf("fade" to "Fade", "slide" to "Slide", "pop" to "Pop"),
+            desc = "How what's inside appears",
+        )
+    }
+    Section("Effects") {
+        PrefSwitch("Tap ripple", "A ring spreads out when you tap the island", Prefs.TAP_RIPPLE)
+        RowDivider()
+        PrefSwitch("Squish when pressed", "The island gives a little under your finger", Prefs.PRESS_SQUISH)
+        RowDivider()
+        PrefSwitch("Wiggle on arrival", "A quick shake when a notification or alert lands", Prefs.ARRIVAL_WIGGLE)
+        RowDivider()
+        PrefSwitch("Charging sweep", "A green light sweeps across when you plug in", Prefs.CHARGE_SWEEP)
+        RowDivider()
+        PrefSwitch("Unlock animation", "A padlock pops open when you unlock", Prefs.UNLOCK_ANIM)
+    }
+    TryRow()
+    ResetButton(
+        "Reset animations",
+        listOf(Prefs.ANIM_STYLE, Prefs.ANIM_SPEED, Prefs.CONTENT_ANIM, Prefs.TAP_RIPPLE, Prefs.PRESS_SQUISH,
+            Prefs.ARRIVAL_WIGGLE, Prefs.CHARGE_SWEEP, Prefs.UNLOCK_ANIM),
+        onReset,
+    )
+}
+
+@Composable
+private fun TryRow() {
+    val ready = IslandService.instance != null
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
+        FilledTonalButton(enabled = ready, onClick = { IslandService.instance?.demoNotification() }) { Text("Try notification") }
+        FilledTonalButton(enabled = ready, onClick = { IslandService.instance?.demoCharging() }) { Text("Try charging") }
+    }
+}
+
+// ---------------------------------------------------------------- Music
+
+@Composable
+private fun MusicPage() {
+    Section("Music pill") {
+        PrefSwitch("Now playing", "Show what's playing on the island", Prefs.MEDIA)
+        RowDivider()
+        PrefChoice("Pill shows", Prefs.ART_IN_PILL, listOf("true" to "Album art", "false" to "App icon"), isBool = true)
+        RowDivider()
+        PrefSwitch("Spinning record", "Album art turns like a vinyl record while playing", Prefs.SPIN_ART)
+        RowDivider()
+        PrefSwitch("Waveform", "Moving visualiser while music plays", Prefs.WAVEFORM)
+        RowDivider()
+        PrefChoice(
+            "Waveform style", Prefs.WAVE_STYLE,
+            listOf("bars" to "Bars", "mirror" to "Mirror", "wave" to "Wave", "dots" to "Dots"),
+        )
+        RowDivider()
+        PrefChoice("Waveform colour", Prefs.WAVE_ALBUM_COLOR, listOf("true" to "Album", "false" to "White"), isBool = true)
+    }
+    Section("Player") {
+        PrefSwitch("Album colour wash", "Tint the big player with the album's colour", Prefs.PLAYER_TINT)
+        RowDivider()
+        PrefChoice(
+            "Tapping the music pill", Prefs.TAP_MUSIC,
+            listOf("player" to "Open player", "playpause" to "Play / pause", "app" to "Open app"),
+        )
+        RowDivider()
+        PrefSlider("Player closes after", Prefs.PLAYER_SECONDS, 4f..30f) { "${it.roundToInt()} s" }
+        RowDivider()
+        PrefSlider("Keep pill after pausing", Prefs.PAUSE_LINGER, 0f..60f) {
+            if (it < 1f) "Hide at once" else "${it.roundToInt()} s"
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Notifications
+
+@Composable
+private fun NotificationsPage() {
+    var pick by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    Section("Pop-ups") {
+        PrefSwitch("Notifications", "Drop new notifications down from the camera", Prefs.NOTIFICATIONS)
+        RowDivider()
+        PrefSwitch("Show message", "Include the message, not just who it's from", Prefs.NOTIF_TEXT)
+        RowDivider()
+        PrefSwitch("Show app name", "Small app name beside the camera", Prefs.NOTIF_APPNAME)
+        RowDivider()
+        PrefSwitch("Contact photos", "Show the sender's picture when there is one", Prefs.NOTIF_AVATARS)
+        RowDivider()
+        PrefSwitch("Include silent notifications", "Also pop up ones that don't make a sound", Prefs.NOTIF_SILENT)
+        RowDivider()
+        PrefSlider("Show for", Prefs.NOTIF_SECONDS, 2f..10f, steps = 7) { "${it.roundToInt()} s" }
+    }
+    Section("Privacy & quiet") {
+        PrefSwitch("Hide content when locked", "Show only the app name on the lock screen", Prefs.PRIVATE_LOCK)
+        RowDivider()
+        PrefSwitch("Follow Do Not Disturb", "Stay quiet for anything Do Not Disturb silences", Prefs.RESPECT_DND)
+        RowDivider()
+        val count = remember(pick) { Prefs.set(ctx, Prefs.EXCLUDED).size }
+        ActionRow(
+            "Hidden apps",
+            if (count == 0) "Every app can pop up" else "$count app${if (count == 1) "" else "s"} won't pop up",
+            "Choose",
+        ) { pick = true }
+    }
+    if (pick) AppPicker("Don't pop up for", Prefs.EXCLUDED) { pick = false }
+}
+
+// ---------------------------------------------------------------- Live activities
+
+@Composable
+private fun LivePage() {
+    Section("Live activities") {
+        PrefSwitch(
+            "Timers, stopwatches & calls",
+            "Count down Clock timers, time your calls and screen recordings right on the island",
+            Prefs.LIVE_TIMERS,
+        )
+        RowDivider()
+        PrefSwitch("Downloads & progress", "A progress ring for downloads, uploads and installs", Prefs.LIVE_PROGRESS)
+        RowDivider()
+        PrefSwitch("Show before music", "When both are going, show the live activity first", Prefs.LIVE_FIRST)
+    }
+    Hint(
+        "Tap a live pill to open its app. Long-press it to hide it until it ends.",
+        Modifier.padding(horizontal = 20.dp),
+    )
+    FilledTonalButton(
+        enabled = IslandService.instance != null,
+        onClick = { IslandService.instance?.demoTimer() },
+        modifier = Modifier.padding(horizontal = 4.dp),
+    ) { Text("Try a timer") }
+}
+
+// ---------------------------------------------------------------- Battery
+
+@Composable
+private fun BatteryPage() {
+    val ctx = LocalContext.current
+    var details by remember { mutableStateOf(BatteryReader.read(ctx)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2000)
+            details = BatteryReader.read(ctx)
+        }
+    }
+    val f = Prefs.str(ctx, Prefs.TEMP_UNIT) != "c"
+    Section("Right now") {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+            Text(
+                "${details.level}%",
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Hint(BatteryReader.speedLabel(details) + " · " + details.source)
+            Spacer(Modifier.height(12.dp))
+            val temp = details.tempC?.let { if (f) "${(it * 9f / 5f + 32f).roundToInt()}°F" else "%.1f°C".format(it) } ?: "—"
+            StatGrid(
+                listOf(
+                    "Power" to (details.watts?.let { "%.1f W".format(it) } ?: "—"),
+                    "Temperature" to temp,
+                    "Voltage" to (details.voltage?.let { "%.2f V".format(it) } ?: "—"),
+                    "Current" to (details.currentMa?.let { "$it mA" } ?: "—"),
+                    "Health" to details.health,
+                    "Cycles" to (if (details.cycles >= 0) details.cycles.toString() else "—"),
+                )
+            )
+        }
+    }
+    Section("Charging") {
+        PrefSwitch("Tap for details", "Tap the charging island to see speed, temperature and more", Prefs.BATTERY_DETAILS)
+        RowDivider()
+        PrefSwitch("Battery while charging", "Keep the charge level on the island while plugged in", Prefs.CHARGE_PILL)
+        RowDivider()
+        PrefChoice("Temperature", Prefs.TEMP_UNIT, listOf("f" to "°F", "c" to "°C"))
+    }
+    Section("Alerts") {
+        PrefSwitch("Charging", "When you plug in", Prefs.CHARGE_ALERT)
+        RowDivider()
+        PrefSwitch("Unplugged", "When you unplug", Prefs.UNPLUG_ALERT)
+        RowDivider()
+        PrefSwitch("Fully charged", "When it reaches 100%", Prefs.FULL_ALERT)
+        RowDivider()
+        PrefSwitch("Low battery", "Warns at your level, then at 10% and 5%", Prefs.LOW_BATTERY)
+        PrefSlider("Warn at", Prefs.LOW_LEVEL, 10f..50f, steps = 7) { "${it.roundToInt()}%" }
+    }
+}
+
+@Composable
+private fun StatGrid(items: List<Pair<String, String>>) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (label, value) ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Hint(label)
+                            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- System alerts
+
+@Composable
+private fun AlertsPage() {
+    val ctx = LocalContext.current
+    val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    Section("Sound & quiet") {
+        PrefSwitch("Ring mode", "Silent, vibrate or ring", Prefs.RINGER_ALERT)
+        RowDivider()
+        PrefSwitch("Do Not Disturb", "When it turns on or off", Prefs.DND_ALERT)
+    }
+    Section("Devices & connection") {
+        PrefSwitch("Flashlight", "When the flashlight turns on or off", Prefs.TORCH_ALERT)
+        RowDivider()
+        PrefSwitch("Wired headphones", "When you plug in or remove headphones", Prefs.HEADSET_ALERT)
+        RowDivider()
+        PrefSwitch("Bluetooth devices", "When earbuds, speakers or your car connect", Prefs.BT_ALERT, onChanged = { on ->
+            if (on && Build.VERSION.SDK_INT >= 31 &&
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+            ) btLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        })
+        RowDivider()
+        PrefSwitch("Connection", "When you go offline and come back", Prefs.NET_ALERT)
+    }
+    Section("Timing") {
+        PrefSlider("Alerts stay for", Prefs.ALERT_SECONDS, 1.5f..6f) { "%.1f s".format(it) }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
+        FilledTonalButton(enabled = IslandService.instance != null, onClick = { IslandService.instance?.demoSilent() }) {
+            Text("Try an alert")
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Behaviour
+
+@Composable
+private fun BehaviourPage() {
+    val ctx = LocalContext.current
+    var pick by remember { mutableStateOf(false) }
+    Section("When to hide") {
+        PrefSwitch("When idle", "Only appear when something's happening", Prefs.HIDE_IDLE)
+        RowDivider()
+        PrefSwitch("In landscape", "Keep it out of sideways games and videos", Prefs.HIDE_LANDSCAPE)
+        RowDivider()
+        PrefSwitch("In full screen", "Disappear when an app hides the status bar", Prefs.HIDE_FULLSCREEN)
+        RowDivider()
+        PrefSwitch("With the shade open", "Step aside when you pull down notifications", Prefs.HIDE_SHADE)
+        RowDivider()
+        PrefSwitch("On the lock screen", "No island until you unlock", Prefs.HIDE_LOCKED)
+        RowDivider()
+        val count = remember(pick) { Prefs.set(ctx, Prefs.HIDDEN_IN_APPS).size }
+        ActionRow(
+            "In these apps",
+            if (count == 0) "Shows in every app" else "Hidden in $count app${if (count == 1) "" else "s"}",
+            "Choose",
+        ) { pick = true }
+    }
+    Section("Feel") {
+        PrefSwitch("Haptics", "A tap you can feel when the island opens", Prefs.HAPTICS)
+        RowDivider()
+        PrefChoice("Strength", Prefs.HAPTIC_STRENGTH, listOf("light" to "Light", "medium" to "Medium", "strong" to "Strong"))
+    }
+    if (pick) AppPicker("Hide the island in", Prefs.HIDDEN_IN_APPS) { pick = false }
+}
+
+// ---------------------------------------------------------------- Gestures
+
+@Composable
+private fun GesturesPage() {
+    Section("Actions") {
+        PrefChoice(
+            "Double-tap", Prefs.DOUBLE_TAP,
+            listOf("none" to "Nothing", "playpause" to "Play / pause", "torch" to "Flashlight"),
+            desc = "Works on the idle island and pills",
+        )
+        RowDivider()
+        PrefChoice(
+            "Long-press", Prefs.LONG_PRESS,
+            listOf("settings" to "Open Nesos", "none" to "Nothing"),
+            desc = "On the music pill it always opens the music app",
+        )
+        RowDivider()
+        PrefChoice(
+            "Tap the music pill", Prefs.TAP_MUSIC,
+            listOf("player" to "Open player", "playpause" to "Play / pause", "app" to "Open app"),
+        )
+    }
+    Section("Cheat sheet") {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Tip("Tap the music pill", "to open the player")
+            Tip("Swipe down", "on the island to open the player or charging card")
+            Tip("Drag the progress bar", "to skip through a song")
+            Tip("Tap while charging", "to see speed, temperature and more")
+            Tip("Swipe up", "to tuck a notification or card away")
+            Tip("Long-press a live pill", "to hide it until it ends")
+        }
+    }
+}
+
+@Composable
+private fun Tip(action: String, rest: String) {
+    Row {
+        Text("$action ", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Text(
+            rest,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+// ---------------------------------------------------------------- About
+
+@Composable
+private fun AboutPage(resumeTick: Int, onResetAll: () -> Unit) {
+    val ctx = LocalContext.current
+    val a11y = remember(resumeTick) { accessibilityOn(ctx) }
+    val notif = remember(resumeTick) { notificationsOn(ctx) }
+    var confirm by remember { mutableStateOf(false) }
+
+    Section("Permissions") {
+        PermissionRow("Draw the island", "Accessibility → Downloaded apps → Nesos", a11y) {
+            ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        RowDivider()
+        PermissionRow("Notifications & music", "Lets the island show alerts, timers and music", notif) {
+            val i = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(
+                    Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                    ComponentName(ctx, NotifListener::class.java).flattenToString(),
+                )
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                ctx.startActivity(i)
+            } catch (_: Exception) {
+                ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+        if (!a11y || !notif) {
+            Hint(
+                "Switch greyed out? Android blocks these for apps installed outside the Play Store. " +
+                    "Open App info, tap ⋮ in the top corner, choose \"Allow restricted settings\", then try again.",
+                Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
+            TextButton(
+                onClick = {
+                    ctx.startActivity(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                },
+                modifier = Modifier.padding(horizontal = 8.dp),
+            ) { Text("Open App info") }
+        }
+    }
+    Section("Privacy") {
+        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.Top) {
+            Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(14.dp))
+            Hint(
+                "Nesos only looks at the status bar (to keep clear of its icons) and at which app is open " +
+                    "(for \"Hide in these apps\"). Notifications are shown and forgotten. Nothing is stored or sent anywhere."
+            )
+        }
+    }
+    Section("App") {
+        val version = try {
+            ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: ""
+        } catch (_: Exception) {
+            ""
+        }
+        Row(Modifier.padding(20.dp)) {
+            Text("Version", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(version, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    OutlinedButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) { Text("Reset all settings") }
+
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Reset all settings?") },
+            text = { Text("Everything goes back to how it was when you installed Nesos. Your app lists are kept.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    Prefs.resetAll(ctx)
+                    confirm = false
+                    onResetAll()
+                }) { Text("Reset") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun PermissionRow(title: String, desc: String, granted: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Hint(desc, Modifier.padding(top = 2.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        if (granted) {
+            Icon(Icons.Rounded.CheckCircle, contentDescription = "On", tint = MaterialTheme.colorScheme.primary)
+        } else {
+            Button(onClick = onClick) { Text("Turn on") }
+        }
+    }
+}

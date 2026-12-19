@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">Nesos</string>
-    <string name="a11y_desc">Nesos draws the Dynamic Island around your front camera. It does not read your screen or what you type; it only needs this permission to draw over the status bar.</string>
+    <string name="a11y_desc">Nesos draws the Dynamic Island around your front camera. It looks only at the status bar, to keep the island clear of your status icons, and at which app is open, so it can hide in apps you choose. It never reads what you type or what other apps show, and nothing leaves your phone.</string>
 </resources>
