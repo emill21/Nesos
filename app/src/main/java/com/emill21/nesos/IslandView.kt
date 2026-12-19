@@ -72,6 +72,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val payload: Any?,
         val cw: Float = w,
         val ch: Float = h,
+        /** Top edge on screen; -1 means "at the camera". */
+        val y: Float = -1f,
     )
 
     private val density = resources.displayMetrics.density
@@ -109,6 +111,15 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var outline = "none"
     private var cardRadius = dp(40f)
     private var glow = false
+    private var bubbleOn = true
+    private var bubbleSidePref = "auto"
+    private var dropCards = true
+    private var dropGap = dp(8f)
+    private var goo = true
+    private val statusBarH: Int by lazy {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        if (id > 0) resources.getDimensionPixelSize(id) else dp(36f).toInt()
+    }
     private var animStyle = "smooth"
     private var speed = 1f
     private var contentAnim = "fade"
@@ -172,6 +183,23 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var animating = false
     private var animStart = 0L
     private var animDur = 1L
+
+    // ---- the bubble (a second activity shown beside the island) ----
+    private var bubKind: Kind? = null
+    private var bubPayload: Any? = null
+    private var bubSide = 1
+    private var bubTarget = 0f
+    private var bubFrom = 0f
+    private var bubStart = 0L
+    private var bubDown = false
+    private val bubHit = RectF()
+    private var pendingBub: Triple<Kind, Any, Int>? = null
+    private fun bubDur() = (440f / speed)
+    private fun bubP(): Float {
+        val e = ((now() - bubStart) / bubDur()).coerceIn(0f, 1f)
+        return lerp(bubFrom, bubTarget, smoothEase.getInterpolation(e))
+    }
+    private fun bubAnimating() = now() - bubStart < bubDur()
 
     // ---- micro-animations ----
     private var rippleAt = 0L
@@ -300,6 +328,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
         cardRadius = dp(Prefs.float(c, Prefs.CARD_RADIUS))
         glow = Prefs.bool(c, Prefs.GLOW)
+        bubbleOn = Prefs.bool(c, Prefs.BUBBLE)
+        bubbleSidePref = Prefs.str(c, Prefs.BUBBLE_SIDE)
+        dropCards = Prefs.bool(c, Prefs.DROP_CARDS)
+        dropGap = dp(Prefs.float(c, Prefs.DROP_GAP))
+        goo = Prefs.bool(c, Prefs.GOO)
         textScale = Prefs.float(c, Prefs.TEXT_SCALE).coerceIn(0.7f, 1.5f)
         val family = when (Prefs.str(c, Prefs.FONT)) {
             "condensed" -> "sans-serif-condensed"
@@ -492,46 +525,118 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         if (foregroundHidden) return true
         if (hideFullscreen) {
             val sbVisible = scanStatusVisible ?: insetStatusVisible
-            if (!sbVisible && !locked) return true
+            if (!sbVisible && !locked && !shadeOpen) return true
         }
         return false
     }
 
+    /** Where expanded cards sit: just below the status bar so its icons stay visible. */
+    private fun cardTop(): Float =
+        if (dropCards) max(topY + barH, statusBarH.toFloat()) + dropGap else -1f
+
+    private fun yOf(s: Shape): Float = if (s.y < 0f) topY else s.y
+
+    /** Ongoing things that can sit on the island, most important first. */
+    private fun persistentList(): List<Pair<Kind, Any>> {
+        val out = ArrayList<Pair<Kind, Any>>()
+        val lives = live.values.filter { it.key !in dismissedLive }.reversed()
+        val m = media
+        val musicOn = mediaVisible() && m != null
+        if (liveFirst) {
+            lives.forEach { out.add(Kind.LIVE to it) }
+            if (musicOn) out.add(Kind.MEDIA to m!!)
+        } else {
+            if (musicOn) out.add(Kind.MEDIA to m!!)
+            lives.forEach { out.add(Kind.LIVE to it) }
+        }
+        if (chargePill && charging && batteryLevel >= 0) out.add(Kind.BATTERY to batteryLevel)
+        return out
+    }
+
+    /** Fits the pill plus a bubble into the free space. Returns (pill width, side) or null. */
+    private fun fitBubble(want: Float): Pair<Float, Int>? {
+        val d = barH
+        val gap = dp(6f)
+        val known = avoidIcons && safeRight != Int.MAX_VALUE
+        val halfL = min(centerX - edgeMargin, if (known) centerX - safeLeft - iconGap else Float.MAX_VALUE)
+        val halfR = min(screenW - centerX - edgeMargin, if (known) safeRight - centerX - iconGap else Float.MAX_VALUE)
+        val minW = max(holeW + dp(52f), dp(70f))
+        fun right(): Pair<Float, Int>? {
+            val maxW = 2 * min(halfL, halfR - gap - d)
+            return if (maxW >= minW) min(want, maxW) to 1 else null
+        }
+        fun left(): Pair<Float, Int>? {
+            val maxW = 2 * min(halfR, halfL - gap - d)
+            return if (maxW >= minW) min(want, maxW) to -1 else null
+        }
+        return when (bubbleSidePref) {
+            "right" -> right()
+            "left" -> left()
+            else -> right() ?: left()
+        }
+    }
+
+    private fun widthFor(k: Kind): Float = when (k) {
+        Kind.LIVE -> liveWidth()
+        Kind.MEDIA -> compactWidth()
+        else -> pill(idleW + 2 * max(musicExtra, dp(26f)))
+    }
+
     private fun targetShape(): Shape {
-        if (isHidden()) return Shape(Kind.HIDDEN, idleW, barH, barH / 2, 0f, null)
+        pendingBub = null
+        if (isHidden()) return Shape(Kind.HIDDEN, pill(idleW), barH, barH / 2, 0f, null)
         val tr = transient
         val m = media
-        val lv = currentLive()
-        return when {
-            card == Kind.PLAYER && m != null -> {
-                val h = playerHeight()
-                Shape(Kind.PLAYER, fullWidth(), h, cardR(h), 1f, m)
+        val cy = cardTop()
+        if (card == Kind.PLAYER && m != null) {
+            val h = playerHeight()
+            return Shape(Kind.PLAYER, fullWidth(), h, cardR(h), 1f, m, y = cy)
+        }
+        if (card == Kind.BATTERY_INFO) {
+            val h = batteryCardHeight()
+            return Shape(Kind.BATTERY_INFO, fullWidth(), h, cardR(h), 1f, "battery", y = cy)
+        }
+        if (tr is NotifInfo) {
+            val h = barH + if (tr.text.isNotEmpty()) dp(64f) * (0.8f + 0.2f * textScale) else dp(44f)
+            return Shape(Kind.NOTIF, fullWidth(), h, cardR(h), 1f, tr, y = cy)
+        }
+        if (tr is AlertInfo) {
+            val w = if (tr.kind == AlertKind.UNLOCK) pill(idleW + dp(36f)) else alertWidth()
+            return Shape(Kind.ALERT, w, barH, barH / 2, 1f, tr)
+        }
+        val list = persistentList()
+        val prim = list.firstOrNull()
+            ?: return Shape(Kind.IDLE, pill(idleW), barH, barH / 2, if (hideIdle) 0f else 1f, null)
+        var w = widthFor(prim.first)
+        val sec = if (bubbleOn) list.getOrNull(1) else null
+        if (sec != null) {
+            val fit = fitBubble(w)
+            if (fit != null) {
+                w = fit.first
+                pendingBub = Triple(sec.first, sec.second, fit.second)
             }
-            card == Kind.BATTERY_INFO -> {
-                val h = batteryCardHeight()
-                Shape(Kind.BATTERY_INFO, fullWidth(), h, cardR(h), 1f, "battery")
-            }
-            tr is NotifInfo -> {
-                val h = barH + if (tr.text.isNotEmpty()) dp(64f) * (0.8f + 0.2f * textScale) else dp(44f)
-                Shape(Kind.NOTIF, fullWidth(), h, cardR(h), 1f, tr)
-            }
-            tr is AlertInfo -> {
-                val w = if (tr.kind == AlertKind.UNLOCK) pill(idleW + dp(36f)) else alertWidth()
-                Shape(Kind.ALERT, w, barH, barH / 2, 1f, tr)
-            }
-            lv != null && (liveFirst || !mediaVisible()) -> Shape(Kind.LIVE, liveWidth(), barH, barH / 2, 1f, lv)
-            mediaVisible() -> Shape(Kind.MEDIA, compactWidth(), barH, barH / 2, 1f, m)
-            lv != null -> Shape(Kind.LIVE, liveWidth(), barH, barH / 2, 1f, lv)
-            chargePill && charging && batteryLevel >= 0 -> {
-                val w = pill(idleW + 2 * max(musicExtra, dp(26f)))
-                Shape(Kind.BATTERY, w, barH, barH / 2, 1f, batteryLevel)
-            }
-            else -> Shape(Kind.IDLE, pill(idleW), barH, barH / 2, if (hideIdle) 0f else 1f, null)
+        }
+        return Shape(prim.first, w, barH, barH / 2, 1f, prim.second)
+    }
+
+    private fun applyBubble() {
+        val pb = pendingBub
+        val target = if (pb != null) 1f else 0f
+        if (pb != null) {
+            bubKind = pb.first
+            bubPayload = pb.second
+            bubSide = pb.third
+        }
+        if (target != bubTarget) {
+            bubFrom = bubP()
+            bubTarget = target
+            bubStart = now()
+            invalidate()
         }
     }
 
     private fun sameShape(a: Shape, b: Shape) =
-        a.kind == b.kind && a.w == b.w && a.h == b.h && a.r == b.r && a.alpha == b.alpha
+        a.kind == b.kind && a.w == b.w && a.h == b.h && a.r == b.r && a.alpha == b.alpha && a.y == b.y
 
     private fun durations(): Pair<Long, Long> = when (animStyle) {
         "bouncy" -> 560L to 460L
@@ -543,6 +648,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun evaluate(force: Boolean = false) {
         val target = targetShape()
+        applyBubble()
         if (sameShape(target, to)) {
             to = target
             if (!animating) {
@@ -563,6 +669,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             to.payload,
             to.cw,
             to.ch,
+            lerp(yOf(from), yOf(to), hT()),
         )
         growing = target.w * target.h >= cur.w * cur.h
         from = cur
@@ -604,11 +711,18 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun updateTouch(b: Shape) {
         val touchable = b.alpha > 0f && b.kind != Kind.HIDDEN
         val pad = dp(8f)
+        val top = yOf(b)
+        var left = centerX - b.w / 2 - pad
+        var right = centerX + b.w / 2 + pad
+        if (bubTarget > 0f) {
+            val extra = dp(6f) + barH
+            if (bubSide > 0) right += extra else left -= extra
+        }
         host.setTouchRect(
-            (centerX - b.w / 2 - pad).toInt(),
-            max(0f, topY - pad).toInt(),
-            (centerX + b.w / 2 + pad).toInt(),
-            (topY + b.h + pad).toInt(),
+            left.toInt(),
+            max(0f, top - pad).toInt(),
+            right.toInt(),
+            (top + b.h + pad).toInt(),
             touchable,
         )
     }
@@ -651,7 +765,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
         getLocationOnScreen(loc)
         var cx = centerX - loc[0].toFloat()
-        val top = topY - loc[1].toFloat()
+        val camTop = topY - loc[1].toFloat()
+        val top = lerp(yOf(from), yOf(to), hT()) - loc[1].toFloat()
 
         // Arrival wiggle.
         var wiggling = false
@@ -699,6 +814,31 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
             bgPaint.color = islandColor
             bgPaint.alpha = (255 * a).toInt()
+
+            // When a card drops below the status bar, a pill stays at the camera
+            // and the card drips down out of it.
+            val dropped = top - camTop
+            if (dropped > dp(1f)) {
+                val aw = pill(idleW)
+                val anchorA = smooth(0f, barH * 0.6f, dropped) * (if (hideIdle) 0f else 1f)
+                if (anchorA > 0.01f) {
+                    bgPaint.alpha = (255 * anchorA).toInt()
+                    tmp.set(cx - aw / 2, camTop, cx + aw / 2, camTop + barH)
+                    c.drawRoundRect(tmp, barH / 2, barH / 2, bgPaint)
+                }
+                val reach = dp(22f)
+                val gap = top - (camTop + barH)
+                if (goo && gap < reach) {
+                    val k = (1f - max(0f, gap) / reach)
+                    val nw = min(aw, w) * 0.42f * k
+                    if (nw > dp(2f)) {
+                        bgPaint.alpha = (255 * a).toInt()
+                        tmp.set(cx - nw / 2, camTop + barH - dp(6f), cx + nw / 2, top + dp(6f))
+                        c.drawRoundRect(tmp, nw / 2, nw / 2, bgPaint)
+                    }
+                }
+                bgPaint.alpha = (255 * a).toInt()
+            }
             c.drawRoundRect(island, r, r, bgPaint)
 
             c.save()
@@ -758,6 +898,13 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 c.drawRoundRect(tmp, r, r, strokePaint)
             }
 
+            // The bubble: splits off the island's side like a droplet.
+            val bp = bubP()
+            if (bp > 0.01f && bubKind != null && to.kind != Kind.HIDDEN) {
+                drawBubble(c, island, camTop, bp, a)
+                if (bubAnimating()) needFrames = true
+            } else bubHit.setEmpty()
+
             // Tap ripple.
             if (rippleAt > 0) {
                 val p = (nowMs - rippleAt) / 480f
@@ -777,7 +924,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val m = media
         val liveContent = (to.kind == Kind.MEDIA && m?.playing == true && (waveform || spinArt)) ||
             to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.LIVE ||
-            (to.kind == Kind.ALERT && (to.payload as? AlertInfo)?.kind == AlertKind.UNLOCK)
+            (to.kind == Kind.ALERT && (to.payload as? AlertInfo)?.kind == AlertKind.UNLOCK) ||
+            (bubTarget > 0f && (bubKind == Kind.LIVE || bubKind == Kind.MEDIA))
         if (animating) {
             postInvalidateOnAnimation()
         } else if (needFrames) {
@@ -786,6 +934,91 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         } else if (liveContent) {
             main.removeCallbacks(tick)
             main.postDelayed(tick, 33L)
+        }
+    }
+
+    private fun drawBubble(c: Canvas, isl: RectF, camTop: Float, p: Float, a: Float) {
+        val d = barH
+        val gap = dp(6f)
+        val side = bubSide.toFloat()
+        val edge = if (bubSide > 0) isl.right else isl.left
+        val startC = edge - side * d / 2
+        val endC = edge + side * (gap + d / 2)
+        val bx = lerp(startC, endC, p)
+        val by = camTop + barH / 2
+        val rad = d / 2 * (0.55f + 0.45f * p)
+        bgPaint.color = islandColor
+        // Neck that stretches and snaps as the bubble pulls away.
+        if (goo && p < 0.7f) {
+            val nh = d * 0.62f * (1f - p / 0.7f)
+            if (nh > dp(1.5f)) {
+                bgPaint.alpha = (255 * a).toInt()
+                val x0 = min(edge - side * dp(6f), bx)
+                val x1 = max(edge - side * dp(6f), bx)
+                tmp.set(x0, by - nh / 2, x1, by + nh / 2)
+                c.drawRoundRect(tmp, nh / 2, nh / 2, bgPaint)
+            }
+        }
+        bgPaint.alpha = (255 * a * min(1f, p * 1.6f)).toInt()
+        c.drawCircle(bx, by, rad, bgPaint)
+
+        val ca = a * smooth(0.45f, 1f, p)
+        if (ca > 0.01f) {
+            val inner = rad - dp(4f)
+            tmp2.set(bx - inner, by - inner, bx + inner, by + inner)
+            when (bubKind) {
+                Kind.MEDIA -> {
+                    val m = (bubPayload as? MediaInfo)?.let { media ?: it }
+                    val art = m?.art ?: m?.appIcon
+                    if (art != null) {
+                        val spin = if (spinArt && m?.playing == true) (SystemClock.uptimeMillis() % 8000L) / 8000f * 360f else 0f
+                        drawBitmapRounded(c, art, RectF(tmp2), inner, ca, spin)
+                    } else if (m != null) {
+                        fill.color = alphaOf(m.accent, ca)
+                        c.drawCircle(bx, by, inner, fill)
+                    }
+                }
+                Kind.LIVE -> {
+                    val l = bubPayload as? LiveActivity
+                    val icon = l?.icon
+                    if (icon != null) drawBitmapRounded(c, icon, RectF(bx - inner * 0.72f, by - inner * 0.72f, bx + inner * 0.72f, by + inner * 0.72f), inner, ca)
+                    strokePaint.strokeWidth = dp(2f)
+                    strokePaint.color = alphaOf(liveColor(l), ca)
+                    val ring = rad - dp(2.2f)
+                    tmp.set(bx - ring, by - ring, bx + ring, by + ring)
+                    if (l != null && !l.isTimer && l.progressMax > 0) {
+                        c.drawArc(tmp, -90f, 360f * (l.progress.toFloat() / l.progressMax).coerceIn(0f, 1f), false, strokePaint)
+                    } else if (l != null && l.isTimer) {
+                        val sweep = (SystemClock.uptimeMillis() % 2000L) / 2000f * 360f
+                        c.drawArc(tmp, sweep - 90f, 300f, false, strokePaint)
+                    } else {
+                        c.drawCircle(bx, by, ring, strokePaint)
+                    }
+                }
+                Kind.BATTERY -> {
+                    val s = inner * 1.2f
+                    drawBolt(c, RectF(bx - s * 0.35f, by - s / 2, bx + s * 0.35f, by + s / 2), alphaOf(GREEN, ca))
+                }
+                else -> Unit
+            }
+        }
+        if (p > 0.5f) {
+            bubHit.set(bx - rad - dp(5f), by - rad - dp(6f), bx + rad + dp(5f), by + rad + dp(6f))
+        } else bubHit.setEmpty()
+    }
+
+    private fun bubbleTap() {
+        ripple()
+        buzz()
+        when (bubKind) {
+            Kind.MEDIA -> when (tapMusic) {
+                "playpause" -> host.media()?.playPause()
+                "app" -> host.media()?.openApp()
+                else -> openCard(Kind.PLAYER)
+            }
+            Kind.LIVE -> (bubPayload as? LiveActivity)?.intent?.let { sendPendingIntent(context, it) }
+            Kind.BATTERY -> if (batteryDetailsOn) openCard(Kind.BATTERY_INFO)
+            else -> Unit
         }
     }
 
@@ -1137,7 +1370,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         text.color = alphaOf(0xFF9A9AA0.toInt(), a)
         val bandBase = r.top + barH / 2 - (text.ascent() + text.descent()) / 2
         if (showAppName) {
-            val bandLimit = r.centerX() - max(holeW / 2 + dp(10f), dp(12f))
+            val bandLimit = if (dropCards) tRight - dp(40f) else r.centerX() - max(holeW / 2 + dp(10f), dp(12f))
             val app = TextUtils.ellipsize(n.appName, text, max(0f, bandLimit - tx), TextUtils.TruncateAt.END)
             c.drawText(app, 0, app.length, tx, bandBase, text)
         }
@@ -1646,6 +1879,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 return false
             }
             MotionEvent.ACTION_DOWN -> {
+                if (bubTarget > 0f && !bubHit.isEmpty && bubHit.contains(e.x, e.y)) {
+                    bubDown = true
+                    return true
+                }
                 tmp.set(island)
                 tmp.inset(-dp(6f), -dp(6f))
                 if (!tmp.contains(e.x, e.y) || to.alpha <= 0f) {
@@ -1677,12 +1914,19 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     }
                 }
             }
-            MotionEvent.ACTION_MOVE -> if (scrubbing) {
+            MotionEvent.ACTION_MOVE -> if (bubDown) {
+                return true
+            } else if (scrubbing) {
                 scrubFrac = fracAt(e.x)
                 invalidate()
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                if (bubDown) {
+                    bubDown = false
+                    if (bubHit.contains(e.x, e.y)) bubbleTap()
+                    return true
+                }
                 pressTarget = 1f
                 invalidate()
                 if (scrubbing) {
@@ -1696,6 +1940,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
+                bubDown = false
                 scrubbing = false
                 pressed = Btn.NONE
                 pressTarget = 1f

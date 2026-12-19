@@ -105,7 +105,7 @@ fun notificationsOn(ctx: Context): Boolean =
 
 enum class Page(val title: String, val subtitle: String, val icon: ImageVector, val color: Color) {
     HOME("Nesos", "", Icons.Rounded.Tune, Color.Gray),
-    APPEARANCE("Appearance", "Colour, outline, glow, font", Icons.Rounded.Palette, Color(0xFFEC6AA0)),
+    APPEARANCE("Appearance", "Bubble, drop-down cards, colour, font", Icons.Rounded.Palette, Color(0xFFEC6AA0)),
     LAYOUT("Size & position", "Fit it to your camera and icons", Icons.Rounded.OpenWith, Color(0xFF5B8DEF)),
     ANIMATION("Animations", "Morph style, speed and effects", Icons.Rounded.AutoAwesome, Color(0xFFA574F2)),
     MUSIC("Music", "Pill, waveform and player", Icons.Rounded.MusicNote, Color(0xFFF26D5B)),

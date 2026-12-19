@@ -15,6 +15,11 @@ object Prefs {
     const val TEXT_SCALE = "text_scale"
     const val CARD_RADIUS = "card_radius"
     const val GLOW = "glow"
+    const val BUBBLE = "bubble"
+    const val BUBBLE_SIDE = "bubble_side"         // auto | right | left
+    const val DROP_CARDS = "drop_cards"
+    const val DROP_GAP = "drop_gap"
+    const val GOO = "goo"
 
     // ---- Size & position ----
     const val WIDTH = "width"
@@ -96,7 +101,7 @@ object Prefs {
     const val DOUBLE_TAP = "double_tap"           // none | playpause | torch
 
     val boolDefaults = mapOf(
-        ENABLED to true, GLOW to false,
+        ENABLED to true, GLOW to false, BUBBLE to true, DROP_CARDS to true, GOO to true,
         AVOID_ICONS to true,
         TAP_RIPPLE to true, PRESS_SQUISH to true, ARRIVAL_WIGGLE to false, CHARGE_SWEEP to true, UNLOCK_ANIM to true,
         MEDIA to true, ART_IN_PILL to true, SPIN_ART to false, WAVEFORM to true, WAVE_ALBUM_COLOR to true, PLAYER_TINT to true,
@@ -106,12 +111,12 @@ object Prefs {
         CHARGE_ALERT to true, UNPLUG_ALERT to false, FULL_ALERT to true, LOW_BATTERY to true, CHARGE_PILL to false,
         BATTERY_DETAILS to true,
         RINGER_ALERT to true, DND_ALERT to true, TORCH_ALERT to true, NET_ALERT to false, HEADSET_ALERT to true, BT_ALERT to false,
-        HIDE_IDLE to false, HIDE_LANDSCAPE to true, HIDE_FULLSCREEN to true, HIDE_LOCKED to false, HIDE_SHADE to true,
+        HIDE_IDLE to false, HIDE_LANDSCAPE to true, HIDE_FULLSCREEN to true, HIDE_LOCKED to false, HIDE_SHADE to false,
         HAPTICS to true,
     )
 
     val floatDefaults = mapOf(
-        TEXT_SCALE to 1f, CARD_RADIUS to 40f,
+        TEXT_SCALE to 1f, CARD_RADIUS to 40f, DROP_GAP to 8f,
         WIDTH to 80f, HEIGHT to 30f, OFFSET_X to 0f, OFFSET_Y to 0f, MUSIC_EXTRA to 24f, EDGE_MARGIN to 10f, ICON_GAP to 6f,
         ANIM_SPEED to 1f,
         PLAYER_SECONDS to 10f, PAUSE_LINGER to 20f,
@@ -121,7 +126,7 @@ object Prefs {
     )
 
     val stringDefaults = mapOf(
-        OUTLINE to "none", ISLAND_COLOR to "black", FONT to "default",
+        OUTLINE to "none", ISLAND_COLOR to "black", FONT to "default", BUBBLE_SIDE to "auto",
         ANIM_STYLE to "smooth", CONTENT_ANIM to "fade",
         WAVE_STYLE to "bars", TAP_MUSIC to "player",
         TEMP_UNIT to "f",

@@ -114,6 +114,36 @@ private fun AppearancePage(onReset: () -> Unit) {
         RowDivider()
         PrefSwitch("Glow", "A soft, breathing glow behind music and charging", Prefs.GLOW)
     }
+    Section("Bubble") {
+        PrefSwitch(
+            "Second activity bubble",
+            "When two things are going (say music and a timer), the second splits off into a little bubble beside the island",
+            Prefs.BUBBLE,
+        )
+        RowDivider()
+        PrefChoice(
+            "Bubble side", Prefs.BUBBLE_SIDE,
+            listOf("auto" to "Where it fits", "right" to "Right", "left" to "Left"),
+            desc = "It only appears where there's room between your status bar icons",
+        )
+    }
+    Section("Expanded cards") {
+        PrefSwitch(
+            "Drop below the status bar",
+            "The player, charging card and notifications drop down so your status bar icons stay visible",
+            Prefs.DROP_CARDS,
+        )
+        RowDivider()
+        PrefSlider("Drop distance", Prefs.DROP_GAP, 0f..30f, desc = "Space between the status bar and the card") {
+            "${it.roundToInt()} dp"
+        }
+        RowDivider()
+        PrefSwitch(
+            "Liquid split",
+            "Cards and the bubble stretch and pull away from the island like a droplet",
+            Prefs.GOO,
+        )
+    }
     Section("Text") {
         PrefChoice(
             "Font", Prefs.FONT,
@@ -129,7 +159,8 @@ private fun AppearancePage(onReset: () -> Unit) {
     }
     ResetButton(
         "Reset appearance",
-        listOf(Prefs.ISLAND_COLOR, Prefs.OUTLINE, Prefs.GLOW, Prefs.FONT, Prefs.TEXT_SCALE, Prefs.CARD_RADIUS),
+        listOf(Prefs.ISLAND_COLOR, Prefs.OUTLINE, Prefs.GLOW, Prefs.FONT, Prefs.TEXT_SCALE, Prefs.CARD_RADIUS,
+            Prefs.BUBBLE, Prefs.BUBBLE_SIDE, Prefs.DROP_CARDS, Prefs.DROP_GAP, Prefs.GOO),
         onReset,
     )
 }
@@ -464,7 +495,7 @@ private fun BehaviourPage() {
         RowDivider()
         PrefSwitch("In full screen", "Disappear when an app hides the status bar", Prefs.HIDE_FULLSCREEN)
         RowDivider()
-        PrefSwitch("With the shade open", "Step aside when you pull down notifications", Prefs.HIDE_SHADE)
+        PrefSwitch("With the shade open", "Off keeps the island showing over quick settings and notifications", Prefs.HIDE_SHADE)
         RowDivider()
         PrefSwitch("On the lock screen", "No island until you unlock", Prefs.HIDE_LOCKED)
         RowDivider()
