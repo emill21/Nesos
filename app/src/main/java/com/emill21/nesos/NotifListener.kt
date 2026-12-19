@@ -54,6 +54,22 @@ class NotifListener : NotificationListenerService() {
         return name to icon
     }
 
+    private val clockApps = setOf(
+        "com.google.android.deskclock", "com.android.deskclock", "com.sec.android.app.clockpackage",
+        "com.oneplus.deskclock", "com.coloros.alarmclock", "com.android.alarmclock", "com.miui.clock",
+    )
+    private val timeRegex = Regex("""(?<![\d:])(\d{1,2}):(\d{2})(?::(\d{2}))?(?![\d:])""")
+
+    /** Finds a time like 4:59 or 1:02:33 in the notification's text, in milliseconds. */
+    private fun parseTime(text: String): Long? {
+        val m = timeRegex.find(text) ?: return null
+        val a = m.groupValues[1].toLong()
+        val b = m.groupValues[2].toLong()
+        val c = m.groupValues[3]
+        val secs = if (c.isNotEmpty()) a * 3600 + b * 60 + c.toLong() else a * 60 + b
+        return secs * 1000
+    }
+
     private fun handleLive(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
         val n = sbn.notification
@@ -64,9 +80,39 @@ class NotifListener : NotificationListenerService() {
         val max = ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
         val prog = ex.getInt(Notification.EXTRA_PROGRESS, 0)
         val indeterminate = ex.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)
-        val wantTimer = chrono && Prefs.bool(this, Prefs.LIVE_TIMERS)
-        val wantProgress = !chrono && (max > 0 || indeterminate) && Prefs.bool(this, Prefs.LIVE_PROGRESS)
+        val clockish = sbn.packageName in clockApps || n.category == Notification.CATEGORY_ALARM ||
+            n.category == "stopwatch" || n.category == Notification.CATEGORY_CALL
 
+        val title = (ex.getCharSequence(Notification.EXTRA_TITLE))?.toString()?.trim().orEmpty()
+        val allText = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_BIG_TEXT)
+            .mapNotNull { ex.getCharSequence(it)?.toString() }
+            .joinToString("  ")
+        val lower = allText.lowercase()
+
+        var isTimer = chrono
+        var base = n.`when`
+        var countDown = ex.getBoolean("android.chronometerCountDown")
+        var frozen = -1L
+        var unknown = false
+        if (!chrono && clockish && Prefs.bool(this, Prefs.LIVE_TIMERS)) {
+            // Some clock apps draw their own countdown; read the time from the text instead.
+            val parsed = parseTime(allText)
+            isTimer = true
+            val stopwatch = "stopwatch" in lower || n.category == "stopwatch"
+            countDown = !stopwatch && n.category != Notification.CATEGORY_CALL
+            val paused = "paused" in lower || "pause" == lower.trim()
+            when {
+                parsed == null -> unknown = true
+                paused -> frozen = parsed
+                else -> {
+                    val now = System.currentTimeMillis()
+                    base = if (countDown) now + parsed else now - parsed
+                }
+            }
+        }
+
+        val wantTimer = isTimer && Prefs.bool(this, Prefs.LIVE_TIMERS)
+        val wantProgress = !isTimer && (max > 0 || indeterminate) && Prefs.bool(this, Prefs.LIVE_PROGRESS)
         if (!wantTimer && !wantProgress) {
             if (liveKeys.remove(sbn.key)) IslandBus.liveRemoved(sbn.key)
             return
@@ -74,7 +120,6 @@ class NotifListener : NotificationListenerService() {
         if (sbn.packageName in Prefs.set(this, Prefs.EXCLUDED)) return
 
         val (appName, icon) = appInfo(sbn.packageName)
-        val title = (ex.getCharSequence(Notification.EXTRA_TITLE))?.toString()?.trim().orEmpty()
         liveKeys.add(sbn.key)
         IslandBus.postLive(
             LiveActivity(
@@ -83,14 +128,16 @@ class NotifListener : NotificationListenerService() {
                 appName = appName,
                 title = title.ifEmpty { appName },
                 icon = icon,
-                base = n.`when`,
-                countDown = ex.getBoolean("android.chronometerCountDown"),
+                base = base,
+                countDown = countDown,
                 isTimer = wantTimer,
                 isCall = n.category == Notification.CATEGORY_CALL,
                 progress = prog,
                 progressMax = max,
                 indeterminate = indeterminate,
                 intent = n.contentIntent,
+                frozenMs = frozen,
+                timeUnknown = unknown,
             )
         )
     }

@@ -89,7 +89,20 @@ data class LiveActivity(
     val progressMax: Int,
     val indeterminate: Boolean,
     val intent: PendingIntent?,
-)
+    /** Paused timers: the time to show, frozen. -1 when running. */
+    val frozenMs: Long = -1L,
+    /** True when the app didn't say how much time is left; we show its title instead. */
+    val timeUnknown: Boolean = false,
+) {
+    /** What the timer reads right now, or null when unknown. */
+    fun timerText(): String? {
+        if (!isTimer || timeUnknown) return null
+        if (frozenMs >= 0) return formatTime(frozenMs)
+        val now = System.currentTimeMillis()
+        val ms = if (countDown) base - now else now - base
+        return (if (ms < 0) "-" else "") + formatTime(kotlin.math.abs(ms))
+    }
+}
 
 data class AlertInfo(
     val kind: AlertKind,

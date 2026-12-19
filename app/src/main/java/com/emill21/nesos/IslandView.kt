@@ -443,9 +443,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         topY = max(0f, baseTop + offY)
         if (!showMedia && card == Kind.PLAYER) card = null
         // One big drawing window that never moves, so nothing can jump.
-        val tallest = max(max(batteryCardHeight(), playerHeight()), barH + dp(120f))
+        val tallest = max(max(batteryCardHeight(), playerMaxHeight()), barH + dp(140f))
         val dw = screenW
-        val dh = (topY + tallest * 1.18f + dp(28f)).toInt()
+        val cardY = if (dropCards) cardTop() else topY
+        val dh = (max(cardY, topY) + tallest * 1.15f + dp(40f)).toInt()
         if (dw != drawW || dh != drawH) {
             drawW = dw
             drawH = dh
@@ -554,15 +555,31 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun alertWidth() = pill(idleW + dp(112f))
     private fun liveWidth() = pill(idleW + dp(96f))
     private fun cardR(h: Float) = min(h / 2, cardRadius)
-    private fun playerBaseHeight() =
-        dp(if (playerVolume) 270f else 238f) * (0.85f + 0.15f * textScale)
+    private val measurePaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+
+    /** Where the player's controls/volume end, using exactly the same maths as drawPlayer. */
+    private fun playerContentBottom(): Float {
+        val ts = 0.85f + 0.15f * textScale
+        val artBottom = dp(20f) + dp(78f) * ts
+        val barY = artBottom + dp(28f)
+        measurePaint.typeface = medium
+        measurePaint.textSize = sp(11.5f)
+        val timeBase = barY + dp(10f) - measurePaint.ascent()
+        val cy = timeBase + dp(36f)
+        return if (playerVolume) cy + dp(30f) + dp(26f) + dp(6f) else cy + dp(30f)
+    }
+
+    private fun queueBlock(rows: Int) = dp(26f) + dp(18f) + rows * dp(56f) + dp(10f)
 
     private fun playerHeight(): Float {
         val q = media?.queue ?: emptyList()
-        return if (queueOpen && playerQueue && q.isNotEmpty())
-            playerBaseHeight() + dp(40f) + min(q.size, 4) * dp(56f) + dp(8f)
-        else playerBaseHeight()
+        val bottom = playerContentBottom()
+        return if (queueOpen && playerQueue && q.isNotEmpty()) bottom + queueBlock(min(q.size, 4))
+        else bottom + dp(22f)
     }
+
+    private fun playerMaxHeight(): Float = playerContentBottom() + queueBlock(4)
+
     private fun batteryCardHeight() = barH + dp(206f) * (0.85f + 0.15f * textScale)
 
     private fun isHidden(): Boolean {
@@ -659,8 +676,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         if (second != null && twoMode == "split") {
             // One on each side of the camera; music goes on the left.
             val (l, rgt) = if (second.first == Kind.MEDIA) second to prim else prim to second
-            val w = pill(idleW + 2 * dp(34f))
-            if (w >= holeW + dp(64f)) return Shape(Kind.SPLIT, w, barH, barH / 2, 1f, l to rgt)
+            val minSplit = holeW + 2 * max(barH + dp(8f), dp(44f))
+            val w = min(max(pill(idleW + 2 * dp(34f)), minSplit), fullWidth())
+            return Shape(Kind.SPLIT, w, barH, barH / 2, 1f, l to rgt)
         }
         var w = widthFor(prim.first)
         val sec = if (bubbleOn && twoMode == "bubble") list.getOrNull(1) else null
@@ -724,11 +742,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             to.payload,
             to.cw,
             to.ch,
-            lerp(yOf(from), yOf(to), hT()),
+            lerp(yOf(from), yOf(to), yT()),
         )
         growing = target.w * target.h >= cur.w * cur.h
         from = cur
         to = target
+        dropMorph = abs(yOf(from) - yOf(to)) > dp(1f)
         t = 0f
         if (to.kind != Kind.PLAYER) {
             scrubbing = false
@@ -758,8 +777,29 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     /** Width leads when opening, height leads when closing (like the iPhone). */
-    private fun wT(): Float = if (growing) ease(t / 0.82f) else ease((t - 0.14f) / 0.86f)
-    private fun hT(): Float = if (growing) ease((t - 0.12f) / 0.88f) else ease(t / 0.82f)
+    private fun wT(): Float = when {
+        dropMorph && growing -> ease((t - 0.3f) / 0.7f)     // falls first, spreads after
+        dropMorph -> ease(t / 0.6f)                          // pulls in first, then rises
+        growing -> ease(t / 0.82f)
+        else -> ease((t - 0.14f) / 0.86f)
+    }
+
+    private fun hT(): Float = when {
+        dropMorph && growing -> ease((t - 0.2f) / 0.8f)
+        dropMorph -> ease(t / 0.68f)
+        growing -> ease((t - 0.12f) / 0.88f)
+        else -> ease(t / 0.82f)
+    }
+
+    /** Vertical travel for cards that drop below the status bar: a gravity-like fall. */
+    private fun yT(): Float = when {
+        dropMorph && growing -> gravityEase.getInterpolation((t / 0.6f).coerceIn(0f, 1f))
+        dropMorph -> gravityEase.getInterpolation(((t - 0.28f) / 0.72f).coerceIn(0f, 1f))
+        else -> hT()
+    }
+
+    private var dropMorph = false
+    private val gravityEase = PathInterpolator(0.55f, 0f, 0.2f, 1f)
 
     private fun effectMargin() = if (glow || tapRipple) dp(14f) else dp(6f)
 
@@ -828,7 +868,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         getLocationOnScreen(loc)
         var cx = centerX - loc[0].toFloat()
         val camTop = topY - loc[1].toFloat()
-        val top = lerp(yOf(from), yOf(to), hT()) - loc[1].toFloat()
+        val top = lerp(yOf(from), yOf(to), yT()) - loc[1].toFloat()
 
         // Arrival wiggle.
         var wiggling = false
@@ -903,12 +943,18 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     tmp.set(cx - aw / 2, camTop, cx + aw / 2, camTop + barH)
                     c.drawRoundRect(tmp, barH / 2, barH / 2, bgPaint)
                 }
-                val reach = dp(34f)
+                // The neck only exists while the drop is forming or rejoining, and
+                // pinches to nothing before the card reaches its resting place.
+                val restGap = max(dp(10f), cardTop() - (camTop + loc[1] + barH))
+                val reach = restGap * 0.85f
                 val gap = top - (camTop + barH)
-                if (goo && gap < reach) {
-                    val k = 1f - max(0f, gap) / reach
-                    bgPaint.alpha = (255 * a).toInt()
-                    gooBridgeV(c, cx, camTop + barH, aw * (0.45f + 0.4f * k), top, min(aw, w) * (0.45f + 0.4f * k), k)
+                if (goo && animating && gap < reach) {
+                    val k = (1f - max(0f, gap) / reach).coerceIn(0f, 1f)
+                    if (k > 0.04f) {
+                        bgPaint.alpha = (255 * a).toInt()
+                        val ends = min(aw, w)
+                        gooBridgeV(c, cx, camTop + barH, ends * (0.4f + 0.45f * k), top, ends * (0.4f + 0.45f * k), k)
+                    }
                 }
                 bgPaint.alpha = (255 * a).toInt()
             }
@@ -1021,8 +1067,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
      */
     private fun gooBridgeV(c: Canvas, cx: Float, y0: Float, w0: Float, y1: Float, w1: Float, k: Float) {
         if (y1 <= y0 + dp(1f)) return
-        val waist = min(w0, w1) * 0.6f * k * k
-        if (waist < dp(1f)) return
+        val waist = min(w0, w1) * 0.62f * k * k * k
+        if (waist < dp(0.8f)) return
         val ym = (y0 + y1) / 2
         val o = dp(4f)
         gooPath.reset()
@@ -1117,15 +1163,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 val l = item.second as? LiveActivity ?: return
                 val col = liveColor(l)
                 if (l.isTimer) {
-                    val nowWall = System.currentTimeMillis()
-                    val ms = if (l.countDown) l.base - nowWall else nowWall - l.base
                     text.typeface = bold
                     text.textSize = sp(12.5f)
                     text.fontFeatureSettings = "tnum"
                     text.color = alphaOf(col, a)
                     text.textAlign = if (left) Paint.Align.LEFT else Paint.Align.RIGHT
                     val x = if (left) r.left + inset + dp(2f) else r.right - inset - dp(2f)
-                    c.drawText((if (ms < 0) "-" else "") + formatTime(abs(ms)), x, r.centerY() - (text.ascent() + text.descent()) / 2, text)
+                    val label = TextUtils.ellipsize(l.timerText() ?: l.title, text, max(0f, r.width() - inset - dp(4f)), TextUtils.TruncateAt.END)
+                    c.drawText(label, 0, label.length, x, r.centerY() - (text.ascent() + text.descent()) / 2, text)
                     text.textAlign = Paint.Align.LEFT
                     text.fontFeatureSettings = null
                 } else {
@@ -1440,15 +1485,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val pad = pillPad(h)
         val color = liveColor(l)
         if (l.isTimer) {
-            val nowWall = System.currentTimeMillis()
-            val ms = if (l.countDown) l.base - nowWall else nowWall - l.base
             text.typeface = bold
             text.textSize = sp(13f)
             text.fontFeatureSettings = "tnum"
             text.color = alphaOf(color, a)
             text.textAlign = Paint.Align.RIGHT
-            val label = (if (ms < 0) "-" else "") + formatTime(abs(ms))
-            c.drawText(label, r.right - pad, r.centerY() - (text.ascent() + text.descent()) / 2, text)
+            val room = r.right - pad - (r.centerX() + holeW / 2 + dp(6f))
+            val label = TextUtils.ellipsize(l.timerText() ?: l.title, text, max(0f, room), TextUtils.TruncateAt.END)
+            c.drawText(label, 0, label.length, r.right - pad, r.centerY() - (text.ascent() + text.descent()) / 2, text)
             text.textAlign = Paint.Align.LEFT
             text.fontFeatureSettings = null
         } else {
