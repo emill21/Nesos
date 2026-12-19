@@ -79,6 +79,7 @@ object Prefs {
     const val LIVE_TIMERS = "live_timers"
     const val LIVE_PROGRESS = "live_progress"
     const val LIVE_FIRST = "live_first"
+    const val HIDE_SYSTEM_CHIP = "hide_system_chip"
 
     // ---- Battery ----
     const val CHARGE_ALERT = "charge_alert"
@@ -119,7 +120,7 @@ object Prefs {
         MEDIA to true, ART_IN_PILL to true, SPIN_ART to false, WAVEFORM to true, WAVE_ALBUM_COLOR to true, PLAYER_TINT to true,
         NOTIFICATIONS to true, NOTIF_TEXT to true, NOTIF_APPNAME to true, NOTIF_AVATARS to true, NOTIF_SILENT to false,
         RESPECT_DND to true, PRIVATE_LOCK to true,
-        LIVE_TIMERS to true, LIVE_PROGRESS to true, LIVE_FIRST to true,
+        LIVE_TIMERS to true, LIVE_PROGRESS to true, LIVE_FIRST to true, HIDE_SYSTEM_CHIP to true,
         CHARGE_ALERT to true, UNPLUG_ALERT to false, FULL_ALERT to true, LOW_BATTERY to true, CHARGE_PILL to false,
         BATTERY_DETAILS to true,
         RINGER_ALERT to true, DND_ALERT to true, TORCH_ALERT to true, NET_ALERT to false, HEADSET_ALERT to true, BT_ALERT to false,

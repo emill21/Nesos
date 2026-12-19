@@ -540,7 +540,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         IslandBus.onListenerConnected = null
         IslandBus.onLive = null
         IslandBus.onLiveRemoved = null
-        media?.stop()
+        media?.shutdown()
         media = null
         reactor.stop()
         view?.let { v -> runCatching { wm?.removeView(v) } }

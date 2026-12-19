@@ -12,6 +12,12 @@ import android.service.notification.StatusBarNotification
  */
 class NotifListener : NotificationListenerService() {
 
+    companion object {
+        /** Shown in settings: whether hiding Android's timer chip worked. */
+        @Volatile
+        var chipStatus: String = "Start a timer to try it"
+    }
+
     private val alerted = HashSet<String>()
     private val liveKeys = HashSet<String>()
 
@@ -24,9 +30,92 @@ class NotifListener : NotificationListenerService() {
         }
     }
 
-    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+    override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap?, reason: Int) {
         alerted.remove(sbn.key)
+        if (reason == REASON_SNOOZED && sbn.key in snoozedByUs) return // still running, just tucked away
+        snoozedByUs.remove(sbn.key)
         if (liveKeys.remove(sbn.key)) IslandBus.liveRemoved(sbn.key)
+    }
+
+    private val snoozedByUs = HashSet<String>()
+    private val cantSnooze = HashSet<String>()
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /**
+     * Android shows its own status-bar chip for running timers. Tucking the notification
+     * away (snoozing it) until the timer ends hides that chip, so only the island shows it.
+     */
+    private fun tuckAway(key: String, untilWallMs: Long) {
+        if (!Prefs.bool(this, Prefs.HIDE_SYSTEM_CHIP) || key in cantSnooze) return
+        val dur = (untilWallMs - System.currentTimeMillis() + 2500L).coerceIn(5_000L, 6 * 3600_000L)
+        try {
+            snoozedByUs.add(key)
+            snoozeNotification(key, dur)
+            handler.postDelayed({
+                val stillShowing = try {
+                    activeNotifications?.any { it.key == key } == true
+                } catch (_: Exception) {
+                    false
+                }
+                if (stillShowing) {
+                    cantSnooze.add(key)
+                    snoozedByUs.remove(key)
+                    chipStatus = "Android didn't let Nesos hide this app's timer chip"
+                } else {
+                    chipStatus = "Hiding Android's timer chip while a timer runs"
+                }
+            }, 600L)
+        } catch (_: Exception) {
+            snoozedByUs.remove(key)
+            cantSnooze.add(key)
+            chipStatus = "Android didn't let Nesos hide this app's timer chip"
+        }
+    }
+
+    /** What the app inside the custom notification layout is really showing. */
+    private class ViewInfo(val chronoWallBase: Long, val chronoCountDown: Boolean, val texts: String)
+
+    @Suppress("DEPRECATION")
+    private fun inspectLayout(n: Notification): ViewInfo? {
+        val candidates = ArrayList<android.widget.RemoteViews>()
+        n.contentView?.let { candidates.add(it) }
+        n.bigContentView?.let { candidates.add(it) }
+        try {
+            candidates.add(Notification.Builder.recoverBuilder(this, n).createContentView())
+        } catch (_: Throwable) {
+        }
+        val texts = StringBuilder()
+        for (rv in candidates) {
+            val root = try {
+                rv.apply(this, android.widget.FrameLayout(this))
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            var chrono: android.widget.Chronometer? = null
+            val stack = ArrayDeque<android.view.View>()
+            stack.add(root)
+            while (stack.isNotEmpty()) {
+                val v = stack.removeLast()
+                if (v.visibility != android.view.View.VISIBLE) continue
+                if (v is android.widget.Chronometer && chrono == null) chrono = v
+                if (v is android.widget.TextView) texts.append(v.text).append("  ")
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) stack.add(v.getChildAt(i))
+            }
+            val ch = chrono
+            if (ch != null) {
+                val wall = System.currentTimeMillis() + (ch.base - android.os.SystemClock.elapsedRealtime())
+                return ViewInfo(wall, ch.isCountDown, texts.toString())
+            }
+        }
+        return ViewInfo(-1L, false, texts.toString())
+    }
+
+    private fun isPausedTimer(n: Notification, text: String): Boolean {
+        if ("paused" in text) return true
+        return n.actions?.any {
+            val t = it.title?.toString()?.lowercase()?.trim() ?: ""
+            t == "resume" || t == "start" || t == "continue"
+        } == true
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap?) {
@@ -98,19 +187,29 @@ class NotifListener : NotificationListenerService() {
         val timeOfDay = Regex("\\d\\s?(am|pm)\\b").containsMatchIn(lower) ||
             ("alarm" in lower && "timer" !in lower && "stopwatch" !in lower)
         if (!chrono && clockish && !timeOfDay && Prefs.bool(this, Prefs.LIVE_TIMERS)) {
-            // Some clock apps draw their own countdown; read the time from the text instead.
-            val parsed = parseTime(allText)
+            // Clock apps often draw their own countdown in a custom layout. Build that layout
+            // here and read the real countdown out of it; fall back to the text.
+            val info = inspectLayout(n)
+            val texts = (allText + "  " + (info?.texts ?: "")).lowercase()
+            val stopwatch = "stopwatch" in texts || n.category == "stopwatch"
+            val paused = isPausedTimer(n, texts)
             isTimer = true
-            val stopwatch = "stopwatch" in lower || n.category == "stopwatch"
-            countDown = !stopwatch && n.category != Notification.CATEGORY_CALL
-            val paused = "paused" in lower || "pause" == lower.trim()
+            val parsed = parseTime(texts)
             when {
-                parsed == null -> unknown = true
-                paused -> frozen = parsed
-                else -> {
+                paused && parsed != null -> {
+                    frozen = parsed
+                    countDown = !stopwatch
+                }
+                info != null && info.chronoWallBase > 0 -> {
+                    base = info.chronoWallBase
+                    countDown = info.chronoCountDown || (!stopwatch && info.chronoWallBase > System.currentTimeMillis())
+                }
+                parsed != null -> {
+                    countDown = !stopwatch && n.category != Notification.CATEGORY_CALL
                     val now = System.currentTimeMillis()
                     base = if (countDown) now + parsed else now - parsed
                 }
+                else -> unknown = true
             }
         }
 
@@ -124,12 +223,21 @@ class NotifListener : NotificationListenerService() {
 
         val (appName, icon) = appInfo(sbn.packageName)
         liveKeys.add(sbn.key)
+        if (wantTimer && countDown && frozen < 0 && !unknown && base > System.currentTimeMillis() &&
+            n.category != Notification.CATEGORY_CALL
+        ) {
+            tuckAway(sbn.key, base)
+        }
         IslandBus.postLive(
             LiveActivity(
                 key = sbn.key,
                 pkg = sbn.packageName,
                 appName = appName,
-                title = title.ifEmpty { appName },
+                title = when {
+                    title.isNotEmpty() && title != appName -> title
+                    "stopwatch" in lower -> "Stopwatch"
+                    else -> "Timer"
+                },
                 icon = icon,
                 base = base,
                 countDown = countDown,

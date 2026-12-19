@@ -537,6 +537,16 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         return m.playing || SystemClock.elapsedRealtime() - pausedAt < lingerMs
     }
 
+    /** Drops countdowns that have run out (their notification may be tucked away). */
+    private fun pruneFinished(): Boolean {
+        val now = System.currentTimeMillis()
+        val done = live.values.filter {
+            it.isTimer && it.countDown && it.frozenMs < 0 && !it.timeUnknown && it.base < now - 1500
+        }.map { it.key }
+        done.forEach { live.remove(it) }
+        return done.isNotEmpty()
+    }
+
     private fun currentLive(): LiveActivity? =
         live.values.lastOrNull { it.key !in dismissedLive }
 
@@ -756,7 +766,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         updateTouch(to)
 
         val (open, close) = durations()
-        animDur = max(1L, ((if (growing) open else close) / speed).toLong())
+        // Dropping and rising take the same time so one is the mirror of the other.
+        val base = if (dropMorph) (open + close) / 2 else if (growing) open else close
+        animDur = max(1L, (base / speed).toLong())
         animStart = now()
         animating = true
         postInvalidateOnAnimation()
@@ -777,24 +789,34 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     /** Width leads when opening, height leads when closing (like the iPhone). */
+    // Pulling a card back up: it shrinks in first, then rises into the camera pill.
+    private fun closeW(x: Float) = ease(x / 0.6f)
+    private fun closeH(x: Float) = ease(x / 0.68f)
+    private fun closeY(x: Float) = gravityEase.getInterpolation(((x - 0.28f) / 0.72f).coerceIn(0f, 1f))
+
+    // Dropping a card down is exactly that, played backwards.
+    private fun openW(x: Float) = 1f - closeW(1f - x)
+    private fun openH(x: Float) = 1f - closeH(1f - x)
+    private fun openY(x: Float) = 1f - closeY(1f - x)
+
     private fun wT(): Float = when {
-        dropMorph && growing -> ease((t - 0.3f) / 0.7f)     // falls first, spreads after
-        dropMorph -> ease(t / 0.6f)                          // pulls in first, then rises
+        dropMorph && growing -> openW(t)
+        dropMorph -> closeW(t)
         growing -> ease(t / 0.82f)
         else -> ease((t - 0.14f) / 0.86f)
     }
 
     private fun hT(): Float = when {
-        dropMorph && growing -> ease((t - 0.2f) / 0.8f)
-        dropMorph -> ease(t / 0.68f)
+        dropMorph && growing -> openH(t)
+        dropMorph -> closeH(t)
         growing -> ease((t - 0.12f) / 0.88f)
         else -> ease(t / 0.82f)
     }
 
-    /** Vertical travel for cards that drop below the status bar: a gravity-like fall. */
+    /** Vertical travel for cards that drop below the status bar. */
     private fun yT(): Float = when {
-        dropMorph && growing -> gravityEase.getInterpolation((t / 0.6f).coerceIn(0f, 1f))
-        dropMorph -> gravityEase.getInterpolation(((t - 0.28f) / 0.72f).coerceIn(0f, 1f))
+        dropMorph && growing -> openY(t)
+        dropMorph -> closeY(t)
         else -> hT()
     }
 
@@ -886,6 +908,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val squishing = abs(pressTarget - pressScale) > 0.001f
         if (!squishing) pressScale = pressTarget
 
+        if ((to.kind == Kind.LIVE || to.kind == Kind.SPLIT || bubKind == Kind.LIVE) && pruneFinished()) {
+            main.post { evaluate() }
+        }
         val lv = host.audioLevels()
         audioLive = lv != null && media?.playing == true
         for (i in shownLevels.indices) {

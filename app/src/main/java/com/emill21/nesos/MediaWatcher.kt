@@ -32,6 +32,52 @@ class MediaWatcher(
     private var accent: Int = Color.WHITE
     private var blur: Bitmap? = null
     private val queueIcons = HashMap<Long, Bitmap?>()
+
+    // Covers that apps share as links (content:// or https) are fetched in the background.
+    private val loader = java.util.concurrent.Executors.newFixedThreadPool(2)
+    private val loading = HashSet<String>()
+    private val uriCache = android.util.LruCache<String, Bitmap>(48)
+
+    private fun coverFromUri(uri: android.net.Uri?, size: Int): Bitmap? {
+        if (uri == null) return null
+        val key = uri.toString() + "@" + size
+        uriCache.get(key)?.let { return it }
+        if (!loading.add(key)) return null
+        loader.execute {
+            val bmp = try {
+                decode(uri, size)?.squareScaled(size)
+            } catch (_: Throwable) {
+                null
+            }
+            handler.post {
+                loading.remove(key)
+                if (bmp != null) {
+                    uriCache.put(key, bmp)
+                    refresh()
+                }
+            }
+        }
+        return null
+    }
+
+    private fun open(uri: android.net.Uri): java.io.InputStream? = when (uri.scheme) {
+        "http", "https" -> {
+            val conn = java.net.URL(uri.toString()).openConnection()
+            conn.connectTimeout = 5000
+            conn.readTimeout = 5000
+            conn.getInputStream()
+        }
+        else -> ctx.contentResolver.openInputStream(uri)
+    }
+
+    private fun decode(uri: android.net.Uri, size: Int): Bitmap? {
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        open(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+        var sample = 1
+        while (bounds.outWidth / (sample * 2) >= size && bounds.outHeight / (sample * 2) >= size) sample *= 2
+        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        return open(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }
+    }
     private var iconPkg: String? = null
     private var appIcon: Bitmap? = null
     private var appName: String = ""
@@ -56,6 +102,11 @@ class MediaWatcher(
         } catch (_: SecurityException) {
             // Notification access not granted yet; we'll retry when the listener connects.
         }
+    }
+
+    fun shutdown() {
+        stop()
+        loader.shutdownNow()
     }
 
     fun stop() {
@@ -107,6 +158,12 @@ class MediaWatcher(
         val rawArt = md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            ?: coverFromUri(
+                (md?.getString(MediaMetadata.METADATA_KEY_ART_URI)
+                    ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+                    ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI))?.let { android.net.Uri.parse(it) },
+                320,
+            )
         if (rawArt !== lastRawArt) {
             lastRawArt = rawArt
             art = try {
@@ -170,13 +227,11 @@ class MediaWatcher(
         val out = upcoming.take(8).map { item ->
             val d = item.description
             keep.add(item.queueId)
-            val icon = queueIcons.getOrPut(item.queueId) {
-                try {
-                    d.iconBitmap?.squareScaled(size)
-                } catch (_: Exception) {
-                    null
-                }
-            }
+            val icon = queueIcons[item.queueId] ?: (try {
+                d.iconBitmap?.squareScaled(size)
+            } catch (_: Exception) {
+                null
+            } ?: coverFromUri(d.iconUri, size))?.also { queueIcons[item.queueId] = it }
             QueueEntry(item.queueId, d.title?.toString() ?: "", d.subtitle?.toString() ?: "", icon)
         }
         queueIcons.keys.retainAll(keep)

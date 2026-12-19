@@ -438,6 +438,7 @@ private fun LivePage() {
         RowDivider()
         PrefSwitch("Show before music", "When both are going, show the live activity first", Prefs.LIVE_FIRST)
     }
+    ChipSection()
     Hint(
         "Tap a live pill to open its app. Long-press it to hide it until it ends.",
         Modifier.padding(horizontal = 20.dp),
@@ -447,6 +448,50 @@ private fun LivePage() {
         onClick = { IslandService.instance?.demoTimer() },
         modifier = Modifier.padding(horizontal = 4.dp),
     ) { Text("Try a timer") }
+}
+
+@Composable
+private fun ChipSection() {
+    val ctx = LocalContext.current
+    var status by remember { mutableStateOf(NotifListener.chipStatus) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            status = NotifListener.chipStatus
+        }
+    }
+    Section("Android's timer chip") {
+        PrefSwitch(
+            "Only show timers on Nesos",
+            "Hides Android's own timer chip in the status bar by tucking the timer notification away until it ends",
+            Prefs.HIDE_SYSTEM_CHIP,
+        )
+        Hint(status, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp))
+        RowDivider()
+        ActionRow(
+            "Turn off the chip at the source",
+            "If it still shows, open your Clock app's notification settings and switch off Live updates",
+            "Open",
+        ) {
+            val clock = listOf("com.google.android.deskclock", "com.android.deskclock", "com.sec.android.app.clockpackage")
+                .firstOrNull {
+                    try {
+                        ctx.packageManager.getApplicationInfo(it, 0)
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                } ?: "com.google.android.deskclock"
+            try {
+                ctx.startActivity(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, clock)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- Battery
