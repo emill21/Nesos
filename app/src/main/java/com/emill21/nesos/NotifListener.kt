@@ -94,7 +94,10 @@ class NotifListener : NotificationListenerService() {
         var countDown = ex.getBoolean("android.chronometerCountDown")
         var frozen = -1L
         var unknown = false
-        if (!chrono && clockish && Prefs.bool(this, Prefs.LIVE_TIMERS)) {
+        // "Upcoming alarm 7:00 AM" is a time of day, not a running timer.
+        val timeOfDay = Regex("\\d\\s?(am|pm)\\b").containsMatchIn(lower) ||
+            ("alarm" in lower && "timer" !in lower && "stopwatch" !in lower)
+        if (!chrono && clockish && !timeOfDay && Prefs.bool(this, Prefs.LIVE_TIMERS)) {
             // Some clock apps draw their own countdown; read the time from the text instead.
             val parsed = parseTime(allText)
             isTimer = true
