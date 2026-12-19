@@ -57,9 +57,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         fun media(): MediaWatcher?
         fun batteryDetails(): BatteryDetails
         fun toggleTorch()
+        /** Live loudness per frequency band (0..1), or null when real audio isn't available. */
+        fun audioLevels(): FloatArray?
     }
 
-    private enum class Kind { HIDDEN, IDLE, BATTERY, MEDIA, LIVE, ALERT, NOTIF, PLAYER, BATTERY_INFO }
+    private enum class Kind { HIDDEN, IDLE, BATTERY, MEDIA, LIVE, SPLIT, ALERT, NOTIF, PLAYER, BATTERY_INFO }
     private enum class Btn { NONE, PREV, PLAY, NEXT }
 
     /** w/h/r/alpha = geometry; cw/ch = the size its content is laid out for. */
@@ -116,6 +118,17 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var dropCards = true
     private var dropGap = dp(8f)
     private var goo = true
+    private var twoMode = "split"
+    private var accentPref = "auto"
+    private var cardShadow = true
+    private var idleShows = "nothing"
+    private var playerBg = "blur"
+    private var playerVolume = true
+    private var playerQueue = true
+    private var pillRight = "wave"
+    private var holeCx = 0f
+    private var holeCy = 0f
+    private var holeR = 0f
     private val statusBarH: Int by lazy {
         val id = resources.getIdentifier("status_bar_height", "dimen", "android")
         if (id > 0) resources.getDimensionPixelSize(id) else dp(36f).toInt()
@@ -200,6 +213,22 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         return lerp(bubFrom, bubTarget, smoothEase.getInterpolation(e))
     }
     private fun bubAnimating() = now() - bubStart < bubDur()
+
+    // ---- player extras ----
+    private var queueOpen = false
+    private var volDragging = false
+    private val hitQueueBtn = RectF()
+    private val hitAppBtn = RectF()
+    private val hitVol = RectF()
+    private val queueHits = ArrayList<Pair<RectF, Long>>()
+    private val audioMgr = context.getSystemService(android.media.AudioManager::class.java)
+    private val shownLevels = FloatArray(AudioReactor.BANDS)
+    private var audioLive = false
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        maskFilter = BlurMaskFilter(context.resources.displayMetrics.density * 14f, BlurMaskFilter.Blur.NORMAL)
+    }
+    private val gooPath = Path()
+    private val overlayPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     // ---- micro-animations ----
     private var rippleAt = 0L
@@ -333,6 +362,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         dropCards = Prefs.bool(c, Prefs.DROP_CARDS)
         dropGap = dp(Prefs.float(c, Prefs.DROP_GAP))
         goo = Prefs.bool(c, Prefs.GOO)
+        twoMode = Prefs.str(c, Prefs.TWO_MODE)
+        accentPref = Prefs.str(c, Prefs.ACCENT)
+        cardShadow = Prefs.bool(c, Prefs.CARD_SHADOW)
+        idleShows = Prefs.str(c, Prefs.IDLE_SHOWS)
+        playerBg = Prefs.str(c, Prefs.PLAYER_BG)
+        playerVolume = Prefs.bool(c, Prefs.PLAYER_VOLUME)
+        playerQueue = Prefs.bool(c, Prefs.PLAYER_QUEUE)
+        pillRight = Prefs.str(c, Prefs.PILL_RIGHT)
         textScale = Prefs.float(c, Prefs.TEXT_SCALE).coerceIn(0.7f, 1.5f)
         val family = when (Prefs.str(c, Prefs.FONT)) {
             "condensed" -> "sans-serif-condensed"
@@ -399,6 +436,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val baseX = if (hasCutout) cutout!!.exactCenterX() else screenW / 2f
         val baseTop = if (hasCutout) cutout!!.exactCenterY() - barH / 2f else dp(6f)
         holeW = if (hasCutout) cutout!!.width().toFloat() else 0f
+        holeCx = if (hasCutout) cutout!!.exactCenterX() else screenW / 2f
+        holeCy = if (hasCutout) cutout!!.exactCenterY() else topY + barH / 2
+        holeR = if (hasCutout) min(cutout!!.width(), cutout.height()) / 2f else dp(6f)
         centerX = (baseX + offX).toInt()
         topY = max(0f, baseTop + offY)
         if (!showMedia && card == Kind.PLAYER) card = null
@@ -514,7 +554,15 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun alertWidth() = pill(idleW + dp(112f))
     private fun liveWidth() = pill(idleW + dp(96f))
     private fun cardR(h: Float) = min(h / 2, cardRadius)
-    private fun playerHeight() = dp(218f) * (0.85f + 0.15f * textScale)
+    private fun playerBaseHeight() =
+        dp(if (playerVolume) 270f else 238f) * (0.85f + 0.15f * textScale)
+
+    private fun playerHeight(): Float {
+        val q = media?.queue ?: emptyList()
+        return if (queueOpen && playerQueue && q.isNotEmpty())
+            playerBaseHeight() + dp(40f) + min(q.size, 4) * dp(56f) + dp(8f)
+        else playerBaseHeight()
+    }
     private fun batteryCardHeight() = barH + dp(206f) * (0.85f + 0.15f * textScale)
 
     private fun isHidden(): Boolean {
@@ -607,8 +655,15 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val list = persistentList()
         val prim = list.firstOrNull()
             ?: return Shape(Kind.IDLE, pill(idleW), barH, barH / 2, if (hideIdle) 0f else 1f, null)
+        val second = list.getOrNull(1)
+        if (second != null && twoMode == "split") {
+            // One on each side of the camera; music goes on the left.
+            val (l, rgt) = if (second.first == Kind.MEDIA) second to prim else prim to second
+            val w = pill(idleW + 2 * dp(34f))
+            if (w >= holeW + dp(64f)) return Shape(Kind.SPLIT, w, barH, barH / 2, 1f, l to rgt)
+        }
         var w = widthFor(prim.first)
-        val sec = if (bubbleOn) list.getOrNull(1) else null
+        val sec = if (bubbleOn && twoMode == "bubble") list.getOrNull(1) else null
         if (sec != null) {
             val fit = fitBubble(w)
             if (fit != null) {
@@ -743,6 +798,13 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     // ================= drawing =================
 
     private fun accentNow(): Int {
+        when (accentPref) {
+            "purple" -> return 0xFFA78BFA.toInt()
+            "blue" -> return 0xFF60A5FA.toInt()
+            "green" -> return 0xFF34D399.toInt()
+            "pink" -> return 0xFFF472B6.toInt()
+            "orange" -> return 0xFFFB923C.toInt()
+        }
         val m = media
         return when {
             (to.kind == Kind.MEDIA || to.kind == Kind.PLAYER) && m != null -> m.accent
@@ -784,6 +846,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val squishing = abs(pressTarget - pressScale) > 0.001f
         if (!squishing) pressScale = pressTarget
 
+        val lv = host.audioLevels()
+        audioLive = lv != null && media?.playing == true
+        for (i in shownLevels.indices) {
+            val target = if (audioLive) lv!![i] else 0f
+            val k = if (target > shownLevels[i]) 0.55f else 0.16f
+            shownLevels[i] += (target - shownLevels[i]) * k
+        }
+
         val w = lerp(from.w, to.w, wT())
         val h = lerp(from.h, to.h, hT())
         val r = min(lerp(from.r, to.r, hT()), h / 2)
@@ -815,6 +885,13 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             bgPaint.color = islandColor
             bgPaint.alpha = (255 * a).toInt()
 
+            if (cardShadow && h > barH * 1.6f) {
+                shadowPaint.color = Color.argb((110 * a * smooth(barH * 1.6f, barH * 3f, h)).toInt(), 0, 0, 0)
+                tmp.set(island)
+                tmp.offset(0f, dp(6f))
+                c.drawRoundRect(tmp, r, r, shadowPaint)
+            }
+
             // When a card drops below the status bar, a pill stays at the camera
             // and the card drips down out of it.
             val dropped = top - camTop
@@ -826,16 +903,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     tmp.set(cx - aw / 2, camTop, cx + aw / 2, camTop + barH)
                     c.drawRoundRect(tmp, barH / 2, barH / 2, bgPaint)
                 }
-                val reach = dp(22f)
+                val reach = dp(34f)
                 val gap = top - (camTop + barH)
                 if (goo && gap < reach) {
-                    val k = (1f - max(0f, gap) / reach)
-                    val nw = min(aw, w) * 0.42f * k
-                    if (nw > dp(2f)) {
-                        bgPaint.alpha = (255 * a).toInt()
-                        tmp.set(cx - nw / 2, camTop + barH - dp(6f), cx + nw / 2, top + dp(6f))
-                        c.drawRoundRect(tmp, nw / 2, nw / 2, bgPaint)
-                    }
+                    val k = 1f - max(0f, gap) / reach
+                    bgPaint.alpha = (255 * a).toInt()
+                    gooBridgeV(c, cx, camTop + barH, aw * (0.45f + 0.4f * k), top, min(aw, w) * (0.45f + 0.4f * k), k)
                 }
                 bgPaint.alpha = (255 * a).toInt()
             }
@@ -870,6 +943,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             } else {
                 drawContent(c, to, cx, top, a, 1f, 0f, true)
             }
+
+            if (to.kind == Kind.IDLE && !animating && idleShows != "nothing") drawIdleExtras(c, cx, top, a)
 
             // Green light sweeping across when charging starts.
             if (sweepAt > 0) {
@@ -931,9 +1006,166 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         } else if (needFrames) {
             main.removeCallbacks(tick)
             main.postDelayed(tick, 16L)
-        } else if (liveContent) {
+        } else if (liveContent || to.kind == Kind.SPLIT) {
             main.removeCallbacks(tick)
-            main.postDelayed(tick, 33L)
+            main.postDelayed(tick, if (audioLive && waveform) 16L else 33L)
+        } else if (to.kind == Kind.IDLE && idleShows == "time") {
+            main.removeCallbacks(tick)
+            main.postDelayed(tick, 1000L)
+        }
+    }
+
+    /**
+     * A liquid neck between two blobs stacked vertically: wide where it meets each blob,
+     * pinched in the middle. [k] = 1 fully joined, 0 just snapped.
+     */
+    private fun gooBridgeV(c: Canvas, cx: Float, y0: Float, w0: Float, y1: Float, w1: Float, k: Float) {
+        if (y1 <= y0 + dp(1f)) return
+        val waist = min(w0, w1) * 0.6f * k * k
+        if (waist < dp(1f)) return
+        val ym = (y0 + y1) / 2
+        val o = dp(4f)
+        gooPath.reset()
+        gooPath.moveTo(cx - w0 / 2, y0 - o)
+        gooPath.cubicTo(cx - w0 / 2, y0 + (ym - y0) * 0.6f, cx - waist / 2, ym - (ym - y0) * 0.35f, cx - waist / 2, ym)
+        gooPath.cubicTo(cx - waist / 2, ym + (y1 - ym) * 0.35f, cx - w1 / 2, y1 - (y1 - ym) * 0.6f, cx - w1 / 2, y1 + o)
+        gooPath.lineTo(cx + w1 / 2, y1 + o)
+        gooPath.cubicTo(cx + w1 / 2, y1 - (y1 - ym) * 0.6f, cx + waist / 2, ym + (y1 - ym) * 0.35f, cx + waist / 2, ym)
+        gooPath.cubicTo(cx + waist / 2, ym - (ym - y0) * 0.35f, cx + w0 / 2, y0 + (ym - y0) * 0.6f, cx + w0 / 2, y0 - o)
+        gooPath.close()
+        c.drawPath(gooPath, bgPaint)
+    }
+
+    /** Same idea sideways, for the bubble. */
+    private fun gooBridgeH(c: Canvas, cy: Float, x0: Float, h0: Float, x1: Float, h1: Float, k: Float) {
+        val waist = min(h0, h1) * 0.6f * k * k
+        if (waist < dp(1f) || abs(x1 - x0) < dp(1f)) return
+        val xm = (x0 + x1) / 2
+        val dir = if (x1 > x0) 1f else -1f
+        val o = dp(4f) * dir
+        gooPath.reset()
+        gooPath.moveTo(x0 - o, cy - h0 / 2)
+        gooPath.cubicTo(x0 + (xm - x0) * 0.6f, cy - h0 / 2, xm - (xm - x0) * 0.35f, cy - waist / 2, xm, cy - waist / 2)
+        gooPath.cubicTo(xm + (x1 - xm) * 0.35f, cy - waist / 2, x1 - (x1 - xm) * 0.6f, cy - h1 / 2, x1 + o, cy - h1 / 2)
+        gooPath.lineTo(x1 + o, cy + h1 / 2)
+        gooPath.cubicTo(x1 - (x1 - xm) * 0.6f, cy + h1 / 2, xm + (x1 - xm) * 0.35f, cy + waist / 2, xm, cy + waist / 2)
+        gooPath.cubicTo(xm - (xm - x0) * 0.35f, cy + waist / 2, x0 + (xm - x0) * 0.6f, cy + h0 / 2, x0 - o, cy + h0 / 2)
+        gooPath.close()
+        c.drawPath(gooPath, bgPaint)
+    }
+
+    /** Optional extras on the resting island: battery ring round the camera, battery % or time. */
+    private fun drawIdleExtras(c: Canvas, cx: Float, top: Float, a: Float) {
+        val level = batteryLevel
+        when (idleShows) {
+            "ring" -> if (level >= 0) {
+                val hx = holeCx - (centerX - cx)
+                val hy = holeCy - (topY - top)
+                val rr = holeR + dp(3f)
+                strokePaint.strokeWidth = dp(2.2f)
+                strokePaint.color = alphaOf(Color.WHITE, a * 0.15f)
+                c.drawCircle(hx, hy, rr, strokePaint)
+                strokePaint.color = alphaOf(if (charging) GREEN else if (level <= 20) RED else accentNow(), a)
+                tmp2.set(hx - rr, hy - rr, hx + rr, hy + rr)
+                c.drawArc(tmp2, -90f, 360f * level / 100f, false, strokePaint)
+            }
+            "battery" -> if (level >= 0) {
+                text.typeface = bold
+                text.textSize = sp(11f)
+                text.color = alphaOf(if (charging) GREEN else if (level <= 20) RED else Color.WHITE, a)
+                text.textAlign = Paint.Align.RIGHT
+                c.drawText("$level", island.right - pillPad(island.height()) + dp(2f), island.centerY() - (text.ascent() + text.descent()) / 2, text)
+                text.textAlign = Paint.Align.LEFT
+            }
+            "time" -> {
+                val cal = java.util.Calendar.getInstance()
+                val h12 = cal.get(java.util.Calendar.HOUR).let { if (it == 0) 12 else it }
+                val label = "%d:%02d".format(h12, cal.get(java.util.Calendar.MINUTE))
+                text.typeface = bold
+                text.textSize = sp(11f)
+                text.color = alphaOf(Color.WHITE, a)
+                text.textAlign = Paint.Align.LEFT
+                c.drawText(label, island.left + pillPad(island.height()) - dp(2f), island.centerY() - (text.ascent() + text.descent()) / 2, text)
+            }
+        }
+    }
+
+    /** Two things at once: one on each side of the camera. */
+    private fun drawSplit(c: Canvas, r: RectF, pair: Pair<Pair<Kind, Any>, Pair<Kind, Any>>, a: Float) {
+        val hole = max(holeW / 2 + dp(5f), dp(8f))
+        drawHalf(c, RectF(r.left, r.top, r.centerX() - hole, r.bottom), pair.first, true, a)
+        drawHalf(c, RectF(r.centerX() + hole, r.top, r.right, r.bottom), pair.second, false, a)
+    }
+
+    private fun drawHalf(c: Canvas, r: RectF, item: Pair<Kind, Any>, left: Boolean, a: Float) {
+        val h = r.height()
+        val s = h - dp(9f)
+        val inset = (h - s) / 2 + dp(1f)
+        when (item.first) {
+            Kind.MEDIA -> {
+                val m = (item.second as? MediaInfo)?.let { media ?: it } ?: return
+                val ix = if (left) r.left + inset else r.right - inset - s
+                val icon = RectF(ix, r.centerY() - s / 2, ix + s, r.centerY() + s / 2)
+                drawMusicIcon(c, m, icon, s * 0.3f, a, allowSpin = true)
+                val room = r.width() - inset - s - dp(6f)
+                if (waveform && room > dp(14f)) {
+                    val waveRight = if (left) icon.right + dp(4f) + min(room, dp(22f)) else icon.left - dp(4f)
+                    drawWave(c, waveRight, r.centerY(), s * 0.72f, waveColor(m), m.playing, a, compact = true)
+                }
+            }
+            Kind.LIVE -> {
+                val l = item.second as? LiveActivity ?: return
+                val col = liveColor(l)
+                if (l.isTimer) {
+                    val nowWall = System.currentTimeMillis()
+                    val ms = if (l.countDown) l.base - nowWall else nowWall - l.base
+                    text.typeface = bold
+                    text.textSize = sp(12.5f)
+                    text.fontFeatureSettings = "tnum"
+                    text.color = alphaOf(col, a)
+                    text.textAlign = if (left) Paint.Align.LEFT else Paint.Align.RIGHT
+                    val x = if (left) r.left + inset + dp(2f) else r.right - inset - dp(2f)
+                    c.drawText((if (ms < 0) "-" else "") + formatTime(abs(ms)), x, r.centerY() - (text.ascent() + text.descent()) / 2, text)
+                    text.textAlign = Paint.Align.LEFT
+                    text.fontFeatureSettings = null
+                } else {
+                    val rr = (h - dp(14f)) / 2
+                    val rcx = if (left) r.left + inset + rr else r.right - inset - rr
+                    strokePaint.strokeWidth = dp(2.4f)
+                    strokePaint.color = alphaOf(Color.WHITE, a * 0.22f)
+                    c.drawCircle(rcx, r.centerY(), rr, strokePaint)
+                    strokePaint.color = alphaOf(col, a)
+                    tmp2.set(rcx - rr, r.centerY() - rr, rcx + rr, r.centerY() + rr)
+                    val f = if (l.progressMax > 0) (l.progress.toFloat() / l.progressMax).coerceIn(0f, 1f) else 0.25f
+                    c.drawArc(tmp2, -90f, 360f * f, false, strokePaint)
+                }
+            }
+            Kind.BATTERY -> {
+                val lvl = batteryLevel
+                text.typeface = bold
+                text.textSize = sp(12.5f)
+                text.color = alphaOf(GREEN, a)
+                val label = "$lvl%"
+                val tw = text.measureText(label)
+                val bw = dp(9f)
+                val x0 = if (left) r.left + inset else r.right - inset - tw - bw - dp(3f)
+                drawBolt(c, RectF(x0, r.centerY() - dp(6.5f), x0 + bw, r.centerY() + dp(6.5f)), alphaOf(GREEN, a))
+                c.drawText(label, x0 + bw + dp(3f), r.centerY() - (text.ascent() + text.descent()) / 2, text)
+            }
+            else -> Unit
+        }
+    }
+
+    private fun itemTap(item: Pair<Kind, Any>) {
+        when (item.first) {
+            Kind.MEDIA -> when (tapMusic) {
+                "playpause" -> host.media()?.playPause()
+                "app" -> host.media()?.openApp()
+                else -> openCard(Kind.PLAYER)
+            }
+            Kind.LIVE -> (item.second as? LiveActivity)?.intent?.let { sendPendingIntent(context, it) }
+            Kind.BATTERY -> if (batteryDetailsOn) openCard(Kind.BATTERY_INFO)
+            else -> Unit
         }
     }
 
@@ -948,16 +1180,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val by = camTop + barH / 2
         val rad = d / 2 * (0.55f + 0.45f * p)
         bgPaint.color = islandColor
-        // Neck that stretches and snaps as the bubble pulls away.
-        if (goo && p < 0.7f) {
-            val nh = d * 0.62f * (1f - p / 0.7f)
-            if (nh > dp(1.5f)) {
-                bgPaint.alpha = (255 * a).toInt()
-                val x0 = min(edge - side * dp(6f), bx)
-                val x1 = max(edge - side * dp(6f), bx)
-                tmp.set(x0, by - nh / 2, x1, by + nh / 2)
-                c.drawRoundRect(tmp, nh / 2, nh / 2, bgPaint)
-            }
+        // Neck that stretches, pinches and snaps as the bubble pulls away.
+        if (goo && p < 0.75f) {
+            val k = 1f - p / 0.75f
+            bgPaint.alpha = (255 * a).toInt()
+            gooBridgeH(c, by, edge - side * dp(2f), d * (0.5f + 0.4f * k), bx, rad * 2f * (0.6f + 0.3f * k), k)
         }
         bgPaint.alpha = (255 * a * min(1f, p * 1.6f)).toInt()
         c.drawCircle(bx, by, rad, bgPaint)
@@ -1031,6 +1258,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             Kind.MEDIA -> (s.payload as? MediaInfo)?.let { drawMediaPill(c, r, media ?: it, alpha) }
             Kind.BATTERY -> (s.payload as? Int)?.let { drawBatteryPill(c, r, batteryLevel.takeIf { l -> l >= 0 } ?: it, alpha) }
             Kind.LIVE -> (s.payload as? LiveActivity)?.let { drawLivePill(c, r, it, alpha) }
+            Kind.SPLIT -> {
+                @Suppress("UNCHECKED_CAST")
+                (s.payload as? Pair<Pair<Kind, Any>, Pair<Kind, Any>>)?.let { drawSplit(c, r, it, alpha) }
+            }
             Kind.ALERT -> (s.payload as? AlertInfo)?.let { drawAlert(c, r, it, alpha) }
             Kind.NOTIF -> (s.payload as? NotifInfo)?.let { drawNotif(c, r, it, alpha) }
             Kind.PLAYER -> (s.payload as? MediaInfo)?.let { drawPlayer(c, r, media ?: it, alpha, record) }
@@ -1062,7 +1293,19 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun waveColor(m: MediaInfo) = if (waveAlbum) m.accent else Color.WHITE
 
     /** Music visualiser in the chosen style; [right] is its right edge. */
-    private fun drawWave(c: Canvas, right: Float, cy: Float, maxH: Float, color: Int, playing: Boolean, a: Float) {
+    /** Level for bar i of n: real audio when we have it, otherwise a lively imitation. */
+    private fun levelAt(i: Int, n: Int, nowS: Float): Float {
+        if (audioLive) {
+            val pos = if (n <= 1) 0f else i * (AudioReactor.BANDS - 1f) / (n - 1)
+            val lo = pos.toInt().coerceIn(0, AudioReactor.BANDS - 1)
+            val hi = min(lo + 1, AudioReactor.BANDS - 1)
+            val f = pos - lo
+            return (shownLevels[lo] * (1 - f) + shownLevels[hi] * f).coerceIn(0f, 1f)
+        }
+        return 0.5f + 0.25f * sin(nowS * (5.1f + i * 1.7f) + i * 1.3f) + 0.25f * sin(nowS * (8.3f - i * 0.9f) + i * 2.1f)
+    }
+
+    private fun drawWave(c: Canvas, right: Float, cy: Float, maxH: Float, color: Int, playing: Boolean, a: Float, compact: Boolean = false) {
         val nowS = SystemClock.uptimeMillis() / 1000f
         fill.color = alphaOf(color, a)
         when (waveStyle) {
@@ -1071,7 +1314,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 strokePaint.color = alphaOf(color, a)
                 strokePaint.strokeWidth = dp(2f)
                 iconPath.reset()
-                val amp = if (playing) maxH * 0.45f * (0.75f + 0.25f * sin(nowS * 2.3f)) else dp(0.5f)
+                val amp = if (playing) maxH * 0.45f * (if (audioLive) (0.25f + 0.75f * levelAt(0, 1, nowS)) else (0.75f + 0.25f * sin(nowS * 2.3f))) else dp(0.5f)
                 var i = 0
                 while (i <= 24) {
                     val f = i / 24f
@@ -1087,7 +1330,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 val rr = dp(2.4f)
                 for (i in 0 until 3) {
                     val x = right - rr - i * (rr * 2 + dp(3f))
-                    val off = if (playing) maxH * 0.32f * sin(nowS * 7f + i * 1.1f) else 0f
+                    val off = if (!playing) 0f else if (audioLive) -maxH * 0.4f * levelAt(i * 2, 6, nowS) else maxH * 0.32f * sin(nowS * 7f + i * 1.1f)
                     c.drawCircle(x, cy + off, rr, fill)
                 }
             }
@@ -1098,7 +1341,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 var x = right - n * bw - (n - 1) * gap
                 for (i in 0 until n) {
                     val centerBias = 1f - abs(i - 2) * 0.22f
-                    val v = if (playing) (0.45f + 0.3f * sin(nowS * 6.2f + i * 0.8f) + 0.25f * sin(nowS * 9.1f + i * 2.4f)) * centerBias else 0f
+                    val v = if (!playing) 0f else if (audioLive) levelAt(i, n, nowS) * (0.7f + 0.3f * centerBias) else (0.45f + 0.3f * sin(nowS * 6.2f + i * 0.8f) + 0.25f * sin(nowS * 9.1f + i * 2.4f)) * centerBias
                     val bh = max(dp(3f), maxH * v)
                     tmp2.set(x, cy - bh / 2, x + bw, cy + bh / 2)
                     c.drawRoundRect(tmp2, bw / 2, bw / 2, fill)
@@ -1106,16 +1349,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 }
             }
             else -> {
-                val n = 4
+                val n = if (compact) 3 else 4
                 val bw = dp(2.6f)
                 val gap = dp(2.2f)
                 var x = right - n * bw - (n - 1) * gap
                 for (i in 0 until n) {
-                    val bh = if (playing) {
-                        val v = 0.5f + 0.25f * sin(nowS * (5.1f + i * 1.7f) + i * 1.3f) +
-                            0.25f * sin(nowS * (8.3f - i * 0.9f) + i * 2.1f)
-                        max(dp(3f), maxH * v)
-                    } else dp(3f)
+                    val bh = if (playing) max(dp(3f), maxH * levelAt(i, n, nowS)) else dp(3f)
                     tmp2.set(x, cy - bh / 2, x + bw, cy + bh / 2)
                     c.drawRoundRect(tmp2, bw / 2, bw / 2, fill)
                     x += bw + gap
@@ -1144,14 +1383,24 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun drawMediaPill(c: Canvas, r: RectF, m: MediaInfo, a: Float) {
         val h = r.height()
-        val s = h - dp(9f)
+        val s = h - dp(8f)
         val inset = (h - s) / 2
-        val icon = RectF(r.left + inset + dp(1f), r.centerY() - s / 2, r.left + inset + dp(1f) + s, r.centerY() + s / 2)
-        drawMusicIcon(c, m, icon, s * 0.3f, a, allowSpin = true)
-        if (waveform) {
-            drawWave(c, r.right - inset - dp(3f), r.centerY(), s * 0.78f, waveColor(m), m.playing, a)
-        } else if (!m.playing) {
-            drawPause(c, r.right - inset - s / 2, r.centerY(), s * 0.3f, alphaOf(Color.WHITE, a * 0.8f))
+        val icon = RectF(r.left + inset, r.centerY() - s / 2, r.left + inset + s, r.centerY() + s / 2)
+        drawMusicIcon(c, m, icon, s * 0.32f, a, allowSpin = true)
+        val right = r.right - inset - dp(2f)
+        when {
+            pillRight == "time" && m.duration > 0 -> {
+                text.typeface = bold
+                text.textSize = sp(11.5f)
+                text.fontFeatureSettings = "tnum"
+                text.color = alphaOf(waveColor(m), a)
+                text.textAlign = Paint.Align.RIGHT
+                c.drawText("-" + formatTime(m.duration - m.currentPosition()), right, r.centerY() - (text.ascent() + text.descent()) / 2, text)
+                text.textAlign = Paint.Align.LEFT
+                text.fontFeatureSettings = null
+            }
+            pillRight == "wave" && waveform -> drawWave(c, right, r.centerY(), s * 0.8f, waveColor(m), m.playing, a, compact = true)
+            !m.playing -> drawPause(c, right - s * 0.3f, r.centerY(), s * 0.28f, alphaOf(Color.WHITE, a * 0.8f))
         }
     }
 
@@ -1396,49 +1645,76 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     private fun drawPlayer(c: Canvas, r: RectF, m: MediaInfo, a: Float, record: Boolean) {
-        val pad = dp(22f)
-        if (playerTint) drawTint(c, r, m.accent, a)
+        val pad = dp(20f)
+        val ts = 0.85f + 0.15f * textScale
 
-        val artS = dp(68f)
-        val artRect = RectF(r.left + pad, r.top + dp(20f), r.left + pad + artS, r.top + dp(20f) + artS)
+        // Backdrop: soft blurred album art under a dark wash, or a colour tint.
+        val blur = m.blur
+        if (playerBg == "blur" && blur != null) {
+            bmpPaint.alpha = (255 * a * 0.95f).toInt()
+            c.drawBitmap(blur, null, r, bmpPaint)
+            overlayPaint.shader = LinearGradient(
+                0f, r.top, 0f, r.bottom,
+                intArrayOf(Color.argb(120, 0, 0, 0), Color.argb(200, 0, 0, 0)), null, Shader.TileMode.CLAMP,
+            )
+            overlayPaint.alpha = (255 * a).toInt()
+            c.drawRect(r, overlayPaint)
+        } else if (playerBg != "plain") {
+            drawTint(c, r, m.accent, a)
+        }
+
+        // Artwork with a soft shadow.
+        val artS = dp(78f) * ts
+        val artRect = RectF(r.left + pad, r.top + pad, r.left + pad + artS, r.top + pad + artS)
+        shadowPaint.color = Color.argb((120 * a).toInt(), 0, 0, 0)
+        tmp.set(artRect)
+        tmp.offset(0f, dp(4f))
+        c.drawRoundRect(tmp, dp(18f), dp(18f), shadowPaint)
         if (m.art != null) {
-            val angle = if (spinArt && m.playing) (SystemClock.uptimeMillis() % 12000L) / 12000f * 360f else 0f
             if (spinArt) {
+                val angle = if (m.playing) (SystemClock.uptimeMillis() % 12000L) / 12000f * 360f else 0f
                 drawBitmapRounded(c, m.art, artRect, artS / 2, a, angle)
-                fill.color = alphaOf(islandColor, a)
-                c.drawCircle(artRect.centerX(), artRect.centerY(), artS * 0.1f, fill)
-            } else drawBitmapRounded(c, m.art, artRect, dp(16f), a)
+                fill.color = alphaOf(Color.BLACK, a)
+                c.drawCircle(artRect.centerX(), artRect.centerY(), artS * 0.09f, fill)
+            } else drawBitmapRounded(c, m.art, artRect, dp(18f), a)
         } else {
             fill.color = alphaOf(m.accent, a * 0.9f)
-            c.drawRoundRect(artRect, dp(16f), dp(16f), fill)
+            c.drawRoundRect(artRect, dp(18f), dp(18f), fill)
             drawNote(c, artRect, alphaOf(Color.BLACK, a))
         }
-        val appIcon = m.appIcon
-        if (appIcon != null && m.art != null) {
-            val bs = dp(22f)
-            val b = RectF(artRect.right - bs + dp(5f), artRect.bottom - bs + dp(5f), artRect.right + dp(5f), artRect.bottom + dp(5f))
-            fill.color = alphaOf(islandColor, a)
-            c.drawCircle(b.centerX(), b.centerY(), bs / 2 + dp(2.5f), fill)
-            drawBitmapRounded(c, appIcon, b, bs / 2, a)
-        }
 
+        // Title, artist, playing-on chip; live waveform in the corner.
         val tx = artRect.right + dp(16f)
         val waveRight = r.right - pad
-        val tRight = if (waveform) waveRight - dp(32f) else waveRight
+        val tRight = if (waveform) waveRight - dp(34f) else waveRight
         text.typeface = bold
-        text.textSize = sp(16.5f)
-        val titleBase = max(artRect.centerY() - dp(3f), r.top + barH + dp(4f) - text.ascent())
+        text.textSize = sp(17.5f)
         text.color = alphaOf(Color.WHITE, a)
+        val titleBase = artRect.top + dp(6f) - text.ascent()
         val title = TextUtils.ellipsize(m.title, text, max(0f, tRight - tx), TextUtils.TruncateAt.END)
         c.drawText(title, 0, title.length, tx, titleBase, text)
         text.typeface = regular
-        text.textSize = sp(14f)
-        text.color = alphaOf(Color.WHITE, a * 0.6f)
-        val sub = m.artist.ifEmpty { m.appName }
-        val artist = TextUtils.ellipsize(sub, text, max(0f, tRight - tx), TextUtils.TruncateAt.END)
-        c.drawText(artist, 0, artist.length, tx, titleBase + sp(20f), text)
-        if (waveform) drawWave(c, waveRight, titleBase + dp(4f), dp(20f), waveColor(m), m.playing, a)
+        text.textSize = sp(14.5f)
+        text.color = alphaOf(Color.WHITE, a * 0.68f)
+        val artist = TextUtils.ellipsize(m.artist.ifEmpty { " " }, text, max(0f, waveRight - tx), TextUtils.TruncateAt.END)
+        c.drawText(artist, 0, artist.length, tx, titleBase + sp(21f), text)
+        if (waveform) drawWave(c, waveRight, artRect.top + dp(14f), dp(20f), waveColor(m), m.playing, a)
 
+        val chipY = artRect.bottom - dp(12f)
+        val appIcon = m.appIcon
+        var chipX = tx
+        if (appIcon != null) {
+            drawBitmapRounded(c, appIcon, RectF(chipX, chipY - dp(8f), chipX + dp(16f), chipY + dp(8f)), dp(8f), a)
+            chipX += dp(22f)
+        }
+        text.typeface = medium
+        text.textSize = sp(12f)
+        text.color = alphaOf(Color.WHITE, a * 0.5f)
+        val appLabel = TextUtils.ellipsize(m.appName, text, max(0f, waveRight - chipX), TextUtils.TruncateAt.END)
+        c.drawText(appLabel, 0, appLabel.length, chipX, chipY - (text.ascent() + text.descent()) / 2, text)
+        if (record) hitHeader.set(artRect.left, artRect.top, waveRight, artRect.bottom)
+
+        // Scrubber.
         val barY = artRect.bottom + dp(28f)
         val bx0 = r.left + pad
         val bx1 = r.right - pad
@@ -1446,51 +1722,160 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val pos = if (scrubbing && dur > 0) (dur * scrubFrac).toLong() else m.currentPosition()
         val frac = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
         val bh = if (scrubbing) dp(9f) else dp(5f)
-        fill.color = alphaOf(Color.WHITE, a * 0.2f)
+        fill.color = alphaOf(Color.WHITE, a * 0.22f)
         tmp2.set(bx0, barY - bh / 2, bx1, barY + bh / 2)
         c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
-        fill.color = alphaOf(Color.WHITE, a * if (scrubbing) 1f else 0.92f)
+        fill.color = alphaOf(Color.WHITE, a)
         tmp2.set(bx0, barY - bh / 2, bx0 + max(bh, (bx1 - bx0) * frac), barY + bh / 2)
         c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
-
         text.typeface = medium
         text.textSize = sp(11.5f)
+        text.fontFeatureSettings = "tnum"
         text.color = alphaOf(Color.WHITE, a * 0.55f)
-        val timeBase = barY + dp(12f) - text.ascent()
+        val timeBase = barY + dp(10f) - text.ascent()
         c.drawText(formatTime(pos), bx0, timeBase, text)
         text.textAlign = Paint.Align.RIGHT
         c.drawText(if (dur > 0) "-" + formatTime(dur - pos) else "--:--", bx1, timeBase, text)
         text.textAlign = Paint.Align.LEFT
+        text.fontFeatureSettings = null
 
-        val cy = timeBase + dp(34f)
+        // Controls: queue · previous · play · next · app.
+        val cy = timeBase + dp(36f)
         val cx = r.centerX()
-        val gapX = dp(92f)
+        val gapX = dp(78f)
         val white = alphaOf(Color.WHITE, a)
-        val playR = dp(27f)
-        if (pressed == Btn.PREV) {
+        val playR = dp(30f)
+        if (pressed == Btn.PREV || pressed == Btn.NEXT) {
             fill.color = alphaOf(Color.WHITE, a * 0.14f)
-            c.drawCircle(cx - gapX, cy, dp(26f), fill)
+            c.drawCircle(if (pressed == Btn.PREV) cx - gapX else cx + gapX, cy, dp(26f), fill)
         }
-        if (pressed == Btn.NEXT) {
-            fill.color = alphaOf(Color.WHITE, a * 0.14f)
-            c.drawCircle(cx + gapX, cy, dp(26f), fill)
-        }
-        drawSkip(c, cx - gapX, cy, dp(11f), forward = false, color = white)
-        drawSkip(c, cx + gapX, cy, dp(11f), forward = true, color = white)
+        drawSkip(c, cx - gapX, cy, dp(11.5f), forward = false, color = white)
+        drawSkip(c, cx + gapX, cy, dp(11.5f), forward = true, color = white)
         fill.color = white
         c.drawCircle(cx, cy, if (pressed == Btn.PLAY) playR * 0.9f else playR, fill)
         val black = alphaOf(Color.BLACK, a)
-        if (m.playing) drawPause(c, cx, cy, dp(10.5f), black) else drawPlay(c, cx + dp(2f), cy, dp(11f), black)
+        if (m.playing) drawPause(c, cx, cy, dp(11f), black) else drawPlay(c, cx + dp(2f), cy, dp(11.5f), black)
+
+        val hasQueue = playerQueue && m.queue.isNotEmpty()
+        val qx = bx0 + dp(14f)
+        if (playerQueue) {
+            if (queueOpen && hasQueue) {
+                fill.color = alphaOf(Color.WHITE, a * 0.18f)
+                c.drawCircle(qx, cy, dp(18f), fill)
+            }
+            drawQueueIcon(c, qx, cy, dp(9f), alphaOf(Color.WHITE, a * if (hasQueue) 0.9f else 0.3f))
+        }
+        val ax = bx1 - dp(14f)
+        if (appIcon != null) {
+            drawBitmapRounded(c, appIcon, RectF(ax - dp(11f), cy - dp(11f), ax + dp(11f), cy + dp(11f)), dp(11f), a * 0.9f)
+        }
+
+        // Volume.
+        var bottom = cy + playR
+        if (playerVolume) {
+            val vy = cy + playR + dp(26f)
+            val vx0 = bx0 + dp(24f)
+            val vx1 = bx1 - dp(24f)
+            val maxVol = audioMgr?.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC) ?: 15
+            val cur = audioMgr?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) ?: 0
+            val vf = if (volDragging) volFrac else cur / maxVol.toFloat().coerceAtLeast(1f)
+            drawSpeaker(c, bx0 + dp(6f), vy, dp(6f), 0, alphaOf(Color.WHITE, a * 0.6f))
+            drawSpeaker(c, bx1 - dp(10f), vy, dp(6f), 2, alphaOf(Color.WHITE, a * 0.6f))
+            val vh = if (volDragging) dp(9f) else dp(5f)
+            fill.color = alphaOf(Color.WHITE, a * 0.22f)
+            tmp2.set(vx0, vy - vh / 2, vx1, vy + vh / 2)
+            c.drawRoundRect(tmp2, vh / 2, vh / 2, fill)
+            fill.color = alphaOf(Color.WHITE, a * 0.85f)
+            tmp2.set(vx0, vy - vh / 2, vx0 + max(vh, (vx1 - vx0) * vf), vy + vh / 2)
+            c.drawRoundRect(tmp2, vh / 2, vh / 2, fill)
+            if (record) {
+                hitVol.set(vx0 - dp(12f), vy - dp(16f), vx1 + dp(12f), vy + dp(16f))
+                volX0 = vx0
+                volX1 = vx1
+            }
+            bottom = vy + dp(6f)
+        } else if (record) hitVol.setEmpty()
+
+        // Up next.
+        if (record) queueHits.clear()
+        if (queueOpen && hasQueue) {
+            var y = bottom + dp(26f)
+            text.typeface = bold
+            text.textSize = sp(13f)
+            text.color = alphaOf(Color.WHITE, a * 0.6f)
+            c.drawText("Up next", bx0, y - (text.ascent() + text.descent()) / 2, text)
+            y += dp(18f)
+            for (q in m.queue.take(4)) {
+                val row = RectF(bx0, y, bx1, y + dp(52f))
+                val ic = RectF(row.left, row.centerY() - dp(20f), row.left + dp(40f), row.centerY() + dp(20f))
+                val qi = q.icon
+                if (qi != null) drawBitmapRounded(c, qi, ic, dp(10f), a)
+                else {
+                    fill.color = alphaOf(Color.WHITE, a * 0.12f)
+                    c.drawRoundRect(ic, dp(10f), dp(10f), fill)
+                    drawNote(c, ic, alphaOf(Color.WHITE, a * 0.5f))
+                }
+                val qx0 = ic.right + dp(12f)
+                text.typeface = medium
+                text.textSize = sp(14f)
+                text.color = alphaOf(Color.WHITE, a)
+                val qt = TextUtils.ellipsize(q.title, text, max(0f, row.right - qx0), TextUtils.TruncateAt.END)
+                c.drawText(qt, 0, qt.length, qx0, row.centerY() - dp(2f), text)
+                text.typeface = regular
+                text.textSize = sp(12.5f)
+                text.color = alphaOf(Color.WHITE, a * 0.55f)
+                val qs = TextUtils.ellipsize(q.subtitle, text, max(0f, row.right - qx0), TextUtils.TruncateAt.END)
+                c.drawText(qs, 0, qs.length, qx0, row.centerY() + sp(15f), text)
+                if (record) queueHits.add(row to q.id)
+                y += dp(56f)
+            }
+        }
 
         if (record) {
-            val hs = dp(32f)
+            val hs = dp(30f)
             hitPrev.set(cx - gapX - hs, cy - hs, cx - gapX + hs, cy + hs)
             hitPlay.set(cx - hs, cy - hs, cx + hs, cy + hs)
             hitNext.set(cx + gapX - hs, cy - hs, cx + gapX + hs, cy + hs)
+            hitQueueBtn.set(qx - dp(22f), cy - dp(22f), qx + dp(22f), cy + dp(22f))
+            if (!playerQueue) hitQueueBtn.setEmpty()
+            hitAppBtn.set(ax - dp(22f), cy - dp(22f), ax + dp(22f), cy + dp(22f))
             hitBar.set(bx0 - dp(10f), barY - dp(18f), bx1 + dp(10f), barY + dp(14f))
-            hitHeader.set(r.left, r.top, r.right, artRect.bottom + dp(6f))
             barX0 = bx0
             barX1 = bx1
+        }
+    }
+
+    private var volFrac = 0f
+    private var volX0 = 0f
+    private var volX1 = 1f
+
+    private fun drawQueueIcon(c: Canvas, cx: Float, cy: Float, s: Float, color: Int) {
+        fill.color = color
+        for (i in -1..1) {
+            val y = cy + i * s * 0.7f
+            tmp2.set(cx - s * 0.55f, y - dp(1f), cx + s, y + dp(1f))
+            c.drawRoundRect(tmp2, dp(1f), dp(1f), fill)
+            c.drawCircle(cx - s, y, dp(1.4f), fill)
+        }
+    }
+
+    private fun drawSpeaker(c: Canvas, x: Float, cy: Float, s: Float, waves: Int, color: Int) {
+        iconFill.color = color
+        iconPath.reset()
+        iconPath.moveTo(x - s * 0.6f, cy - s * 0.35f)
+        iconPath.lineTo(x - s * 0.1f, cy - s * 0.35f)
+        iconPath.lineTo(x + s * 0.45f, cy - s * 0.9f)
+        iconPath.lineTo(x + s * 0.45f, cy + s * 0.9f)
+        iconPath.lineTo(x - s * 0.1f, cy + s * 0.35f)
+        iconPath.lineTo(x - s * 0.6f, cy + s * 0.35f)
+        iconPath.close()
+        c.drawPath(iconPath, iconFill)
+        strokePaint.color = color
+        strokePaint.strokeWidth = dp(1.4f)
+        for (i in 1..waves) {
+            val rr = s * 0.45f * i
+            tmp2.set(x + s * 0.5f - rr, cy - rr, x + s * 0.5f + rr, cy + rr)
+            c.drawArc(tmp2, -45f, 90f, false, strokePaint)
         }
     }
 
@@ -1771,7 +2156,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     Kind.PLAYER, Kind.BATTERY_INFO -> closeCard()
                     else -> Unit
                 }
-            } else if (to.kind == Kind.MEDIA || (to.kind == Kind.IDLE && media != null && showMedia)) {
+            } else if (to.kind == Kind.MEDIA || to.kind == Kind.SPLIT || (to.kind == Kind.IDLE && media != null && showMedia)) {
                 openCard(Kind.PLAYER)
             } else if ((to.kind == Kind.BATTERY || isChargeAlert()) && batteryDetailsOn) {
                 openCard(Kind.BATTERY_INFO)
@@ -1817,6 +2202,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun closeCard() {
         card = null
+        queueOpen = false
         main.removeCallbacks(batteryPoll)
         evaluate()
     }
@@ -1838,6 +2224,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 else -> openCard(Kind.PLAYER)
             }
             Kind.BATTERY -> if (batteryDetailsOn) openCard(Kind.BATTERY_INFO)
+            Kind.SPLIT -> {
+                @Suppress("UNCHECKED_CAST")
+                val pair = to.payload as? Pair<Pair<Kind, Any>, Pair<Kind, Any>>
+                if (pair != null) itemTap(if (x < island.centerX()) pair.first else pair.second)
+            }
             Kind.ALERT -> if (isChargeAlert() && batteryDetailsOn) openCard(Kind.BATTERY_INFO) else dismissTransient()
             Kind.LIVE -> (to.payload as? LiveActivity)?.intent?.let { sendPendingIntent(context, it) }
             Kind.NOTIF -> {
@@ -1849,15 +2240,23 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             Kind.PLAYER -> {
                 val mw = host.media()
                 bumpCollapse()
+                val queueRow = queueHits.firstOrNull { it.first.contains(x, y) }
                 when {
+                    queueRow != null -> mw?.skipTo(queueRow.second)
                     hitPlay.contains(x, y) -> mw?.playPause()
                     hitPrev.contains(x, y) -> mw?.previous()
                     hitNext.contains(x, y) -> mw?.next()
-                    hitHeader.contains(x, y) -> {
+                    hitQueueBtn.contains(x, y) -> {
+                        if ((media?.queue ?: emptyList()).isNotEmpty()) {
+                            queueOpen = !queueOpen
+                            evaluate()
+                        }
+                    }
+                    hitAppBtn.contains(x, y) || hitHeader.contains(x, y) -> {
                         closeCard()
                         mw?.openApp()
                     }
-                    else -> closeCard()
+                    else -> Unit
                 }
                 buzz()
             }
@@ -1866,6 +2265,16 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 charging && batteryDetailsOn -> openCard(Kind.BATTERY_INFO)
             }
             Kind.HIDDEN -> Unit
+        }
+    }
+
+    private fun setVolumeAt(x: Float) {
+        volFrac = ((x - volX0) / max(1f, volX1 - volX0)).coerceIn(0f, 1f)
+        val am = audioMgr ?: return
+        val maxVol = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+        try {
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (volFrac * maxVol).roundToInt(), 0)
+        } catch (_: Exception) {
         }
     }
 
@@ -1894,6 +2303,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     invalidate()
                 }
                 if (to.kind == Kind.PLAYER && !animating) {
+                    if (!hitVol.isEmpty && hitVol.contains(e.x, e.y)) {
+                        volDragging = true
+                        pressTarget = 1f
+                        setVolumeAt(e.x)
+                        bumpCollapse()
+                        invalidate()
+                        return true
+                    }
                     if (hitBar.contains(e.x, e.y) && (media?.duration ?: 0L) > 0L) {
                         scrubbing = true
                         pressTarget = 1f
@@ -1916,6 +2333,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             }
             MotionEvent.ACTION_MOVE -> if (bubDown) {
                 return true
+            } else if (volDragging) {
+                setVolumeAt(e.x)
+                invalidate()
+                return true
             } else if (scrubbing) {
                 scrubFrac = fracAt(e.x)
                 invalidate()
@@ -1929,6 +2350,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 }
                 pressTarget = 1f
                 invalidate()
+                if (volDragging) {
+                    setVolumeAt(e.x)
+                    volDragging = false
+                    bumpCollapse()
+                    return true
+                }
                 if (scrubbing) {
                     scrubFrac = fracAt(e.x)
                     val d = media?.duration ?: 0L
@@ -1941,6 +2368,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             }
             MotionEvent.ACTION_CANCEL -> {
                 bubDown = false
+                volDragging = false
                 scrubbing = false
                 pressed = Btn.NONE
                 pressTarget = 1f

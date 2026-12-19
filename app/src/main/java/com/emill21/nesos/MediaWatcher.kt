@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
@@ -29,6 +30,8 @@ class MediaWatcher(
     private var lastRawArt: Bitmap? = null
     private var art: Bitmap? = null
     private var accent: Int = Color.WHITE
+    private var blur: Bitmap? = null
+    private val queueIcons = HashMap<Long, Bitmap?>()
     private var iconPkg: String? = null
     private var appIcon: Bitmap? = null
     private var appName: String = ""
@@ -37,6 +40,7 @@ class MediaWatcher(
         override fun onPlaybackStateChanged(state: PlaybackState?) = refresh()
         override fun onMetadataChanged(metadata: MediaMetadata?) = refresh()
         override fun onSessionDestroyed() = refresh()
+        override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = refresh()
     }
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
@@ -111,6 +115,11 @@ class MediaWatcher(
                 null
             }
             accent = accentFrom(art)
+            blur = try {
+                art?.let { Bitmap.createScaledBitmap(it, 6, 6, true) }
+            } catch (_: Exception) {
+                null
+            }
         }
         if (c.packageName != iconPkg) {
             iconPkg = c.packageName
@@ -140,8 +149,42 @@ class MediaWatcher(
                 pkg = c.packageName,
                 appIcon = appIcon,
                 appName = appName,
+                blur = blur,
+                queue = readQueue(c, st),
             )
         )
+    }
+
+    private fun readQueue(c: MediaController, st: PlaybackState?): List<QueueEntry> {
+        val q = try {
+            c.queue
+        } catch (_: Exception) {
+            null
+        } ?: return emptyList()
+        if (q.isEmpty()) return emptyList()
+        val activeId = st?.activeQueueItemId ?: -1L
+        val idx = q.indexOfFirst { it.queueId == activeId }
+        val upcoming = if (idx >= 0) q.drop(idx + 1) else q
+        val size = (ctx.resources.displayMetrics.density * 44).toInt()
+        val keep = HashSet<Long>()
+        val out = upcoming.take(8).map { item ->
+            val d = item.description
+            keep.add(item.queueId)
+            val icon = queueIcons.getOrPut(item.queueId) {
+                try {
+                    d.iconBitmap?.squareScaled(size)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            QueueEntry(item.queueId, d.title?.toString() ?: "", d.subtitle?.toString() ?: "", icon)
+        }
+        queueIcons.keys.retainAll(keep)
+        return out
+    }
+
+    fun skipTo(id: Long) {
+        active?.transportControls?.skipToQueueItem(id)
     }
 
     fun playPause() {

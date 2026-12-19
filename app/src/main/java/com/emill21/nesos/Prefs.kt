@@ -20,6 +20,12 @@ object Prefs {
     const val DROP_CARDS = "drop_cards"
     const val DROP_GAP = "drop_gap"
     const val GOO = "goo"
+    const val TWO_MODE = "two_mode"               // split | bubble
+    const val ACCENT = "accent"                   // auto | purple | blue | green | pink | orange
+    const val CARD_SHADOW = "card_shadow"
+    const val IDLE_SHOWS = "idle_shows"           // nothing | ring | battery | time
+    const val APP_THEME = "app_theme"             // system | light | dark
+    const val APP_COLORS = "app_colors"           // wallpaper | nesos
 
     // ---- Size & position ----
     const val WIDTH = "width"
@@ -49,6 +55,11 @@ object Prefs {
     const val WAVE_STYLE = "wave_style"           // bars | mirror | wave | dots
     const val WAVE_ALBUM_COLOR = "wave_album_color"
     const val PLAYER_TINT = "player_tint"
+    const val PLAYER_BG = "player_bg"             // blur | tint | plain
+    const val PLAYER_VOLUME = "player_volume"
+    const val PLAYER_QUEUE = "player_queue"
+    const val PILL_RIGHT = "pill_right"           // wave | time | none
+    const val AUDIO_REACTIVE = "audio_reactive"
     const val TAP_MUSIC = "tap_music"             // player | playpause | app
     const val PLAYER_SECONDS = "player_seconds"
     const val PAUSE_LINGER = "pause_linger"
@@ -101,7 +112,8 @@ object Prefs {
     const val DOUBLE_TAP = "double_tap"           // none | playpause | torch
 
     val boolDefaults = mapOf(
-        ENABLED to true, GLOW to false, BUBBLE to true, DROP_CARDS to true, GOO to true,
+        ENABLED to true, GLOW to false, BUBBLE to true, DROP_CARDS to true, GOO to true, CARD_SHADOW to true,
+        PLAYER_VOLUME to true, PLAYER_QUEUE to true, AUDIO_REACTIVE to true,
         AVOID_ICONS to true,
         TAP_RIPPLE to true, PRESS_SQUISH to true, ARRIVAL_WIGGLE to false, CHARGE_SWEEP to true, UNLOCK_ANIM to true,
         MEDIA to true, ART_IN_PILL to true, SPIN_ART to false, WAVEFORM to true, WAVE_ALBUM_COLOR to true, PLAYER_TINT to true,
@@ -117,7 +129,7 @@ object Prefs {
 
     val floatDefaults = mapOf(
         TEXT_SCALE to 1f, CARD_RADIUS to 40f, DROP_GAP to 8f,
-        WIDTH to 80f, HEIGHT to 30f, OFFSET_X to 0f, OFFSET_Y to 0f, MUSIC_EXTRA to 24f, EDGE_MARGIN to 10f, ICON_GAP to 6f,
+        WIDTH to 80f, HEIGHT to 30f, OFFSET_X to 0f, OFFSET_Y to 0f, MUSIC_EXTRA to 14f, EDGE_MARGIN to 10f, ICON_GAP to 6f,
         ANIM_SPEED to 1f,
         PLAYER_SECONDS to 10f, PAUSE_LINGER to 20f,
         NOTIF_SECONDS to 4f,
@@ -126,7 +138,8 @@ object Prefs {
     )
 
     val stringDefaults = mapOf(
-        OUTLINE to "none", ISLAND_COLOR to "black", FONT to "default", BUBBLE_SIDE to "auto",
+        OUTLINE to "none", ISLAND_COLOR to "black", FONT to "default", BUBBLE_SIDE to "auto", TWO_MODE to "split", ACCENT to "auto", IDLE_SHOWS to "nothing",
+        APP_THEME to "system", APP_COLORS to "wallpaper", PLAYER_BG to "blur", PILL_RIGHT to "wave",
         ANIM_STYLE to "smooth", CONTENT_ANIM to "fade",
         WAVE_STYLE to "bars", TAP_MUSIC to "player",
         TEMP_UNIT to "f",

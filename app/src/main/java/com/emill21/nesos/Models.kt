@@ -26,6 +26,10 @@ data class MediaInfo(
     val pkg: String,
     val appIcon: Bitmap? = null,
     val appName: String = "",
+    /** A tiny copy of the art; stretched smoothly it makes a soft, blurred backdrop. */
+    val blur: Bitmap? = null,
+    /** Songs coming up next, if the app shares its queue. */
+    val queue: List<QueueEntry> = emptyList(),
 ) {
     fun currentPosition(): Long {
         val p = if (!playing) position
@@ -33,6 +37,13 @@ data class MediaInfo(
         return if (duration > 0) p.coerceIn(0, duration) else max(0, p)
     }
 }
+
+data class QueueEntry(
+    val id: Long,
+    val title: String,
+    val subtitle: String,
+    val icon: Bitmap?,
+)
 
 data class NotifInfo(
     val key: String,

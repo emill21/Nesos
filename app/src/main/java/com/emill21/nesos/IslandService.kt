@@ -57,6 +57,32 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private var touchView: View? = null
     var scanInfo: String = "Waiting for the status bar…"
         private set
+    private val reactor = AudioReactor()
+    private var lastMedia: MediaInfo? = null
+    private var audioFailed = false
+
+    /** What the settings screen shows about the music-reactive waveform. */
+    fun audioStatus(): String = when {
+        !Prefs.bool(this, Prefs.AUDIO_REACTIVE) -> "Off: the waveform imitates music"
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
+            "Needs permission to hear what's playing"
+        audioFailed -> "This phone didn't allow it; using the imitation instead"
+        reactor.isLive() -> "Live: moving with your music"
+        lastMedia?.playing == true -> "Listening… (some apps block this)"
+        else -> "Ready: play some music"
+    }
+
+    private fun updateAudio() {
+        val want = lastMedia?.playing == true &&
+            Prefs.bool(this, Prefs.AUDIO_REACTIVE) &&
+            Prefs.bool(this, Prefs.WAVEFORM) &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (want && !reactor.running) {
+            audioFailed = !reactor.start()
+        } else if (!want && reactor.running) {
+            reactor.stop()
+        }
+    }
     private var receiverRegistered = false
     private var screenW = 0
     private var screenH = 0
@@ -107,6 +133,8 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         override fun media(): MediaWatcher? = media
 
         override fun batteryDetails(): BatteryDetails = BatteryReader.read(this@IslandService)
+
+        override fun audioLevels(): FloatArray? = if (reactor.isLive()) reactor.levels else null
 
         override fun toggleTorch() {
             val id = torchId ?: return
@@ -367,7 +395,11 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             emptySet()
         }
 
-        media = MediaWatcher(this) { info -> view?.setMedia(info) }.also { it.start() }
+        media = MediaWatcher(this) { info ->
+            lastMedia = info
+            view?.setMedia(info)
+            updateAudio()
+        }.also { it.start() }
         IslandBus.onNotification = { n -> view?.showNotification(n) }
         IslandBus.onListenerConnected = { media?.start() }
         IslandBus.onLive = { a -> view?.putLive(a) }
@@ -440,6 +472,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     override fun onSharedPreferenceChanged(sp: SharedPreferences?, key: String?) {
         view?.prefsChanged()
+        updateAudio()
         requestScan()
     }
 
@@ -509,6 +542,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         IslandBus.onLiveRemoved = null
         media?.stop()
         media = null
+        reactor.stop()
         view?.let { v -> runCatching { wm?.removeView(v) } }
         view = null
         touchView?.let { t -> runCatching { wm?.removeView(t) } }
