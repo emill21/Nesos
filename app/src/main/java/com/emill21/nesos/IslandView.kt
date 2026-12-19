@@ -138,6 +138,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var playerQueue = true
     private var pillRight = "wave"
     private var skin = "classic"
+    private var playerStyle = "classic"
     private var lyricsOn = true
     private var playerActions = true
     private var outputChip = true
@@ -399,6 +400,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         playerQueue = Prefs.bool(c, Prefs.PLAYER_QUEUE)
         pillRight = Prefs.str(c, Prefs.PILL_RIGHT)
         skin = Prefs.str(c, Prefs.SKIN)
+        playerStyle = Prefs.str(c, Prefs.PLAYER_STYLE)
         lyricsOn = Prefs.bool(c, Prefs.LYRICS)
         playerActions = Prefs.bool(c, Prefs.PLAYER_ACTIONS)
         outputChip = Prefs.bool(c, Prefs.OUTPUT_CHIP)
@@ -692,8 +694,24 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun queueBlock(rows: Int) = dp(26f) + dp(18f) + rows * dp(56f) + dp(10f)
 
+    private fun styleBaseHeight(style: String): Float {
+        val ts = 0.85f + 0.15f * textScale
+        return when (style) {
+            "lyrics" -> dp(210f) + dp(150f) * ts
+            "waveform" -> dp(348f) + dp(20f) * (ts - 0.85f) / 0.3f
+            "glass" -> dp(352f)
+            "carousel" -> dp(334f)
+            else -> -1f
+        }
+    }
+
     private fun playerHeight(): Float {
         val q = media?.queue ?: emptyList()
+        val sb = styleBaseHeight(playerStyle)
+        if (sb > 0f) {
+            return if (queueOpen && playerQueue && q.isNotEmpty() && playerStyle != "lyrics")
+                sb + queueBlock(min(q.size, 4)) - dp(10f) else sb
+        }
         val bottom = playerContentBottom()
         return when {
             lyricsOpen -> bottom + lyricsBlock()
@@ -702,7 +720,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
     }
 
-    private fun playerMaxHeight(): Float = playerContentBottom() + max(queueBlock(4), lyricsBlock())
+    private fun playerMaxHeight(): Float = max(
+        playerContentBottom() + max(queueBlock(4), lyricsBlock()),
+        listOf("lyrics", "waveform", "glass", "carousel").maxOf { styleBaseHeight(it) } + queueBlock(4),
+    )
     private fun callCardHeight() = dp(176f) * (0.85f + 0.15f * textScale)
 
     private fun batteryCardHeight() = barH + dp(206f) * (0.85f + 0.15f * textScale)
@@ -1719,7 +1740,16 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             }
             Kind.ALERT -> (s.payload as? AlertInfo)?.let { drawAlert(c, r, it, alpha) }
             Kind.NOTIF -> (s.payload as? NotifInfo)?.let { drawNotif(c, r, it, alpha, record) }
-            Kind.PLAYER -> (s.payload as? MediaInfo)?.let { drawPlayer(c, r, media ?: it, alpha, record) }
+            Kind.PLAYER -> (s.payload as? MediaInfo)?.let {
+                val m = media ?: it
+                when (playerStyle) {
+                    "lyrics" -> drawPlayerLyrics(c, r, m, alpha, record)
+                    "waveform" -> drawPlayerWaveform(c, r, m, alpha, record)
+                    "glass" -> drawPlayerGlass(c, r, m, alpha, record)
+                    "carousel" -> drawPlayerCarousel(c, r, m, alpha, record)
+                    else -> drawPlayer(c, r, m, alpha, record)
+                }
+            }
             Kind.BATTERY_INFO -> drawBatteryCard(c, r, alpha)
             Kind.CALL -> (s.payload as? LiveActivity)?.let { drawCallCard(c, r, live[it.key] ?: it, alpha, record) }
             Kind.HUD -> (s.payload as? VolumeInfo)?.let { drawHud(c, r, it, alpha, record) }
@@ -2489,6 +2519,619 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
     }
 
+    private val hitBack15 = RectF()
+    private val hitFwd15 = RectF()
+    private val hitCollapse = RectF()
+    private val glowPaint2 = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun clearPlayerHits() {
+        for (h in listOf(hitPrev, hitPlay, hitNext, hitBar, hitHeader, hitQueueBtn, hitAppBtn, hitVol,
+            hitLyrics, hitOutput, hitSleep, hitBack15, hitFwd15, hitCollapse)) h.setEmpty()
+        actionHits.clear()
+        queueHits.clear()
+    }
+
+    private fun drawArtBox(c: Canvas, m: MediaInfo, rect: RectF, radius: Float, a: Float) {
+        val art = m.art
+        if (art != null) drawBitmapRounded(c, art, rect, radius, a)
+        else {
+            fill.color = alphaOf(m.accent, a * 0.9f)
+            c.drawRoundRect(rect, radius, radius, fill)
+            drawNote(c, rect, alphaOf(Color.BLACK, a))
+        }
+    }
+
+    private fun drawGlow(c: Canvas, x: Float, y: Float, radius: Float, color: Int, a: Float) {
+        glowPaint2.shader = android.graphics.RadialGradient(x, y, radius, alphaOf(color, a), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        c.drawCircle(x, y, radius, glowPaint2)
+    }
+
+    private fun shiftHue(color: Int, deg: Float): Int {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(color, hsv)
+        hsv[0] = (hsv[0] + deg + 360f) % 360f
+        if (hsv[1] < 0.2f) hsv[1] = 0.6f
+        return Color.HSVToColor(hsv)
+    }
+
+    private fun scrubber(c: Canvas, m: MediaInfo, x0: Float, x1: Float, y: Float, a: Float, accent: Int, record: Boolean): Float {
+        val dur = m.duration
+        val pos = if (scrubbing && dur > 0) (dur * scrubFrac).toLong() else m.currentPosition()
+        val frac = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+        val bh = if (scrubbing) dp(9f) else dp(4.5f)
+        fill.color = alphaOf(Color.WHITE, a * 0.22f)
+        tmp2.set(x0, y - bh / 2, x1, y + bh / 2)
+        c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
+        fill.color = alphaOf(accent, a)
+        tmp2.set(x0, y - bh / 2, x0 + max(bh, (x1 - x0) * frac), y + bh / 2)
+        c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
+        text.typeface = medium
+        text.textSize = sp(11.5f)
+        text.fontFeatureSettings = "tnum"
+        text.color = alphaOf(Color.WHITE, a * 0.6f)
+        val base = y + dp(9f) - text.ascent()
+        c.drawText(formatTime(pos), x0, base, text)
+        text.textAlign = Paint.Align.RIGHT
+        c.drawText(if (dur > 0) "-" + formatTime(dur - pos) else "--:--", x1, base, text)
+        text.textAlign = Paint.Align.LEFT
+        text.fontFeatureSettings = null
+        if (record) {
+            hitBar.set(x0 - dp(10f), y - dp(18f), x1 + dp(10f), y + dp(14f))
+            barX0 = x0
+            barX1 = x1
+        }
+        return base
+    }
+
+    private fun drawRewind(c: Canvas, cx: Float, cy: Float, s: Float, forward: Boolean, color: Int) {
+        strokePaint.color = color
+        strokePaint.strokeWidth = dp(2f)
+        tmp2.set(cx - s, cy - s, cx + s, cy + s)
+        if (forward) c.drawArc(tmp2, -60f, 300f, false, strokePaint) else c.drawArc(tmp2, -120f, -300f, false, strokePaint)
+        val tipA = if (forward) -60.0 else -120.0
+        val tx = cx + s * kotlin.math.cos(Math.toRadians(tipA)).toFloat()
+        val ty = cy + s * kotlin.math.sin(Math.toRadians(tipA)).toFloat()
+        iconFill.color = color
+        iconPath.reset()
+        val d = if (forward) 1f else -1f
+        iconPath.moveTo(tx + d * dp(4f), ty)
+        iconPath.lineTo(tx - d * dp(3f), ty - dp(4f))
+        iconPath.lineTo(tx - d * dp(3f), ty + dp(4f))
+        iconPath.close()
+        c.drawPath(iconPath, iconFill)
+        text.typeface = bold
+        text.textSize = sp(8.5f)
+        text.color = color
+        text.textAlign = Paint.Align.CENTER
+        c.drawText("15", cx, cy - (text.ascent() + text.descent()) / 2, text)
+        text.textAlign = Paint.Align.LEFT
+    }
+
+    private fun drawChevronDown(c: Canvas, cx: Float, cy: Float, s: Float, color: Int) {
+        strokePaint.color = color
+        strokePaint.strokeWidth = dp(2.2f)
+        iconPath.reset()
+        iconPath.moveTo(cx - s, cy - s * 0.45f)
+        iconPath.lineTo(cx, cy + s * 0.5f)
+        iconPath.lineTo(cx + s, cy - s * 0.45f)
+        c.drawPath(iconPath, strokePaint)
+    }
+
+    private fun drawQueueBlock(c: Canvas, m: MediaInfo, x0: Float, x1: Float, y0: Float, a: Float, record: Boolean) {
+        var y = y0 + dp(26f)
+        text.typeface = bold
+        text.textSize = sp(13f)
+        text.color = alphaOf(Color.WHITE, a * 0.6f)
+        c.drawText("Up next", x0, y - (text.ascent() + text.descent()) / 2, text)
+        y += dp(18f)
+        for (q in m.queue.take(4)) {
+            val row = RectF(x0, y, x1, y + dp(52f))
+            val ic = RectF(row.left, row.centerY() - dp(20f), row.left + dp(40f), row.centerY() + dp(20f))
+            val qi = q.icon
+            if (qi != null) drawBitmapRounded(c, qi, ic, dp(10f), a)
+            else {
+                fill.color = alphaOf(Color.WHITE, a * 0.12f)
+                c.drawRoundRect(ic, dp(10f), dp(10f), fill)
+                drawNote(c, ic, alphaOf(Color.WHITE, a * 0.5f))
+            }
+            val qx0 = ic.right + dp(12f)
+            text.typeface = medium
+            text.textSize = sp(14f)
+            text.color = alphaOf(Color.WHITE, a)
+            val qt = TextUtils.ellipsize(q.title, text, max(0f, row.right - qx0), TextUtils.TruncateAt.END)
+            c.drawText(qt, 0, qt.length, qx0, row.centerY() - dp(2f), text)
+            text.typeface = regular
+            text.textSize = sp(12.5f)
+            text.color = alphaOf(Color.WHITE, a * 0.55f)
+            val qs = TextUtils.ellipsize(q.subtitle, text, max(0f, row.right - qx0), TextUtils.TruncateAt.END)
+            c.drawText(qs, 0, qs.length, qx0, row.centerY() + sp(15f), text)
+            if (record) queueHits.add(row to q.id)
+            y += dp(56f)
+        }
+    }
+
+    private fun playButtons(c: Canvas, m: MediaInfo, cx: Float, cy: Float, gapX: Float, playR: Float, a: Float, bg: Int, iconColor: Int, square: Boolean, record: Boolean) {
+        val white = alphaOf(Color.WHITE, a)
+        if (pressed == Btn.PREV || pressed == Btn.NEXT) {
+            fill.color = alphaOf(Color.WHITE, a * 0.14f)
+            c.drawCircle(if (pressed == Btn.PREV) cx - gapX else cx + gapX, cy, dp(24f), fill)
+        }
+        drawSkip(c, cx - gapX, cy, dp(11.5f), forward = false, color = white)
+        drawSkip(c, cx + gapX, cy, dp(11.5f), forward = true, color = white)
+        fill.color = alphaOf(bg, a)
+        val pr = if (pressed == Btn.PLAY) playR * 0.92f else playR
+        if (square) {
+            tmp2.set(cx - pr, cy - pr, cx + pr, cy + pr)
+            c.drawRoundRect(tmp2, pr * 0.66f, pr * 0.66f, fill)
+        } else c.drawCircle(cx, cy, pr, fill)
+        val ic = alphaOf(iconColor, a)
+        if (m.playing) drawPause(c, cx, cy, playR * 0.37f, ic) else drawPlay(c, cx + dp(2f), cy, playR * 0.38f, ic)
+        if (record) {
+            val hs = dp(30f)
+            hitPrev.set(cx - gapX - hs, cy - hs, cx - gapX + hs, cy + hs)
+            hitPlay.set(cx - max(hs, playR), cy - max(hs, playR), cx + max(hs, playR), cy + max(hs, playR))
+            hitNext.set(cx + gapX - hs, cy - hs, cx + gapX + hs, cy + hs)
+        }
+    }
+
+    // ---------------------------------------------------------------- Style 2: Lyrics
+
+    private fun drawPlayerLyrics(c: Canvas, r: RectF, m: MediaInfo, a: Float, record: Boolean) {
+        if (record) clearPlayerHits()
+        val pad = dp(22f)
+        val ts = 0.85f + 0.15f * textScale
+        // Backdrop: the album's colours, softly lit.
+        fill.color = alphaOf(Color.rgb(20, 12, 34), a)
+        c.drawRect(r, fill)
+        val blur = m.blur
+        if (blur != null) {
+            bmpPaint.alpha = (150 * a).toInt()
+            c.drawBitmap(blur, null, r, bmpPaint)
+        }
+        drawGlow(c, r.left + dp(40f), r.top + dp(30f), dp(220f), m.accent, a * 0.55f)
+        drawGlow(c, r.right - dp(20f), r.bottom - dp(20f), dp(200f), shiftHue(m.accent, 140f), a * 0.4f)
+
+        val art = RectF(r.left + pad, r.top + dp(20f), r.left + pad + dp(48f), r.top + dp(68f))
+        drawArtBox(c, m, art, dp(12f), a)
+        val cb = RectF(r.right - pad - dp(40f), art.centerY() - dp(20f), r.right - pad, art.centerY() + dp(20f))
+        fill.color = alphaOf(Color.WHITE, a * 0.14f)
+        c.drawOval(cb, fill)
+        drawChevronDown(c, cb.centerX(), cb.centerY(), dp(6f), alphaOf(Color.WHITE, a))
+        val tx = art.right + dp(12f)
+        text.typeface = bold
+        text.textSize = sp(16f)
+        text.color = alphaOf(Color.WHITE, a)
+        val t = TextUtils.ellipsize(m.title, text, max(0f, cb.left - dp(10f) - tx), TextUtils.TruncateAt.END)
+        c.drawText(t, 0, t.length, tx, art.centerY() - dp(3f), text)
+        text.typeface = regular
+        text.textSize = sp(13f)
+        text.color = alphaOf(Color.WHITE, a * 0.68f)
+        val ar = TextUtils.ellipsize(m.artist.ifEmpty { m.appName }, text, max(0f, cb.left - dp(10f) - tx), TextUtils.TruncateAt.END)
+        c.drawText(ar, 0, ar.length, tx, art.centerY() + sp(15f), text)
+
+        // Lyrics.
+        val ly0 = art.bottom + dp(16f)
+        val lh = dp(150f) * ts
+        val bx0 = r.left + pad
+        val bx1 = r.right - pad
+        c.save()
+        c.clipRect(bx0, ly0, bx1, ly0 + lh)
+        val lines = Lyrics.get(m.title, m.artist, m.duration) { invalidate() }
+        if (lines == null) {
+            text.typeface = bold
+            text.textSize = sp(20f)
+            text.color = alphaOf(Color.WHITE, a * 0.85f)
+            val msg = if (Lyrics.isMissing(m.title, m.artist)) "No synced lyrics for this one" else "Finding lyrics…"
+            c.drawText(msg, bx0, ly0 + lh / 2, text)
+            if (Lyrics.isMissing(m.title, m.artist) && waveform) drawWave(c, bx0 + dp(60f), ly0 + lh / 2 + dp(30f), dp(26f), Color.WHITE, m.playing, a * 0.7f)
+        } else {
+            val pos = m.currentPosition() + 300
+            var idx = lines.indexOfLast { it.timeMs <= pos }
+            if (idx < 0) idx = 0
+            var y = ly0 + dp(2f)
+            for (k in -1..2) {
+                val li = idx + k
+                if (k == 0) {
+                    bodyPaint.typeface = bold
+                    bodyPaint.textSize = sp(22f)
+                    bodyPaint.color = alphaOf(Color.WHITE, a)
+                    val str = if (li in lines.indices) lines[li].text.ifEmpty { "♪" } else ""
+                    val lay = android.text.StaticLayout.Builder.obtain(str, 0, str.length, bodyPaint, (bx1 - bx0).toInt())
+                        .setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).build()
+                    c.save()
+                    c.translate(bx0, y + dp(4f))
+                    lay.draw(c)
+                    c.restore()
+                    y += lay.height + dp(10f)
+                } else {
+                    text.typeface = bold
+                    text.textSize = sp(17f)
+                    text.color = alphaOf(Color.WHITE, a * when (k) {
+                        -1 -> 0.55f
+                        1 -> 0.72f
+                        else -> 0.55f
+                    })
+                    if (li in lines.indices) {
+                        val str = TextUtils.ellipsize(lines[li].text.ifEmpty { "♪" }, text, bx1 - bx0, TextUtils.TruncateAt.END)
+                        c.drawText(str, 0, str.length, bx0, y - text.ascent(), text)
+                    }
+                    y += sp(17f) * 1.4f
+                }
+            }
+        }
+        c.restore()
+
+        val barY = ly0 + lh + dp(18f)
+        val timeBase = scrubber(c, m, bx0, bx1, barY, a, Color.WHITE, record)
+        val cy = timeBase + dp(40f)
+        playButtons(c, m, r.centerX(), cy, dp(92f), dp(32f), a, Color.WHITE, Color.rgb(27, 15, 46), false, record)
+        if (record) {
+            hitHeader.set(art.left, art.top, cb.left - dp(4f), art.bottom)
+            hitCollapse.set(cb.left - dp(6f), cb.top - dp(6f), cb.right + dp(6f), cb.bottom + dp(6f))
+        }
+    }
+
+    // ---------------------------------------------------------------- Style 3: Waveform scrubber
+
+    private fun drawPlayerWaveform(c: Canvas, r: RectF, m: MediaInfo, a: Float, record: Boolean) {
+        if (record) clearPlayerHits()
+        val pad = dp(22f)
+        val accent = m.accent.let { if (it == Color.WHITE) 0xFFA3E635.toInt() else it }
+        val art = RectF(r.left + pad, r.top + pad, r.left + pad + dp(64f), r.top + pad + dp(64f))
+        drawArtBox(c, m, art, dp(16f), a)
+        // App chip on the right.
+        text.typeface = bold
+        text.textSize = sp(12f)
+        val chipLabel = m.appName.ifEmpty { "Playing" }
+        val cw = min(text.measureText(chipLabel) + dp(20f), dp(110f))
+        val chip = RectF(r.right - pad - cw, art.centerY() - dp(13f), r.right - pad, art.centerY() + dp(13f))
+        fill.color = alphaOf(accent, a * 0.16f)
+        c.drawRoundRect(chip, dp(10f), dp(10f), fill)
+        text.color = alphaOf(accent, a)
+        text.textAlign = Paint.Align.CENTER
+        val cl = TextUtils.ellipsize(chipLabel, text, cw - dp(16f), TextUtils.TruncateAt.END)
+        c.drawText(cl, 0, cl.length, chip.centerX(), chip.centerY() - (text.ascent() + text.descent()) / 2, text)
+        text.textAlign = Paint.Align.LEFT
+        val tx = art.right + dp(14f)
+        text.typeface = bold
+        text.textSize = sp(19f)
+        text.color = alphaOf(Color.WHITE, a)
+        val t = TextUtils.ellipsize(m.title, text, max(0f, chip.left - dp(10f) - tx), TextUtils.TruncateAt.END)
+        c.drawText(t, 0, t.length, tx, art.centerY() - dp(2f), text)
+        text.typeface = regular
+        text.textSize = sp(14f)
+        text.color = alphaOf(Color.WHITE, a * 0.62f)
+        val ar = TextUtils.ellipsize(m.artist.ifEmpty { m.appName }, text, max(0f, chip.left - dp(10f) - tx), TextUtils.TruncateAt.END)
+        c.drawText(ar, 0, ar.length, tx, art.centerY() + sp(18f), text)
+
+        // The song as a waveform you can drag across.
+        val bx0 = r.left + pad
+        val bx1 = r.right - pad
+        val wTop = art.bottom + dp(18f)
+        val wH = dp(60f)
+        val n = 48
+        val gap = dp(3f)
+        val bw = (bx1 - bx0 - gap * (n - 1)) / n
+        val dur = m.duration
+        val pos = if (scrubbing && dur > 0) (dur * scrubFrac).toLong() else m.currentPosition()
+        val played = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+        val seed = m.title.hashCode()
+        for (i in 0 until n) {
+            val f = i / n.toFloat()
+            val env = 0.35f + 0.65f * sin(PI.toFloat() * min(1f, f * 1.15f))
+            val wob = 0.55f + 0.45f * abs(sin(i * 1.7f + seed * 0.001f) * cos(i * 0.6f + seed * 0.0007f))
+            var hh = max(dp(5f), wH * env * wob)
+            if (audioLive && m.playing && abs(f - played) < 0.04f) hh = max(hh, wH * (0.4f + 0.6f * levelAt(i % 6, 6, 0f)))
+            val x = bx0 + i * (bw + gap)
+            fill.color = if (f < played) alphaOf(accent, a) else alphaOf(Color.WHITE, a * 0.22f)
+            tmp2.set(x, wTop + wH / 2 - hh / 2, x + bw, wTop + wH / 2 + hh / 2)
+            c.drawRoundRect(tmp2, bw / 2, bw / 2, fill)
+        }
+        if (record) {
+            hitBar.set(bx0 - dp(8f), wTop - dp(6f), bx1 + dp(8f), wTop + wH + dp(6f))
+            barX0 = bx0
+            barX1 = bx1
+        }
+        text.typeface = bold
+        text.textSize = sp(13f)
+        text.fontFeatureSettings = "tnum"
+        val timeBase = wTop + wH + dp(8f) - text.ascent()
+        text.color = alphaOf(accent, a)
+        c.drawText(formatTime(pos), bx0, timeBase, text)
+        text.color = alphaOf(Color.WHITE, a * 0.6f)
+        text.textAlign = Paint.Align.RIGHT
+        c.drawText(if (dur > 0) formatTime(dur) else "--:--", bx1, timeBase, text)
+        text.textAlign = Paint.Align.LEFT
+        text.fontFeatureSettings = null
+
+        // Controls: −15 · prev · play · next · +15.
+        val cy = timeBase + dp(46f)
+        val cx = r.centerX()
+        val g = (bx1 - bx0) / 4.6f
+        playButtons(c, m, cx, cy, g, dp(36f), a, accent, Color.rgb(5, 46, 22), true, record)
+        drawRewind(c, cx - g * 2, cy, dp(11f), false, alphaOf(Color.WHITE, a * 0.8f))
+        drawRewind(c, cx + g * 2, cy, dp(11f), true, alphaOf(Color.WHITE, a * 0.8f))
+        if (record) {
+            hitBack15.set(cx - g * 2 - dp(26f), cy - dp(26f), cx - g * 2 + dp(26f), cy + dp(26f))
+            hitFwd15.set(cx + g * 2 - dp(26f), cy - dp(26f), cx + g * 2 + dp(26f), cy + dp(26f))
+        }
+
+        // Chips: where it's playing · up next · sleep.
+        val chy = cy + dp(36f) + dp(30f)
+        val cgap = dp(8f)
+        val chw = (bx1 - bx0 - 2 * cgap) / 3
+        val labels = listOf(host.outputName(), "Up next", host.sleepLeft().let { if (it > 0) "${it / 60_000 + 1}m" else "Sleep" })
+        for (i in 0..2) {
+            val b = RectF(bx0 + i * (chw + cgap), chy - dp(22f), bx0 + i * (chw + cgap) + chw, chy + dp(22f))
+            val on = (i == 1 && queueOpen) || (i == 2 && host.sleepLeft() > 0)
+            val dim = i == 1 && m.queue.isEmpty()
+            fill.color = alphaOf(if (on) accent else Color.WHITE, a * if (on) 0.3f else 0.08f)
+            c.drawRoundRect(b, dp(14f), dp(14f), fill)
+            val ic = alphaOf(Color.WHITE, a * if (dim) 0.35f else 1f)
+            val ix = b.left + dp(18f)
+            when (i) {
+                0 -> drawOutputIcon(c, ix, chy, dp(6.5f), ic)
+                1 -> drawQueueIcon(c, ix, chy, dp(6.5f), ic)
+                else -> drawMoon(c, ix, chy, dp(6.5f), ic)
+            }
+            text.typeface = bold
+            text.textSize = sp(12.5f)
+            text.color = ic
+            val lab = TextUtils.ellipsize(labels[i], text, b.right - dp(8f) - (ix + dp(14f)), TextUtils.TruncateAt.END)
+            c.drawText(lab, 0, lab.length, ix + dp(14f), chy - (text.ascent() + text.descent()) / 2, text)
+            if (record) when (i) {
+                0 -> hitOutput.set(b)
+                1 -> hitQueueBtn.set(b)
+                else -> hitSleep.set(b)
+            }
+        }
+        if (record) hitHeader.set(art)
+        if (queueOpen && m.queue.isNotEmpty()) drawQueueBlock(c, m, bx0, bx1, chy + dp(22f), a, record)
+    }
+
+    // ---------------------------------------------------------------- Style 4: Glass control centre
+
+    private fun drawPlayerGlass(c: Canvas, r: RectF, m: MediaInfo, a: Float, record: Boolean) {
+        if (record) clearPlayerHits()
+        val pad = dp(14f)
+        val accent = m.accent.let { if (it == Color.WHITE) 0xFFFBBF24.toInt() else it }
+        val tile = alphaOf(Color.WHITE, a * 0.08f)
+        // Big playback tile.
+        val ta = RectF(r.left + pad, r.top + pad, r.right - pad, r.top + pad + dp(164f))
+        fill.color = tile
+        c.drawRoundRect(ta, dp(28f), dp(28f), fill)
+        val art = RectF(ta.left + dp(14f), ta.top + dp(14f), ta.left + dp(70f), ta.top + dp(70f))
+        drawArtBox(c, m, art, dp(14f), a)
+        val tx = art.right + dp(12f)
+        val tr = ta.right - dp(14f) - (if (waveform) dp(26f) else 0f)
+        text.typeface = bold
+        text.textSize = sp(16f)
+        text.color = alphaOf(Color.WHITE, a)
+        val t = TextUtils.ellipsize(m.title, text, max(0f, tr - tx), TextUtils.TruncateAt.END)
+        c.drawText(t, 0, t.length, tx, art.centerY() - dp(2f), text)
+        text.typeface = regular
+        text.textSize = sp(13f)
+        text.color = alphaOf(Color.WHITE, a * 0.62f)
+        val ar = TextUtils.ellipsize(m.artist.ifEmpty { m.appName }, text, max(0f, tr - tx), TextUtils.TruncateAt.END)
+        c.drawText(ar, 0, ar.length, tx, art.centerY() + sp(16f), text)
+        if (waveform) drawWave(c, ta.right - dp(14f), art.centerY(), dp(20f), accent, m.playing, a, compact = true)
+        val by = art.bottom + dp(14f)
+        val dur = m.duration
+        val pos = if (scrubbing && dur > 0) (dur * scrubFrac).toLong() else m.currentPosition()
+        val frac = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+        fill.color = alphaOf(Color.WHITE, a * 0.2f)
+        tmp2.set(art.left, by - dp(2f), ta.right - dp(14f), by + dp(2f))
+        c.drawRoundRect(tmp2, dp(2f), dp(2f), fill)
+        fill.color = alphaOf(Color.WHITE, a)
+        tmp2.set(art.left, by - dp(2f), art.left + (ta.right - dp(14f) - art.left) * frac, by + dp(2f))
+        c.drawRoundRect(tmp2, dp(2f), dp(2f), fill)
+        if (record) {
+            hitBar.set(art.left - dp(6f), by - dp(14f), ta.right - dp(8f), by + dp(12f))
+            barX0 = art.left
+            barX1 = ta.right - dp(14f)
+            hitHeader.set(art)
+        }
+        playButtons(c, m, ta.centerX(), by + dp(42f), dp(84f), dp(28f), a, Color.WHITE, Color.BLACK, false, record)
+
+        // Lower tiles.
+        val top2 = ta.bottom + dp(10f)
+        val half = (ta.width() - dp(10f)) / 2
+        val vol = RectF(ta.left, top2, ta.left + half, top2 + dp(150f))
+        fill.color = tile
+        c.drawRoundRect(vol, dp(28f), dp(28f), fill)
+        drawSpeaker(c, vol.left + dp(22f), vol.top + dp(26f), dp(6f), 2, alphaOf(Color.WHITE, a * 0.8f))
+        text.typeface = bold
+        text.textSize = sp(13f)
+        text.color = alphaOf(Color.WHITE, a * 0.8f)
+        c.drawText("Volume", vol.left + dp(36f), vol.top + dp(26f) - (text.ascent() + text.descent()) / 2, text)
+        val maxVol = audioMgr?.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC) ?: 15
+        val cur = audioMgr?.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) ?: 0
+        val vf = if (volDragging) volFrac else cur / maxVol.toFloat().coerceAtLeast(1f)
+        val vb = RectF(vol.left + dp(14f), vol.bottom - dp(14f) - dp(44f), vol.right - dp(14f), vol.bottom - dp(14f))
+        fill.color = alphaOf(Color.WHITE, a * 0.14f)
+        c.drawRoundRect(vb, dp(14f), dp(14f), fill)
+        c.save()
+        iconPath.reset()
+        iconPath.addRoundRect(vb, dp(14f), dp(14f), Path.Direction.CW)
+        c.clipPath(iconPath)
+        fill.color = alphaOf(Color.WHITE, a)
+        c.drawRect(vb.left, vb.top, vb.left + vb.width() * vf, vb.bottom, fill)
+        c.restore()
+        text.textSize = sp(13f)
+        text.color = alphaOf(if (vf > 0.82f) Color.BLACK else Color.WHITE, a * 0.85f)
+        text.textAlign = Paint.Align.RIGHT
+        c.drawText("${(vf * 100).roundToInt()}", vb.right - dp(12f), vb.centerY() - (text.ascent() + text.descent()) / 2, text)
+        text.textAlign = Paint.Align.LEFT
+        if (record) {
+            hitVol.set(vb.left - dp(6f), vb.top - dp(10f), vb.right + dp(6f), vb.bottom + dp(10f))
+            volX0 = vb.left
+            volX1 = vb.right
+        }
+
+        val rx = vol.right + dp(10f)
+        val out = RectF(rx, top2, ta.right, top2 + dp(70f))
+        fill.color = alphaOf(accent, a)
+        c.drawRoundRect(out, dp(22f), dp(22f), fill)
+        val dark = alphaOf(Color.rgb(28, 17, 3), a)
+        drawOutputIcon(c, out.left + dp(24f), out.centerY(), dp(7.5f), dark)
+        text.typeface = bold
+        text.textSize = sp(13f)
+        text.color = dark
+        val on = TextUtils.ellipsize(host.outputName(), text, out.right - dp(10f) - (out.left + dp(42f)), TextUtils.TruncateAt.END)
+        c.drawText(on, 0, on.length, out.left + dp(42f), out.centerY() - dp(2f), text)
+        text.typeface = regular
+        text.textSize = sp(12f)
+        c.drawText("Playing here", out.left + dp(42f), out.centerY() + sp(14f), text)
+        if (record) hitOutput.set(out)
+
+        val sw = (ta.right - rx - dp(10f)) / 2
+        val s1 = RectF(rx, out.bottom + dp(10f), rx + sw, vol.bottom)
+        val s2 = RectF(s1.right + dp(10f), s1.top, ta.right, vol.bottom)
+        val sleepOn = host.sleepLeft() > 0
+        fill.color = if (sleepOn) alphaOf(accent, a * 0.35f) else tile
+        c.drawRoundRect(s1, dp(20f), dp(20f), fill)
+        drawMoon(c, s1.centerX(), s1.centerY() - (if (sleepOn) dp(6f) else 0f), dp(8f), alphaOf(Color.WHITE, a))
+        if (sleepOn) {
+            text.typeface = bold
+            text.textSize = sp(11f)
+            text.color = alphaOf(Color.WHITE, a)
+            text.textAlign = Paint.Align.CENTER
+            c.drawText("${host.sleepLeft() / 60_000 + 1}m", s1.centerX(), s1.centerY() + dp(16f), text)
+            text.textAlign = Paint.Align.LEFT
+        }
+        if (record) hitSleep.set(s1)
+        val act = if (playerActions) m.customActions.firstOrNull() else null
+        fill.color = if (queueOpen && act == null) alphaOf(accent, a * 0.35f) else tile
+        c.drawRoundRect(s2, dp(20f), dp(20f), fill)
+        if (act != null) {
+            val ic = act.icon
+            if (ic != null) drawBitmapRounded(c, ic, RectF(s2.centerX() - dp(10f), s2.centerY() - dp(10f), s2.centerX() + dp(10f), s2.centerY() + dp(10f)), 0f, a)
+            if (record) actionHits.add(s2 to act.action)
+        } else {
+            drawQueueIcon(c, s2.centerX(), s2.centerY(), dp(8f), alphaOf(Color.WHITE, a * if (m.queue.isEmpty()) 0.35f else 1f))
+            if (record) hitQueueBtn.set(s2)
+        }
+        if (queueOpen && m.queue.isNotEmpty()) drawQueueBlock(c, m, ta.left, ta.right, vol.bottom, a, record)
+    }
+
+    // ---------------------------------------------------------------- Style 5: Up next carousel
+
+    private fun drawPlayerCarousel(c: Canvas, r: RectF, m: MediaInfo, a: Float, record: Boolean) {
+        if (record) clearPlayerHits()
+        val pad = dp(20f)
+        val accent = m.accent.let { if (it == Color.WHITE) 0xFF38BDF8.toInt() else it }
+        val pc = RectF(r.right - pad - dp(56f), r.top + pad + dp(4f), r.right - pad, r.top + pad + dp(60f))
+        fill.color = alphaOf(Color.WHITE, a * if (pressed == Btn.PLAY) 0.85f else 1f)
+        c.drawOval(pc, fill)
+        val black = alphaOf(Color.BLACK, a)
+        if (m.playing) drawPause(c, pc.centerX(), pc.centerY(), dp(10f), black) else drawPlay(c, pc.centerX() + dp(2f), pc.centerY(), dp(10.5f), black)
+        if (record) hitPlay.set(pc)
+        text.typeface = bold
+        text.textSize = sp(11.5f)
+        text.letterSpacing = 0.08f
+        text.color = alphaOf(accent, a)
+        c.drawText("NOW PLAYING", r.left + pad, r.top + pad - text.ascent(), text)
+        text.letterSpacing = 0f
+        text.textSize = sp(20f)
+        text.color = alphaOf(Color.WHITE, a)
+        val tw = pc.left - dp(12f) - (r.left + pad)
+        val t = TextUtils.ellipsize(m.title, text, tw, TextUtils.TruncateAt.END)
+        c.drawText(t, 0, t.length, r.left + pad, r.top + pad + dp(40f), text)
+        text.typeface = regular
+        text.textSize = sp(14f)
+        text.color = alphaOf(Color.WHITE, a * 0.62f)
+        val ar = TextUtils.ellipsize(m.artist.ifEmpty { m.appName }, text, tw, TextUtils.TruncateAt.END)
+        c.drawText(ar, 0, ar.length, r.left + pad, r.top + pad + dp(60f), text)
+
+        // Big cover + progress, then the queue as covers.
+        val rowTop = r.top + dp(96f)
+        val big = RectF(r.left + pad, rowTop, r.left + pad + dp(150f), rowTop + dp(150f))
+        shadowPaint.color = alphaOf(accent, a * 0.35f)
+        tmp.set(big)
+        tmp.offset(0f, dp(8f))
+        c.drawRoundRect(tmp, dp(22f), dp(22f), shadowPaint)
+        drawArtBox(c, m, big, dp(22f), a)
+        if (record) hitHeader.set(big)
+        val py = big.bottom + dp(10f)
+        val dur = m.duration
+        val pos = if (scrubbing && dur > 0) (dur * scrubFrac).toLong() else m.currentPosition()
+        val frac = if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f
+        fill.color = alphaOf(Color.WHITE, a * 0.2f)
+        tmp2.set(big.left, py - dp(2f), big.right, py + dp(2f))
+        c.drawRoundRect(tmp2, dp(2f), dp(2f), fill)
+        fill.color = alphaOf(Color.WHITE, a)
+        tmp2.set(big.left, py - dp(2f), big.left + big.width() * frac, py + dp(2f))
+        c.drawRoundRect(tmp2, dp(2f), dp(2f), fill)
+        if (record) {
+            hitBar.set(big.left - dp(6f), py - dp(12f), big.right + dp(6f), py + dp(12f))
+            barX0 = big.left
+            barX1 = big.right
+        }
+        var x = big.right + dp(12f)
+        if (m.queue.isEmpty()) {
+            bodyPaint.typeface = medium
+            bodyPaint.textSize = sp(13f)
+            bodyPaint.color = alphaOf(Color.WHITE, a * 0.55f)
+            val msg = "Up next shows here when the app shares its queue."
+            val lay = android.text.StaticLayout.Builder.obtain(msg, 0, msg.length, bodyPaint, max(1, (r.right - pad - x).toInt())).setMaxLines(5).build()
+            c.save()
+            c.translate(x, big.centerY() - lay.height / 2f)
+            lay.draw(c)
+            c.restore()
+        } else {
+            for ((i, q) in m.queue.take(3).withIndex()) {
+                if (x > r.right) break
+                val fade = if (i == 0) 1f else 0.8f
+                val cov = RectF(x, big.bottom - dp(96f) - dp(36f), x + dp(96f), big.bottom - dp(36f))
+                val qi = q.icon
+                if (qi != null) drawBitmapRounded(c, qi, cov, dp(16f), a * fade)
+                else {
+                    fill.color = alphaOf(shiftHue(accent, 60f * (i + 1)), a * fade * 0.8f)
+                    c.drawRoundRect(cov, dp(16f), dp(16f), fill)
+                    drawNote(c, cov, alphaOf(Color.BLACK, a * fade * 0.6f))
+                }
+                text.typeface = bold
+                text.textSize = sp(12f)
+                text.color = alphaOf(Color.WHITE, a * fade)
+                val qt = TextUtils.ellipsize(q.title, text, dp(96f), TextUtils.TruncateAt.END)
+                c.drawText(qt, 0, qt.length, cov.left, cov.bottom + dp(6f) - text.ascent(), text)
+                text.typeface = regular
+                text.textSize = sp(11f)
+                text.color = alphaOf(Color.WHITE, a * fade * 0.65f)
+                val qs = TextUtils.ellipsize(q.subtitle, text, dp(96f), TextUtils.TruncateAt.END)
+                c.drawText(qs, 0, qs.length, cov.left, cov.bottom + dp(24f) - text.ascent(), text)
+                if (record) queueHits.add(RectF(cov.left, cov.top, cov.right, cov.bottom + dp(36f)) to q.id)
+                x += dp(108f)
+            }
+        }
+
+        // Bottom row: time · prev · next · full queue.
+        val cy = big.bottom + dp(44f)
+        text.typeface = medium
+        text.textSize = sp(12f)
+        text.fontFeatureSettings = "tnum"
+        text.color = alphaOf(Color.WHITE, a * 0.6f)
+        c.drawText(formatTime(pos) + " / " + (if (dur > 0) formatTime(dur) else "--:--"), r.left + pad, cy - (text.ascent() + text.descent()) / 2, text)
+        text.fontFeatureSettings = null
+        val qx = r.right - pad - dp(20f)
+        val nx = qx - dp(48f)
+        val px = nx - dp(48f)
+        val white = alphaOf(Color.WHITE, a)
+        drawSkip(c, px, cy, dp(10f), forward = false, color = white)
+        drawSkip(c, nx, cy, dp(10f), forward = true, color = white)
+        if (queueOpen) {
+            fill.color = alphaOf(accent, a * 0.3f)
+            c.drawCircle(qx, cy, dp(18f), fill)
+        }
+        drawQueueIcon(c, qx, cy, dp(8f), alphaOf(accent, a * if (m.queue.isEmpty()) 0.4f else 1f))
+        if (record) {
+            hitPrev.set(px - dp(22f), cy - dp(22f), px + dp(22f), cy + dp(22f))
+            hitNext.set(nx - dp(22f), cy - dp(22f), nx + dp(22f), cy + dp(22f))
+            hitQueueBtn.set(qx - dp(22f), cy - dp(22f), qx + dp(22f), cy + dp(22f))
+        }
+        if (queueOpen && m.queue.isNotEmpty()) drawQueueBlock(c, m, r.left + pad, r.right - pad, cy + dp(20f), a, record)
+    }
+
     private var volFrac = 0f
     private var volX0 = 0f
     private var volX1 = 1f
@@ -2952,6 +3595,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                             evaluate()
                         }
                     }
+                    !hitBack15.isEmpty && hitBack15.contains(x, y) -> media?.let { mw?.seekTo(max(0L, it.currentPosition() - 15_000L)) }
+                    !hitFwd15.isEmpty && hitFwd15.contains(x, y) -> media?.let { mw?.seekTo(it.currentPosition() + 15_000L) }
+                    !hitCollapse.isEmpty && hitCollapse.contains(x, y) -> closeCard()
                     hitAppBtn.contains(x, y) || hitHeader.contains(x, y) -> {
                         closeCard()
                         mw?.openApp()

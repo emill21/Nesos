@@ -56,6 +56,7 @@ object Prefs {
     const val WAVE_ALBUM_COLOR = "wave_album_color"
     const val PLAYER_TINT = "player_tint"
     const val PLAYER_BG = "player_bg"             // blur | tint | plain
+    const val PLAYER_STYLE = "player_style"       // classic | lyrics | waveform | glass | carousel
     const val PLAYER_VOLUME = "player_volume"
     const val PLAYER_QUEUE = "player_queue"
     const val PILL_RIGHT = "pill_right"           // wave | time | none
@@ -162,7 +163,7 @@ object Prefs {
 
     val stringDefaults = mapOf(
         OUTLINE to "none", ISLAND_COLOR to "black", FONT to "default", BUBBLE_SIDE to "auto", TWO_MODE to "split", ACCENT to "auto", IDLE_SHOWS to "nothing",
-        APP_THEME to "system", SKIN to "classic", VOL_SIDE to "right", COUNTDOWN_LABEL to "Countdown", COUNTDOWN_AT to "0", WEATHER_LAT to "", WEATHER_LON to "", WEATHER_PLACE to "", APP_COLORS to "wallpaper", PLAYER_BG to "blur", PILL_RIGHT to "wave",
+        APP_THEME to "system", SKIN to "classic", VOL_SIDE to "right", COUNTDOWN_LABEL to "Countdown", COUNTDOWN_AT to "0", WEATHER_LAT to "", WEATHER_LON to "", WEATHER_PLACE to "", APP_COLORS to "wallpaper", PLAYER_BG to "blur", PLAYER_STYLE to "classic", PILL_RIGHT to "wave",
         ANIM_STYLE to "smooth", CONTENT_ANIM to "fade",
         WAVE_STYLE to "bars", TAP_MUSIC to "player",
         TEMP_UNIT to "f",
