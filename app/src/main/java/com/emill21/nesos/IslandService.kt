@@ -209,8 +209,8 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         val right = Prefs.str(this, Prefs.VOL_SIDE) != "left"
         vv.side = if (right) 1 else -1
         volLp.gravity = Gravity.TOP or (if (right) Gravity.END else Gravity.START)
-        volLp.width = (150 * dens).toInt()
-        volLp.height = (360 * dens).toInt()
+        volLp.width = (270 * dens).toInt()
+        volLp.height = (400 * dens).toInt()
         volLp.x = 0
         val centerY = (screenH * Prefs.float(this, Prefs.VOL_POS)).toInt()
         volLp.y = max(0, centerY - volLp.height / 2 + (24 * dens).toInt())
@@ -224,17 +224,27 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             am.isMusicActive -> AudioManager.STREAM_MUSIC
             else -> AudioManager.STREAM_RING
         }
+        val before = am.getStreamVolume(stream)
         try {
             am.adjustStreamVolume(stream, if (dir > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
         } catch (_: SecurityException) {
             // Turning the ringer all the way down needs Do Not Disturb access; stay at the lowest step.
+        }
+        val after = am.getStreamVolume(stream)
+        if (after != before && Prefs.bool(this, Prefs.HAPTICS)) {
+            try {
+                getSystemService(android.os.Vibrator::class.java)?.vibrate(
+                    android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_TICK)
+                )
+            } catch (_: Exception) {
+            }
         }
         val label = when (stream) {
             AudioManager.STREAM_MUSIC -> "Media"
             AudioManager.STREAM_VOICE_CALL -> "Call"
             else -> "Ring"
         }
-        volView?.show(stream, am.getStreamVolume(stream), am.getStreamMaxVolume(stream), label)
+        volView?.show(stream, after, am.getStreamMaxVolume(stream), label, dir, after != before)
     }
 
     // ---- volume buttons ----

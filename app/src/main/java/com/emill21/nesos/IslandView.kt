@@ -1038,6 +1038,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     override fun onDraw(c: Canvas) {
         val nowMs = now()
+        fastFrame = false
         if (animating) {
             t = timeT()
             if (t >= 1f) {
@@ -1256,7 +1257,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             (bubTarget > 0f && (bubKind == Kind.LIVE || bubKind == Kind.MEDIA))
         if (animating) {
             postInvalidateOnAnimation()
-        } else if (needFrames) {
+        } else if (needFrames || fastFrame) {
             main.removeCallbacks(tick)
             main.postDelayed(tick, 16L)
         } else if (liveContent || to.kind == Kind.SPLIT) {
@@ -2463,23 +2464,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 val msg = if (Lyrics.isMissing(m.title, m.artist)) "No synced lyrics for this song" else "Finding lyrics…"
                 c.drawText(msg, bx0, y + dp(30f), text)
             } else {
-                val pos = m.currentPosition() + 300
-                var idx = lines.indexOfLast { it.timeMs <= pos }
-                if (idx < 0) idx = 0
-                for (k in -1..3) {
-                    val li = idx + k
-                    if (li !in lines.indices) {
-                        y += dp(34f) * ts
-                        continue
-                    }
-                    val current = k == 0
-                    text.typeface = bold
-                    text.textSize = sp(if (current) 19f else 16f)
-                    text.color = alphaOf(Color.WHITE, a * if (current) 1f else if (k < 0) 0.35f else 0.55f)
-                    val line = TextUtils.ellipsize(lines[li].text.ifEmpty { "♪" }, text, bx1 - bx0, TextUtils.TruncateAt.END)
-                    c.drawText(line, 0, line.length, bx0, y + dp(24f) * ts, text)
-                    y += dp(34f) * ts
-                }
+                drawLyricsSmooth(c, lines, m, bx0, bx1, bottom + dp(14f), 5 * dp(34f) * ts, a, small = true)
             }
         }
 
@@ -2687,6 +2672,69 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
     }
 
+    // ---------------------------------------------------------------- Smooth lyrics
+
+    private var lyricIdx = -1
+    private var lyricPrev = -1
+    private var lyricAt = 0L
+    private var lyricSong = ""
+    private var fastFrame = false
+
+    /**
+     * Lyrics that glide: when the line changes, everything slides up one row, the new line
+     * grows and brightens while the old one shrinks and dims, and the edges fade out.
+     */
+    private fun drawLyricsSmooth(c: Canvas, lines: List<LyricLine>, m: MediaInfo, x0: Float, x1: Float, y0: Float, h: Float, a: Float, small: Boolean) {
+        val pos = m.currentPosition() + 250
+        var idx = lines.indexOfLast { it.timeMs <= pos }
+        if (idx < 0) idx = 0
+        val songKey = m.title + m.artist
+        if (songKey != lyricSong) {
+            lyricSong = songKey
+            lyricIdx = idx
+            lyricPrev = idx
+            lyricAt = 0L
+        }
+        if (idx != lyricIdx) {
+            lyricPrev = lyricIdx
+            lyricIdx = idx
+            lyricAt = now()
+        }
+        val p = smoothEase.getInterpolation(((now() - lyricAt) / 520f).coerceIn(0f, 1f))
+        if (p < 1f) fastFrame = true
+        val big = sp(if (small) 19f else 22f)
+        val dim = sp(if (small) 15.5f else 17f)
+        val slot = big * 1.5f
+        // How far the list is still sliding (in rows).
+        val jump = (lyricIdx - lyricPrev).coerceIn(-3, 3)
+        val slide = (1f - p) * jump
+        // The current line sits a third of the way down.
+        val anchor = y0 + h * 0.36f
+        c.save()
+        c.clipRect(x0, y0, x1, y0 + h)
+        for (k in -3..4) {
+            val li = idx + k
+            if (li !in lines.indices) continue
+            val rowY = anchor + (k + slide) * slot
+            if (rowY < y0 - slot || rowY > y0 + h + slot) continue
+            // 1 for the line that is current, easing between old and new.
+            val focus = when (li) {
+                lyricIdx -> p
+                lyricPrev -> 1f - p
+                else -> 0f
+            }.let { if (lyricIdx == lyricPrev && li == lyricIdx) 1f else it }
+            val size = dim + (big - dim) * focus
+            text.typeface = bold
+            text.textSize = size
+            val edgeFade = (1f - (abs(rowY - anchor) / (h * 0.75f))).coerceIn(0.15f, 1f)
+            val alpha = (0.42f + 0.58f * focus) * edgeFade
+            text.color = alphaOf(Color.WHITE, a * alpha)
+            val str = TextUtils.ellipsize(lines[li].text.ifEmpty { "♪" }, text, x1 - x0, TextUtils.TruncateAt.END)
+            c.drawText(str, 0, str.length, x0, rowY - (text.ascent() + text.descent()) / 2, text)
+        }
+        c.restore()
+    }
+
     // ---------------------------------------------------------------- Style 2: Lyrics
 
     private fun drawPlayerLyrics(c: Canvas, r: RectF, m: MediaInfo, a: Float, record: Boolean) {
@@ -2738,39 +2786,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             c.drawText(msg, bx0, ly0 + lh / 2, text)
             if (Lyrics.isMissing(m.title, m.artist) && waveform) drawWave(c, bx0 + dp(60f), ly0 + lh / 2 + dp(30f), dp(26f), Color.WHITE, m.playing, a * 0.7f)
         } else {
-            val pos = m.currentPosition() + 300
-            var idx = lines.indexOfLast { it.timeMs <= pos }
-            if (idx < 0) idx = 0
-            var y = ly0 + dp(2f)
-            for (k in -1..2) {
-                val li = idx + k
-                if (k == 0) {
-                    bodyPaint.typeface = bold
-                    bodyPaint.textSize = sp(22f)
-                    bodyPaint.color = alphaOf(Color.WHITE, a)
-                    val str = if (li in lines.indices) lines[li].text.ifEmpty { "♪" } else ""
-                    val lay = android.text.StaticLayout.Builder.obtain(str, 0, str.length, bodyPaint, (bx1 - bx0).toInt())
-                        .setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).build()
-                    c.save()
-                    c.translate(bx0, y + dp(4f))
-                    lay.draw(c)
-                    c.restore()
-                    y += lay.height + dp(10f)
-                } else {
-                    text.typeface = bold
-                    text.textSize = sp(17f)
-                    text.color = alphaOf(Color.WHITE, a * when (k) {
-                        -1 -> 0.55f
-                        1 -> 0.72f
-                        else -> 0.55f
-                    })
-                    if (li in lines.indices) {
-                        val str = TextUtils.ellipsize(lines[li].text.ifEmpty { "♪" }, text, bx1 - bx0, TextUtils.TruncateAt.END)
-                        c.drawText(str, 0, str.length, bx0, y - text.ascent(), text)
-                    }
-                    y += sp(17f) * 1.4f
-                }
-            }
+            drawLyricsSmooth(c, lines, m, bx0, bx1, ly0, lh, a, small = false)
         }
         c.restore()
 
