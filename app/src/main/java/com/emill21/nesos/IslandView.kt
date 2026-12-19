@@ -497,6 +497,38 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         if (live.remove(key) != null) evaluate()
     }
 
+    private val stopWords = Regex("\\b(delete|reset|cancel|stop|dismiss|remove|done)\\b")
+    private val pauseWord = Regex("\\bpause\\b")
+    private val resumeWords = Regex("\\b(resume|start|continue|play)\\b")
+    private val addMinute = Regex("(\\+\\s?1:00|\\+\\s?1\\b|add 1 minute|add one minute|\\+1 min)")
+
+    /** A button was tapped inside a clock app: keep the island's timers in step with it. */
+    fun clockButton(pkg: String, label: String) {
+        val mine = live.values.filter { it.pkg == pkg && it.isTimer && !it.isCall }
+        if (mine.isEmpty()) return
+        val now = System.currentTimeMillis()
+        fun remaining(l: LiveActivity) = if (l.frozenMs >= 0) l.frozenMs
+        else if (l.countDown) l.base - now else now - l.base
+        when {
+            addMinute.containsMatchIn(label) -> mine.forEach { l ->
+                if (!l.countDown) return@forEach
+                live[l.key] = if (l.frozenMs >= 0) l.copy(frozenMs = l.frozenMs + 60_000L) else l.copy(base = l.base + 60_000L)
+            }
+            pauseWord.containsMatchIn(label) -> mine.forEach { l ->
+                if (l.frozenMs < 0 && !l.timeUnknown) live[l.key] = l.copy(frozenMs = max(0L, remaining(l)))
+            }
+            resumeWords.containsMatchIn(label) -> mine.forEach { l ->
+                if (l.frozenMs >= 0) {
+                    val b = if (l.countDown) now + l.frozenMs else now - l.frozenMs
+                    live[l.key] = l.copy(base = b, frozenMs = -1L)
+                }
+            }
+            stopWords.containsMatchIn(label) -> mine.forEach { live.remove(it.key) }
+            else -> return
+        }
+        evaluate()
+    }
+
     fun showNotification(n: NotifInfo) {
         if (!enabled || (hideLocked && locked)) return
         var info = n

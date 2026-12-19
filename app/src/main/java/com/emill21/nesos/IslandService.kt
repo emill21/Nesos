@@ -317,6 +317,24 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             requestScan()
             return
         }
+        if (e.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            // Only clock apps, only to keep island timers in sync with Stop / Pause / +1:00.
+            if (pkg in NotifListener.CLOCK_APPS) {
+                val label = buildString {
+                    e.text?.forEach { append(it).append(' ') }
+                    e.contentDescription?.let { append(it).append(' ') }
+                    try {
+                        e.source?.let { n ->
+                            n.text?.let { append(it).append(' ') }
+                            n.contentDescription?.let { append(it).append(' ') }
+                        }
+                    } catch (_: Exception) {
+                    }
+                }.lowercase().trim()
+                if (label.isNotEmpty()) view?.clockButton(pkg, label)
+            }
+            return
+        }
         if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (pkg == packageName || pkg == "android" || pkg in imePackages) return
             view?.setForegroundHidden(pkg in Prefs.set(this, Prefs.HIDDEN_IN_APPS))

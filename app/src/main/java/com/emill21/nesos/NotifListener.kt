@@ -16,6 +16,11 @@ class NotifListener : NotificationListenerService() {
         /** Shown in settings: whether hiding Android's timer chip worked. */
         @Volatile
         var chipStatus: String = "Start a timer to try it"
+
+        val CLOCK_APPS = setOf(
+            "com.google.android.deskclock", "com.android.deskclock", "com.sec.android.app.clockpackage",
+            "com.oneplus.deskclock", "com.coloros.alarmclock", "com.android.alarmclock", "com.miui.clock",
+        )
     }
 
     private val alerted = HashSet<String>()
@@ -143,10 +148,7 @@ class NotifListener : NotificationListenerService() {
         return name to icon
     }
 
-    private val clockApps = setOf(
-        "com.google.android.deskclock", "com.android.deskclock", "com.sec.android.app.clockpackage",
-        "com.oneplus.deskclock", "com.coloros.alarmclock", "com.android.alarmclock", "com.miui.clock",
-    )
+    private val clockApps = CLOCK_APPS
     private val timeRegex = Regex("""(?<![\d:])(\d{1,2}):(\d{2})(?::(\d{2}))?(?![\d:])""")
 
     /** Finds a time like 4:59 or 1:02:33 in the notification's text, in milliseconds. */
