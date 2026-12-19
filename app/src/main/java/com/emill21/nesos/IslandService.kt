@@ -25,11 +25,15 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.annotation.SuppressLint
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
 import androidx.core.content.ContextCompat
+import kotlin.math.max
 
 /**
  * Accessibility overlays are the only kind of window an app can place over the
@@ -49,6 +53,10 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private var media: MediaWatcher? = null
     private var scanner: StatusBarScanner? = null
     private val lp = WindowManager.LayoutParams()
+    private val touchLp = WindowManager.LayoutParams()
+    private var touchView: View? = null
+    var scanInfo: String = "Waiting for the status bar…"
+        private set
     private var receiverRegistered = false
     private var screenW = 0
     private var screenH = 0
@@ -66,16 +74,28 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private var imePackages: Set<String> = emptySet()
 
     private val host = object : IslandView.Host {
-        override fun setWindow(width: Int, height: Int, centerX: Int, touchable: Boolean) {
+        override fun setDrawWindow(width: Int, height: Int) {
             val v = view ?: return
             lp.width = width
             lp.height = height
-            lp.x = centerX - width / 2
+            lp.x = 0
             lp.y = 0
-            lp.flags = if (touchable) lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-            else lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             try {
                 wm?.updateViewLayout(v, lp)
+            } catch (_: Exception) {
+            }
+        }
+
+        override fun setTouchRect(left: Int, top: Int, right: Int, bottom: Int, touchable: Boolean) {
+            val t = touchView ?: return
+            touchLp.x = left
+            touchLp.y = top
+            touchLp.width = max(1, right - left)
+            touchLp.height = max(1, bottom - top)
+            touchLp.flags = if (touchable) touchLp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            else touchLp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            try {
+                wm?.updateViewLayout(t, touchLp)
             } catch (_: Exception) {
             }
         }
@@ -249,8 +269,17 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             s.scan(v.cameraCenterX(), screenW, screenH, locked)
         } catch (_: Exception) {
             null
-        } ?: return
+        }
+        if (result == null) {
+            scanInfo = "Can't read the status bar yet. Turn Nesos off and on again under Accessibility."
+            return
+        }
         v.setStatusBar(result.left, result.right, result.statusBarVisible, result.shadeOpen)
+        val d = resources.displayMetrics.density
+        val cx = v.cameraCenterX()
+        scanInfo = if (!result.statusBarVisible) "Status bar hidden right now"
+        else "Found ${result.icons} status bar items · free space: ${((cx - result.left) / d).toInt()} dp left, " +
+            "${((result.right - cx) / d).toInt()} dp right of the camera"
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -279,11 +308,11 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
         lp.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
         lp.format = PixelFormat.TRANSLUCENT
+        // Drawing window: never touchable, never moves.
         lp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
         lp.gravity = Gravity.TOP or Gravity.START
         lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -299,6 +328,38 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             return
         }
         view = v
+
+        // Touch window: invisible, sized to the island, passes touches to the island.
+        touchLp.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        touchLp.format = PixelFormat.TRANSLUCENT
+        touchLp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        touchLp.gravity = Gravity.TOP or Gravity.START
+        touchLp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        touchLp.fitInsetsTypes = 0
+        touchLp.width = 1
+        touchLp.height = 1
+        touchLp.title = "Nesos touch"
+        val tv = object : View(this) {
+            @SuppressLint("ClickableViewAccessibility")
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                val island = view ?: return false
+                val ev = MotionEvent.obtain(event)
+                // The drawing window sits at the top-left of the screen, so screen = island coordinates.
+                ev.setLocation(event.rawX, event.rawY)
+                val handled = island.handleTouch(ev)
+                ev.recycle()
+                return handled
+            }
+        }
+        try {
+            windowManager.addView(tv, touchLp)
+            touchView = tv
+        } catch (_: Exception) {
+        }
         scanner = StatusBarScanner(this)
         imePackages = try {
             getSystemService(InputMethodManager::class.java)?.inputMethodList?.map { it.packageName }?.toSet() ?: emptySet()
@@ -450,5 +511,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         media = null
         view?.let { v -> runCatching { wm?.removeView(v) } }
         view = null
+        touchView?.let { t -> runCatching { wm?.removeView(t) } }
+        touchView = null
     }
 }

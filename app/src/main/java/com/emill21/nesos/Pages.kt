@@ -146,6 +146,8 @@ private fun LayoutPage(onReset: () -> Unit) {
         )
         RowDivider()
         PrefSlider("Space around icons", Prefs.ICON_GAP, 0f..20f) { "${it.roundToInt()} dp" }
+        RowDivider()
+        ScanReadout()
     }
     Section("Idle island") {
         Hint(
@@ -216,6 +218,22 @@ private fun AnimationPage(onReset: () -> Unit) {
             Prefs.ARRIVAL_WIGGLE, Prefs.CHARGE_SWEEP, Prefs.UNLOCK_ANIM),
         onReset,
     )
+}
+
+/** Live readout of what the island sees in the status bar, refreshed every second. */
+@Composable
+private fun ScanReadout() {
+    var info by remember { mutableStateOf(IslandService.instance?.scanInfo ?: "Turn on the island to see this") }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            info = IslandService.instance?.scanInfo ?: "Turn on the island to see this"
+        }
+    }
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+        Text("What the island sees", style = MaterialTheme.typography.bodyLarge)
+        Hint(info, Modifier.padding(top = 2.dp))
+    }
 }
 
 @Composable

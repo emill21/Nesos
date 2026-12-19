@@ -18,6 +18,7 @@ class StatusBarScanner(private val svc: AccessibilityService) {
         val right: Int,
         val statusBarVisible: Boolean,
         val shadeOpen: Boolean,
+        val icons: Int,
     )
 
     private val statusBarHeight: Int by lazy {
@@ -39,6 +40,7 @@ class StatusBarScanner(private val svc: AccessibilityService) {
         var sawSystemUi = false
         var statusBar = false
         var shade = false
+        var icons = 0
         val wr = Rect()
         val br = Rect()
         val sbH = statusBarHeight
@@ -82,6 +84,7 @@ class StatusBarScanner(private val svc: AccessibilityService) {
                     val meaningful = !node.text.isNullOrEmpty() || !node.contentDescription.isNullOrEmpty() ||
                         cls.endsWith("ImageView") || cls.endsWith("TextView")
                     if (!meaningful) continue
+                    icons++
                     when {
                         br.right <= camX -> left = maxOf(left, br.right)
                         br.left >= camX -> right = minOf(right, br.left)
@@ -94,6 +97,6 @@ class StatusBarScanner(private val svc: AccessibilityService) {
             }
         }
         if (!sawSystemUi) return null
-        return Result(left, right, statusBar, shade)
+        return Result(left, right, statusBar, shade, icons)
     }
 }

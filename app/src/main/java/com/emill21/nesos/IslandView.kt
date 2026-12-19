@@ -1,8 +1,5 @@
 package com.emill21.nesos
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Context
@@ -30,7 +27,6 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
-import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
 import android.view.animation.PathInterpolator
 import kotlin.math.PI
@@ -53,7 +49,10 @@ import kotlin.math.sin
 class IslandView(context: Context, private val host: Host) : View(context) {
 
     interface Host {
-        fun setWindow(width: Int, height: Int, centerX: Int, touchable: Boolean)
+        /** The drawing window: fixed size, never moves, never takes touches. */
+        fun setDrawWindow(width: Int, height: Int)
+        /** The invisible touch window, sized to the island (screen coordinates). */
+        fun setTouchRect(left: Int, top: Int, right: Int, bottom: Int, touchable: Boolean)
         fun openSettings()
         fun media(): MediaWatcher?
         fun batteryDetails(): BatteryDetails
@@ -170,7 +169,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var to = from
     private var t = 1f
     private var growing = true
-    private var animator: ValueAnimator? = null
+    private var animating = false
+    private var animStart = 0L
+    private var animDur = 1L
 
     // ---- micro-animations ----
     private var rippleAt = 0L
@@ -183,9 +184,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var scrubFrac = 0f
     private var pressed = Btn.NONE
 
-    private var winW = 0
-    private var winH = 0
-    private var winTouch = false
+    private var drawW = 0
+    private var drawH = 0
 
     // ---- paints ----
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -369,7 +369,15 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         centerX = (baseX + offX).toInt()
         topY = max(0f, baseTop + offY)
         if (!showMedia && card == Kind.PLAYER) card = null
-        winW = 0
+        // One big drawing window that never moves, so nothing can jump.
+        val tallest = max(max(batteryCardHeight(), playerHeight()), barH + dp(120f))
+        val dw = screenW
+        val dh = (topY + tallest * 1.18f + dp(28f)).toInt()
+        if (dw != drawW || dh != drawH) {
+            drawW = dw
+            drawH = dh
+            host.setDrawWindow(dw, dh)
+        }
     }
 
     fun setMedia(info: MediaInfo?) {
@@ -464,7 +472,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun safeWidth(): Float {
         if (!avoidIcons || safeRight == Int.MAX_VALUE) return Float.MAX_VALUE
         val half = min(centerX - safeLeft, safeRight - centerX) - iconGap
-        return max(idleW, 2 * half)
+        val floor = max(holeW + dp(8f), dp(30f))
+        return max(floor, 2 * half)
     }
 
     private fun pill(want: Float) = min(min(want, fullWidth()), safeWidth())
@@ -517,7 +526,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 val w = pill(idleW + 2 * max(musicExtra, dp(26f)))
                 Shape(Kind.BATTERY, w, barH, barH / 2, 1f, batteryLevel)
             }
-            else -> Shape(Kind.IDLE, idleW, barH, barH / 2, if (hideIdle) 0f else 1f, null)
+            else -> Shape(Kind.IDLE, pill(idleW), barH, barH / 2, if (hideIdle) 0f else 1f, null)
         }
     }
 
@@ -536,14 +545,15 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val target = targetShape()
         if (sameShape(target, to)) {
             to = target
-            if (animator == null) {
+            if (!animating) {
                 from = target
-                if (force) applyWindow(target, target, allowShrink = true)
+                if (force) updateTouch(target)
             }
             invalidate()
             return
         }
 
+        if (animating) t = timeT()
         val cur = Shape(
             to.kind,
             lerp(from.w, to.w, wT()),
@@ -554,8 +564,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             to.cw,
             to.ch,
         )
-        animator?.removeAllListeners()
-        animator?.cancel()
         growing = target.w * target.h >= cur.w * cur.h
         from = cur
         to = target
@@ -564,28 +572,17 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             scrubbing = false
             pressed = Btn.NONE
         }
-        applyWindow(from, to, allowShrink = false)
+        updateTouch(to)
 
         val (open, close) = durations()
-        val anim = ValueAnimator.ofFloat(0f, 1f)
-        anim.duration = ((if (growing) open else close) / speed).toLong()
-        anim.interpolator = LinearInterpolator()
-        anim.addUpdateListener {
-            t = it.animatedValue as Float
-            invalidate()
-        }
-        anim.addListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: Animator) {
-                t = 1f
-                from = to
-                animator = null
-                applyWindow(to, to, allowShrink = true)
-                invalidate()
-            }
-        })
-        animator = anim
-        anim.start()
+        animDur = max(1L, ((if (growing) open else close) / speed).toLong())
+        animStart = now()
+        animating = true
+        postInvalidateOnAnimation()
     }
+
+    /** Morph progress from our own clock (works even if system animations are turned off). */
+    private fun timeT(): Float = ((now() - animStart) / animDur.toFloat()).coerceIn(0f, 1f)
 
     private fun ease(x: Float): Float {
         val c = x.coerceIn(0f, 1f)
@@ -604,21 +601,16 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun effectMargin() = if (glow || tapRipple) dp(14f) else dp(6f)
 
-    private fun applyWindow(a: Shape, b: Shape, allowShrink: Boolean) {
-        val slack = if (animStyle == "bouncy" || animStyle == "jelly") 1.12f else 1.02f
-        val margin = effectMargin()
-        val minW = compactWidth()
-        val needW = (max(max(a.w, b.w), minW) * slack + 2 * margin).toInt()
-        val needH = (topY + max(a.h, b.h) * slack + margin).toInt()
+    private fun updateTouch(b: Shape) {
         val touchable = b.alpha > 0f && b.kind != Kind.HIDDEN
-        val grow = needW > winW || needH > winH
-        val shrink = allowShrink && (needW < winW - dp(4f) || needH < winH - dp(4f))
-        if (grow || shrink || touchable != winTouch) {
-            winW = if (grow && !allowShrink) max(needW, winW) else needW
-            winH = if (grow && !allowShrink) max(needH, winH) else needH
-            winTouch = touchable
-            host.setWindow(max(1, winW), max(1, winH), centerX, touchable)
-        }
+        val pad = dp(8f)
+        host.setTouchRect(
+            (centerX - b.w / 2 - pad).toInt(),
+            max(0f, topY - pad).toInt(),
+            (centerX + b.w / 2 + pad).toInt(),
+            (topY + b.h + pad).toInt(),
+            touchable,
+        )
     }
 
     private fun buzz() {
@@ -649,6 +641,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     override fun onDraw(c: Canvas) {
         val nowMs = now()
+        if (animating) {
+            t = timeT()
+            if (t >= 1f) {
+                t = 1f
+                animating = false
+                from = to
+            }
+        }
         getLocationOnScreen(loc)
         var cx = centerX - loc[0].toFloat()
         val top = topY - loc[1].toFloat()
@@ -676,7 +676,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val a = lerp(from.alpha, to.alpha, smooth(0f, 0.6f, tc))
         island.set(cx - w / 2, top, cx + w / 2, top + h)
 
-        var needFrames = animator != null || wiggling || squishing
+        var needFrames = wiggling || squishing
         if (a > 0.01f && w > 1f && h > 1f) {
             c.save()
             if (pressScale != 1f) c.scale(pressScale, pressScale, island.centerX(), island.centerY())
@@ -707,7 +707,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             c.clipPath(clip)
 
             val changed = from.kind != to.kind || from.payload !== to.payload
-            if (changed && animator != null) {
+            if (changed && animating) {
                 val outP = smooth(0f, 0.28f, tc)
                 val oldA = (1f - outP) * a
                 if (oldA > 0.01f) {
@@ -778,10 +778,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val liveContent = (to.kind == Kind.MEDIA && m?.playing == true && (waveform || spinArt)) ||
             to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.LIVE ||
             (to.kind == Kind.ALERT && (to.payload as? AlertInfo)?.kind == AlertKind.UNLOCK)
-        if (needFrames && animator == null) {
+        if (animating) {
+            postInvalidateOnAnimation()
+        } else if (needFrames) {
             main.removeCallbacks(tick)
             main.postDelayed(tick, 16L)
-        } else if (liveContent && animator == null) {
+        } else if (liveContent) {
             main.removeCallbacks(tick)
             main.postDelayed(tick, 33L)
         }
@@ -1636,8 +1638,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun fracAt(x: Float) = ((x - barX0) / max(1f, barX1 - barX0)).coerceIn(0f, 1f)
 
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(e: MotionEvent): Boolean {
+    /** Touches arrive from the separate touch window, already in this view's coordinates. */
+    fun handleTouch(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_OUTSIDE -> {
                 if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO) closeCard()
@@ -1654,7 +1656,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     pressTarget = if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.NOTIF) 0.985f else 0.94f
                     invalidate()
                 }
-                if (to.kind == Kind.PLAYER && animator == null) {
+                if (to.kind == Kind.PLAYER && !animating) {
                     if (hitBar.contains(e.x, e.y) && (media?.duration ?: 0L) > 0L) {
                         scrubbing = true
                         pressTarget = 1f
@@ -1710,8 +1712,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
-        animator?.removeAllListeners()
-        animator?.cancel()
         main.removeCallbacksAndMessages(null)
     }
 
