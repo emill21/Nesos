@@ -655,7 +655,6 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         screenH = bounds.height()
         val cutout = metrics.windowInsets.displayCutout?.boundingRectTop
         view?.configure(bounds.width(), cutout, bounds.width() > bounds.height())
-        placeVolumeWindow()
         requestScan()
     }
 
