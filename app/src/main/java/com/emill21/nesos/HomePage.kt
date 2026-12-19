@@ -144,8 +144,8 @@ fun HomePage(pad: PaddingValues, resumeTick: Int, open: (Page) -> Unit) {
         }
 
         CategoryGrid("Look & feel", listOf(Page.APPEARANCE, Page.LAYOUT, Page.ANIMATION), open)
-        CategoryGrid("What it shows", listOf(Page.MUSIC, Page.NOTIFICATIONS, Page.LIVE, Page.BATTERY, Page.ALERTS), open)
-        CategoryGrid("Control", listOf(Page.BEHAVIOUR, Page.GESTURES, Page.ABOUT), open)
+        CategoryGrid("What it shows", listOf(Page.MUSIC, Page.NOTIFICATIONS, Page.LIVE, Page.BATTERY, Page.WEATHER, Page.ALERTS), open)
+        CategoryGrid("Control", listOf(Page.PHONE, Page.BEHAVIOUR, Page.GESTURES, Page.ABOUT), open)
         Spacer(Modifier.height(24.dp))
     }
 }

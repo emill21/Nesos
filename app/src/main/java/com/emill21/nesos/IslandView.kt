@@ -2015,6 +2015,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 drawLock(c, x, cy, size, p, col)
                 size * 0.8f
             }
+            AlertKind.RAIN -> {
+                drawWeatherIcon(c, x + size * 0.6f, cy - size * 0.15f, size * 0.62f, "rain", a)
+                size * 1.2f
+            }
             AlertKind.RINGER -> {
                 fill.color = col
                 c.drawCircle(x + dp(4f), cy, dp(4f), fill)

@@ -48,6 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
@@ -73,6 +74,8 @@ fun SettingsPage(page: Page, pad: PaddingValues, resumeTick: Int, onResetAll: ()
                 Page.BATTERY -> BatteryPage()
                 Page.ALERTS -> AlertsPage()
                 Page.BEHAVIOUR -> BehaviourPage()
+                Page.WEATHER -> WeatherPage()
+                Page.PHONE -> PhonePage()
                 Page.GESTURES -> GesturesPage()
                 Page.ABOUT -> AboutPage(resumeTick, onResetAll)
                 Page.HOME -> Unit
@@ -136,10 +139,17 @@ private fun AppearancePage(onReset: () -> Unit) {
         RowDivider()
         PrefSwitch("Glow", "A soft, breathing glow behind music and charging", Prefs.GLOW)
     }
+    Section("Skin") {
+        PrefChoice(
+            "Island skin", Prefs.SKIN,
+            listOf("classic" to "Classic", "neon" to "Neon edge", "glass" to "Frosted glass", "rainbow" to "Rainbow"),
+            desc = "Neon and rainbow edges move gently, so they use a little more battery",
+        )
+    }
     Section("When it's resting") {
         PrefChoice(
             "Idle island shows", Prefs.IDLE_SHOWS,
-            listOf("nothing" to "Nothing", "ring" to "Battery ring", "battery" to "Battery %", "time" to "Time"),
+            listOf("nothing" to "Nothing", "ring" to "Battery ring", "battery" to "Battery %", "time" to "Time", "weather" to "Weather"),
             desc = "Battery ring draws a thin charge ring around the camera",
         )
     }
@@ -194,7 +204,7 @@ private fun AppearancePage(onReset: () -> Unit) {
         "Reset appearance",
         listOf(Prefs.ISLAND_COLOR, Prefs.OUTLINE, Prefs.GLOW, Prefs.FONT, Prefs.TEXT_SCALE, Prefs.CARD_RADIUS,
             Prefs.BUBBLE, Prefs.BUBBLE_SIDE, Prefs.DROP_CARDS, Prefs.DROP_GAP, Prefs.GOO,
-            Prefs.TWO_MODE, Prefs.ACCENT, Prefs.CARD_SHADOW, Prefs.IDLE_SHOWS),
+            Prefs.TWO_MODE, Prefs.ACCENT, Prefs.CARD_SHADOW, Prefs.IDLE_SHOWS, Prefs.SKIN),
         onReset,
     )
 }
@@ -366,6 +376,17 @@ private fun MusicPage() {
         RowDivider()
         PrefChoice("Colour", Prefs.WAVE_ALBUM_COLOR, listOf("true" to "Album", "false" to "White"), isBool = true)
     }
+    Section("Player buttons") {
+        PrefSwitch("Synced lyrics", "A lyrics button that shows words in time with the song (from LRCLIB, a free lyrics library)", Prefs.LYRICS)
+        RowDivider()
+        PrefSwitch("App's own buttons", "Like, shuffle, repeat and more, when the music app offers them", Prefs.PLAYER_ACTIONS)
+        RowDivider()
+        PrefSwitch("Output switcher", "Shows where it's playing; tap to move it to earbuds or a speaker", Prefs.OUTPUT_CHIP)
+        Hint(
+            "The moon button is a sleep timer: tap it for 15, 30 or 60 minutes, and again to turn it off.",
+            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+        )
+    }
     Section("Player") {
         PrefChoice(
             "Background", Prefs.PLAYER_BG,
@@ -436,8 +457,15 @@ private fun LivePage() {
         RowDivider()
         PrefSwitch("Downloads & progress", "A progress ring for downloads, uploads and installs", Prefs.LIVE_PROGRESS)
         RowDivider()
+        PrefSwitch("Maps directions", "Next turn and distance from Google Maps while you navigate", Prefs.LIVE_NAV)
+        RowDivider()
+        PrefSwitch("Phone calls", "Call timer on the island; tap for mute, speaker and hang up. Incoming calls drop down with Answer and Decline", Prefs.LIVE_CALLS)
+        RowDivider()
+        PrefSwitch("Screen recording", "A red recording dot and timer; tap to stop", Prefs.LIVE_RECORD)
+        RowDivider()
         PrefSwitch("Show before music", "When both are going, show the live activity first", Prefs.LIVE_FIRST)
     }
+    CountdownSection()
     ChipSection()
     Hint(
         "Tap a live pill to open its app. Long-press it to hide it until it ends.",
@@ -448,6 +476,174 @@ private fun LivePage() {
         onClick = { IslandService.instance?.demoTimer() },
         modifier = Modifier.padding(horizontal = 4.dp),
     ) { Text("Try a timer") }
+}
+
+@Composable
+private fun CountdownSection() {
+    val ctx = LocalContext.current
+    var label by remember { mutableStateOf(Prefs.str(ctx, Prefs.COUNTDOWN_LABEL)) }
+    var at by remember { mutableStateOf(Prefs.str(ctx, Prefs.COUNTDOWN_AT).toLongOrNull() ?: 0L) }
+    val fmt = remember { java.text.SimpleDateFormat("EEE, MMM d · h:mm a", java.util.Locale.getDefault()) }
+    Section("Custom countdown") {
+        PrefSwitch("Countdown", "Counts down on the island to a time you pick, like a shift, a trip or a birthday", Prefs.COUNTDOWN_ON)
+        RowDivider()
+        androidx.compose.material3.OutlinedTextField(
+            value = label,
+            onValueChange = {
+                label = it.take(24)
+                Prefs.setStr(ctx, Prefs.COUNTDOWN_LABEL, label)
+            },
+            label = { Text("Name") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+        ActionRow(
+            "Counts down to",
+            if (at > System.currentTimeMillis()) fmt.format(java.util.Date(at)) else "Pick a date and time",
+            "Pick",
+        ) {
+            val cal = java.util.Calendar.getInstance()
+            if (at > 0) cal.timeInMillis = at
+            android.app.DatePickerDialog(ctx, { _, y, m, d ->
+                android.app.TimePickerDialog(ctx, { _, hh, mm ->
+                    val c2 = java.util.Calendar.getInstance()
+                    c2.set(y, m, d, hh, mm, 0)
+                    c2.set(java.util.Calendar.MILLISECOND, 0)
+                    at = c2.timeInMillis
+                    Prefs.setStr(ctx, Prefs.COUNTDOWN_AT, at.toString())
+                    Prefs.setBool(ctx, Prefs.COUNTDOWN_ON, true)
+                }, cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE), false).show()
+            }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH)).show()
+        }
+    }
+}
+
+@Composable
+private fun WeatherPage() {
+    val ctx = LocalContext.current
+    var place by remember { mutableStateOf(Prefs.str(ctx, Prefs.WEATHER_PLACE)) }
+    var query by remember { mutableStateOf("") }
+    var status by remember { mutableStateOf("") }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val useLocation: () -> Unit = {
+        status = "Finding you…"
+        try {
+            val lm = ctx.getSystemService(android.location.LocationManager::class.java)
+            val save: (android.location.Location?) -> Unit = { loc ->
+                if (loc == null) status = "Couldn't get your location. Try searching a city instead."
+                else {
+                    Prefs.setStr(ctx, Prefs.WEATHER_LAT, loc.latitude.toString())
+                    Prefs.setStr(ctx, Prefs.WEATHER_LON, loc.longitude.toString())
+                    Prefs.setStr(ctx, Prefs.WEATHER_PLACE, "Your location")
+                    Prefs.setBool(ctx, Prefs.WEATHER_ON, true)
+                    place = "Your location"
+                    status = ""
+                }
+            }
+            val last = lm.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER)
+                ?: lm.getLastKnownLocation(android.location.LocationManager.PASSIVE_PROVIDER)
+            if (last != null) save(last)
+            else lm.getCurrentLocation(android.location.LocationManager.NETWORK_PROVIDER, null, ctx.mainExecutor) { save(it) }
+        } catch (_: SecurityException) {
+            status = "Location permission wasn't given."
+        } catch (_: Exception) {
+            status = "Couldn't get your location. Try searching a city instead."
+        }
+    }
+    val locLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) useLocation() else status = "Location permission wasn't given. You can search a city instead."
+    }
+    Section("Weather") {
+        PrefSwitch("Weather", "Checks the weather every 20 minutes", Prefs.WEATHER_ON)
+        RowDivider()
+        PrefSwitch("Rain alerts", "A heads-up on the island when rain is due within 45 minutes", Prefs.RAIN_ALERT)
+        RowDivider()
+        PrefChoice("Temperature", Prefs.TEMP_UNIT, listOf("f" to "°F", "c" to "°C"))
+        Hint(
+            "To see the temperature on the resting island, pick Weather under Appearance → Idle island shows.",
+            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+        )
+    }
+    Section("Where") {
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+            Text(if (place.isBlank()) "No place set yet" else place, style = MaterialTheme.typography.bodyLarge)
+            if (status.isNotEmpty()) Hint(status, Modifier.padding(top = 2.dp))
+            Spacer(Modifier.height(10.dp))
+            FilledTonalButton(onClick = {
+                if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) useLocation()
+                else locLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }) { Text("Use my location") }
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text("Or search a city") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = {
+                    val q = query.trim()
+                    if (q.isEmpty()) return@TextButton
+                    status = "Searching…"
+                    scope.launch {
+                        val found = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Weather.findPlace(q) }
+                        if (found == null) status = "Couldn't find that place."
+                        else {
+                            Prefs.setStr(ctx, Prefs.WEATHER_LAT, found.first.toString())
+                            Prefs.setStr(ctx, Prefs.WEATHER_LON, found.second.toString())
+                            Prefs.setStr(ctx, Prefs.WEATHER_PLACE, found.third)
+                            Prefs.setBool(ctx, Prefs.WEATHER_ON, true)
+                            place = found.third
+                            status = ""
+                        }
+                    }
+                }) { Text("Set") }
+            }
+            Hint(
+                "Your area is used only to ask Open-Meteo (a free weather service) for the forecast. Nesos reads your location once, now, not in the background.",
+                Modifier.padding(top = 10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PhonePage() {
+    val ctx = LocalContext.current
+    var canWrite by remember { mutableStateOf(android.provider.Settings.System.canWrite(ctx)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            canWrite = android.provider.Settings.System.canWrite(ctx)
+        }
+    }
+    Section("Volume") {
+        PrefSwitch(
+            "Island volume slider",
+            "Pressing the volume buttons drops a slider out of the island instead of Android's panel. Drag it to fine-tune",
+            Prefs.VOLUME_PANEL,
+        )
+        Hint(
+            "After turning this on, switch Nesos off and on under Accessibility once so it can use the volume buttons.",
+            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+        )
+    }
+    Section("Brightness") {
+        PrefSwitch("Swipe for brightness", "Drag sideways on the island to change screen brightness", Prefs.SWIPE_BRIGHTNESS)
+        if (!canWrite) {
+            ActionRow("Allow brightness changes", "Android asks you to allow this once", "Allow") {
+                ctx.startActivity(
+                    Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+    }
+    Section("Privacy") {
+        PrefSwitch("Camera & mic dots", "A green dot when an app uses the camera, orange for the microphone", Prefs.PRIVACY_DOTS)
+    }
 }
 
 @Composable

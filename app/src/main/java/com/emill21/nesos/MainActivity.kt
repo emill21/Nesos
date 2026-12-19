@@ -33,6 +33,8 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -176,9 +178,11 @@ enum class Page(val title: String, val subtitle: String, val icon: ImageVector, 
     ANIMATION("Animations", "Morph style, speed and effects", Icons.Rounded.AutoAwesome, Color(0xFFA574F2)),
     MUSIC("Music", "Pill, live waveform, player, queue", Icons.Rounded.MusicNote, Color(0xFFF26D5B)),
     NOTIFICATIONS("Notifications", "Pop-ups, privacy, hidden apps", Icons.Rounded.Notifications, Color(0xFFE9A72F)),
-    LIVE("Live activities", "Timers, calls and downloads", Icons.Rounded.Timer, Color(0xFFF2853D)),
+    LIVE("Live activities", "Timers, calls, Maps, recording, countdown", Icons.Rounded.Timer, Color(0xFFF2853D)),
     BATTERY("Battery & charging", "Charging card, alerts, live stats", Icons.Rounded.BatteryChargingFull, Color(0xFF34B87A)),
     ALERTS("System alerts", "Ring mode, flashlight, Bluetooth", Icons.Rounded.Campaign, Color(0xFF2FB4C2)),
+    WEATHER("Weather", "Temperature and rain alerts", Icons.Rounded.WbSunny, Color(0xFFF5B83D)),
+    PHONE("Phone controls", "Volume, brightness, camera & mic dots", Icons.Rounded.VolumeUp, Color(0xFF5E9CF2)),
     BEHAVIOUR("Behaviour", "When to hide, haptics", Icons.Rounded.Tune, Color(0xFF7C8796)),
     GESTURES("Gestures", "Tap, double-tap, long-press", Icons.Rounded.TouchApp, Color(0xFF4FA3E8)),
     ABOUT("About & help", "Permissions, app theme, reset", Icons.Rounded.Info, Color(0xFF8E8E93)),
