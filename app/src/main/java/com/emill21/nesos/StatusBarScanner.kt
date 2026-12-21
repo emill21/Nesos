@@ -55,63 +55,66 @@ class StatusBarScanner(private val svc: AccessibilityService) {
             if (root.packageName?.toString() != "com.android.systemui") continue
             sawSystemUi = true
             w.getBoundsInScreen(wr)
-            if (wr.top <= 0 && wr.height() <= sbH * 2 && wr.width() >= screenW / 2) {
-                statusBar = true
-                // Walk the status bar's views and note every icon/text near the camera.
-                val stack = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
-                stack.addLast(root to 0)
-                var visited = 0
-                while (stack.isNotEmpty() && visited < 1500) {
-                    val (node, depth) = stack.removeLast()
-                    visited++
-                    if (!node.isVisibleToUser) continue
-                    val count = node.childCount
-                    // Newer status bars group an icon's parts under one labelled view (and
-                    // some draw icons without any child views), so a labelled group counts too.
-                    val labelled = !node.text.isNullOrEmpty() || !node.contentDescription.isNullOrEmpty()
-                    if (labelled && count > 0) {
-                        node.getBoundsInScreen(br)
-                        if (br.width() in 1..(screenW / 3) && br.height() > 0 && br.top <= sbH) {
-                            icons++
-                            when {
-                                br.right <= camX -> left = maxOf(left, br.right)
-                                br.left >= camX -> right = minOf(right, br.left)
-                                else -> Unit
-                            }
-                        }
-                    }
-                    if (count > 0 && depth < 24) {
-                        for (k in 0 until count) {
-                            val ch = try {
-                                node.getChild(k)
-                            } catch (_: Exception) {
-                                null
-                            } ?: continue
-                            stack.addLast(ch to depth + 1)
-                        }
-                        continue
-                    }
-                    node.getBoundsInScreen(br)
-                    if (br.width() <= 0 || br.height() <= 0) continue
-                    if (br.top > sbH || br.width() > screenW / 3) continue
-                    // Icons drawn by Compose show up as plain Views with no label, so a small,
-                    // roughly icon-sized leaf counts too. Wide unlabelled leaves are empty areas.
-                    if (br.height() < 4) continue
-                    val cls = node.className?.toString() ?: ""
-                    val meaningful = !node.text.isNullOrEmpty() || !node.contentDescription.isNullOrEmpty() ||
-                        cls.endsWith("ImageView") || cls.endsWith("TextView") || br.width() <= sbH * 2
-                    if (!meaningful) continue
-                    icons++
+            if (wr.top > 0 || wr.width() < screenW / 2) continue
+            // Newer Android versions can put the status bar inside a taller window, so look at
+            // any top system window and only at what's inside the status bar's height.
+            val tall = wr.height() >= screenH * 0.6f
+            var found = 0
+            var below = 0
+            val stack = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+            stack.addLast(root to 0)
+            var visited = 0
+            while (stack.isNotEmpty() && visited < 1500) {
+                val (node, depth) = stack.removeLast()
+                visited++
+                if (!node.isVisibleToUser) continue
+                node.getBoundsInScreen(br)
+                if (br.top > sbH * 3) {
+                    // Content well below the status bar: the shade is pulled down.
+                    if (br.width() > 0 && br.height() > 0) below++
+                    continue
+                }
+                val count = node.childCount
+                // Newer status bars group an icon's parts under one labelled view (and
+                // some draw icons without any child views), so a labelled group counts too.
+                val labelled = !node.text.isNullOrEmpty() || !node.contentDescription.isNullOrEmpty()
+                if (labelled && count > 0 && br.width() in 1..(screenW / 3) && br.height() > 0 && br.top <= sbH && br.bottom <= sbH * 2) {
+                    found++
                     when {
                         br.right <= camX -> left = maxOf(left, br.right)
                         br.left >= camX -> right = minOf(right, br.left)
-                        else -> Unit // straddles the camera (cutout spacer) — ignore
+                        else -> Unit
                     }
                 }
-            } else if (wr.top <= 0 && wr.height() >= screenH * 0.6f && !locked) {
-                // The notification shade / quick settings is pulled down.
-                shade = true
+                if (count > 0 && depth < 24) {
+                    for (k in 0 until count) {
+                        val ch = try {
+                            node.getChild(k)
+                        } catch (_: Exception) {
+                            null
+                        } ?: continue
+                        stack.addLast(ch to depth + 1)
+                    }
+                    continue
+                }
+                if (br.width() <= 0 || br.height() <= 0) continue
+                if (br.top > sbH || br.bottom > sbH * 2 || br.width() > screenW / 3) continue
+                // Icons drawn by Compose show up as plain Views with no label, so a small,
+                // roughly icon-sized leaf counts too. Wide unlabelled leaves are empty areas.
+                if (br.height() < 4) continue
+                val cls = node.className?.toString() ?: ""
+                val meaningful = labelled || cls.endsWith("ImageView") || cls.endsWith("TextView") || br.width() <= sbH * 2
+                if (!meaningful) continue
+                found++
+                when {
+                    br.right <= camX -> left = maxOf(left, br.right)
+                    br.left >= camX -> right = minOf(right, br.left)
+                    else -> Unit // straddles the camera (cutout spacer) — ignore
+                }
             }
+            icons += found
+            if (!tall || found > 0 || below == 0) statusBar = true
+            if (tall && below > 6 && !locked) shade = true
         }
         if (!sawSystemUi) return null
         return Result(left, right, statusBar, shade, icons)

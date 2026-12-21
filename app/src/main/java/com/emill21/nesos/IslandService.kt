@@ -682,10 +682,12 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             scanInfo = "Can't read the status bar yet. Turn Nesos off and on again under Accessibility."
             return
         }
-        v.setStatusBar(result.left, result.right, result.statusBarVisible, result.shadeOpen)
+        // No icons found means the status bar couldn't be read: let the island use its safe fallback.
+        v.setStatusBar(result.left, if (result.icons == 0) Int.MAX_VALUE else result.right, result.statusBarVisible, result.shadeOpen)
         val d = resources.displayMetrics.density
         val cx = v.cameraCenterX()
         scanInfo = if (!result.statusBarVisible) "Status bar hidden right now"
+        else if (result.icons == 0) "Can't see the status bar icons on this phone, so the island stays near the middle"
         else "Found ${result.icons} status bar items · free space: ${((cx - result.left) / d).toInt()} dp left, " +
             "${((result.right - cx) / d).toInt()} dp right of the camera"
     }

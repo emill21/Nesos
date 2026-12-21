@@ -155,6 +155,13 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var curContent = "fade"
     /** True while the quick note box is open: it takes the island's place. */
     private var suppressed = false
+    /** The per-item style of what's showing now (null = defaults). */
+    private var curStyle: ItemStyle? = null
+    private val styleCache = HashMap<String, ItemStyle>()
+    private val noStyle = ItemStyle()
+
+    private fun styleFor(id: String): ItemStyle =
+        if (id.isEmpty()) noStyle else styleCache.getOrPut(id) { ItemStyles.get(context, id) }
     private var speed = 1f
     private var contentAnim = "fade"
     private var tapRipple = true
@@ -353,6 +360,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     fun prefsChanged() {
+        styleCache.clear()
         readPrefs(lastCutout)
         evaluate(force = true)
     }
@@ -519,7 +527,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         if (isLocked == locked) return
         locked = isLocked
         if (!isLocked && unlockAnim && enabled && transient == null) {
-            val st = ItemStyles.get(context, Prefs.UNLOCK_ANIM)
+            val st = styleFor(Prefs.UNLOCK_ANIM)
             showTransient(
                 AlertInfo(
                     AlertKind.UNLOCK, st.label ?: "", "", st.color ?: Color.WHITE,
@@ -620,7 +628,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     fun showAlert(a: AlertInfo) {
         if (!enabled || (hideLocked && locked)) return
         if (transient is NotifInfo) return // don't cover a notification that's still up
-        val st = ItemStyles.get(context, a.item)
+        val st = styleFor(a.item)
         val al = if (st.isDefault) a else a.copy(
             color = st.color ?: a.color,
             label = st.label ?: a.label,
@@ -667,7 +675,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     /** The widest a pill can be without touching status bar icons. */
     private fun safeWidth(): Float {
-        if (!avoidIcons || safeRight == Int.MAX_VALUE) return Float.MAX_VALUE
+        if (!avoidIcons) return Float.MAX_VALUE
+        // Couldn't read the status bar: stay within the middle of the screen, where icons rarely are.
+        if (safeRight == Int.MAX_VALUE) return screenW * 0.46f
         val half = min(centerX - safeLeft, safeRight - centerX) - iconGap
         val floor = max(holeW + dp(8f), dp(30f))
         return max(floor, 2 * half)
@@ -775,8 +785,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val d = barH
         val gap = dp(6f)
         val known = avoidIcons && safeRight != Int.MAX_VALUE
-        val halfL = min(centerX - edgeMargin, if (known) centerX - safeLeft - iconGap else Float.MAX_VALUE)
-        val halfR = min(screenW - centerX - edgeMargin, if (known) safeRight - centerX - iconGap else Float.MAX_VALUE)
+        val unknownHalf = if (avoidIcons) screenW * 0.23f else Float.MAX_VALUE
+        // The round bubble keeps a little more distance from icons than pills do.
+        val clear = iconGap + dp(4f)
+        val halfL = min(centerX - edgeMargin, if (known) centerX - safeLeft - clear else unknownHalf)
+        val halfR = min(screenW - centerX - edgeMargin, if (known) safeRight - centerX - clear else unknownHalf)
         val minW = max(holeW + dp(52f), dp(70f))
         fun right(): Pair<Float, Int>? {
             val maxW = 2 * min(halfL, halfR - gap - d)
@@ -793,10 +806,80 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
     }
 
-    private fun widthFor(k: Kind): Float = when (k) {
-        Kind.LIVE -> liveWidth()
-        Kind.MEDIA -> compactWidth()
+    private fun widthFor(k: Kind, payload: Any? = null): Float = when (k) {
+        Kind.LIVE -> (payload as? LiveActivity)?.let { liveWidthFor(it) } ?: liveWidth()
+        Kind.MEDIA -> (payload as? MediaInfo)?.let { mediaWidthFor(it) } ?: compactWidth()
+        Kind.BATTERY -> batteryWidth()
         else -> pill(idleW + 2 * max(musicExtra, dp(26f)))
+    }
+
+    // ---- Pills hug the camera: just wide enough for what's on each side. ----
+
+    private fun camGap() = max(holeW / 2 + dp(6f), dp(8f))
+
+    /** A pill as wide as its widest side needs, never narrower than the resting island. */
+    private fun hug(leftSide: Float, rightSide: Float) = pill(max(idleW, 2 * (camGap() + max(leftSide, rightSide))))
+
+    /** Digits swapped for 8s so a ticking number doesn't make the pill twitch. */
+    private fun digitTemplate(t: String) = t.map { if (it.isDigit()) '8' else it }.joinToString("")
+
+    private fun boldWidth(t: String, size: Float): Float {
+        text.typeface = bold
+        text.textSize = size
+        text.fontFeatureSettings = "tnum"
+        val w = text.measureText(t)
+        text.fontFeatureSettings = null
+        return w
+    }
+
+    private fun mediaWidthFor(m: MediaInfo): Float {
+        val s = barH - dp(8f)
+        val inset = (barH - s) / 2
+        val right = when {
+            pillRight == "time" && m.duration > 0 -> inset + dp(2f) + boldWidth("-" + digitTemplate(formatTime(m.duration)), sp(11.5f))
+            pillRight == "wave" && waveform -> inset + dp(2f) + dp(26f)
+            else -> inset + s * 0.6f
+        }
+        return hug(inset + s, right)
+    }
+
+    private fun batteryWidth(): Float {
+        val pad = pillPad(barH)
+        val icon = min(barH - dp(14f), dp(15f))
+        return hug(pad + icon * 0.7f, pad + boldWidth("100%", sp(12.5f)))
+    }
+
+    private fun liveWidthFor(l: LiveActivity): Float {
+        val st = styleFor(l.item)
+        val h = barH
+        if (l.isNav || l.isRecord) {
+            val s = h - dp(9f)
+            val inset = (h - s) / 2 + dp(1f)
+            val txt = if (l.isNav) l.title else digitTemplate(l.timerText() ?: l.title)
+            return hug(inset + s, inset + dp(4f) + boldWidth(txt, sp(12.5f)))
+        }
+        val s = min((h - dp(10f)) * st.iconScale(), h - dp(4f))
+        val iconSide = if (st.showIcon == false) dp(4f) else (h - s) / 2 + dp(1f) + s
+        val pad = pillPad(h)
+        val valueSide = when {
+            st.showValue == false -> dp(4f)
+            l.isTimer -> pad + boldWidth(l.timerText()?.let { digitTemplate(it) } ?: l.title, sp(13f) * st.textScale())
+            else -> when (st.progress) {
+                "bar" -> pad + dp(34f)
+                "percent" -> pad + boldWidth("100%", sp(12.5f) * st.textScale())
+                else -> pad + (h - dp(14f)) + dp(6f) + boldWidth("100%", sp(11.5f) * st.textScale())
+            }
+        }
+        return hug(iconSide, valueSide)
+    }
+
+    private fun alertIconWidth(kind: AlertKind, size: Float): Float = when (kind) {
+        AlertKind.CHARGING, AlertKind.UNPLUGGED, AlertKind.TORCH, AlertKind.BLUETOOTH -> size * 0.7f
+        AlertKind.LOW_BATTERY, AlertKind.FULL -> size * 1.3f
+        AlertKind.RINGER -> dp(8f)
+        AlertKind.UNLOCK -> size * 0.8f
+        AlertKind.RAIN -> size * 1.2f
+        else -> size
     }
 
     private fun targetShape(): Shape {
@@ -837,11 +920,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             val minSplit = holeW + 2 * max(barH + dp(8f), dp(44f))
             // Two halves need room on both sides; if the status bar icons are too close, show one.
             if (minSplit <= safeWidth()) {
-                val w = min(max(pill(idleW + 2 * dp(34f)), minSplit), fullWidth())
+                val w = min(max(pill(idleW), minSplit), fullWidth())
                 return Shape(Kind.SPLIT, w, barH, barH / 2, 1f, l to rgt)
             }
         }
-        var w = widthFor(prim.first)
+        var w = widthFor(prim.first, prim.second)
         val sec = if (bubbleOn && twoMode == "bubble") list.getOrNull(1) else null
         if (sec != null) {
             val fit = fitBubble(w)
@@ -879,13 +962,13 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             else -> null
         }
         if (id.isNullOrEmpty()) return null
-        return ItemStyles.get(context, id).takeIf { !it.isDefault }
+        return styleFor(id).takeIf { !it.isDefault }
     }
 
     /** Applies an item's chosen colour and icon to a live pill. */
     private fun styled(a: LiveActivity): LiveActivity {
         if (a.item.isEmpty()) return a
-        val st = ItemStyles.get(context, a.item)
+        val st = styleFor(a.item)
         if (st.isDefault) return a
         return a.copy(
             color = st.color ?: a.color,
@@ -896,17 +979,22 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     /** Wide enough for the alert's words on each side of the camera, but never over status bar icons. */
     private fun alertWidthFor(al: AlertInfo): Float {
-        val icon = dp(16f) * 1.3f
-        text.typeface = medium
-        text.textSize = sp(13f)
-        val lw = if (al.label.isNotEmpty()) text.measureText(al.label) else 0f
-        text.typeface = bold
-        val vw = if (al.value.isNotEmpty()) text.measureText(al.value) else 0f
+        val st = styleFor(al.item)
+        val iconSize = min(min(barH - dp(14f), dp(16f)) * st.iconScale(), barH - dp(8f))
+        val showIcon = st.showIcon != false
+        val label = if (st.showLabel == false) "" else al.label
+        val value = if (st.showValue == false) "" else (st.value ?: al.value)
+        val tsz = sp(13f) * st.textScale()
+        val iconW = if (!showIcon) 0f else if (al.glyph.isNotEmpty()) iconSize else alertIconWidth(al.kind, iconSize)
+        text.typeface = if (st.bold == true) bold else medium
+        text.textSize = tsz
+        val lw = if (label.isNotEmpty()) text.measureText(label) else 0f
+        text.typeface = if (st.bold == false) medium else bold
+        val vw = if (value.isNotEmpty()) text.measureText(value) else 0f
         val pad = pillPad(barH)
-        val gapCam = max(holeW / 2 + dp(8f), dp(10f))
-        val leftNeed = pad + icon + dp(6f) + lw + gapCam
-        val rightNeed = gapCam + vw + pad
-        return pill(max(idleW + dp(112f), 2 * max(leftNeed, rightNeed)))
+        val group = iconW + (if (showIcon && lw > 0f) dp(6f) else 0f) + lw
+        val gap = max(holeW / 2 + dp(8f), dp(10f))
+        return pill(max(idleW, 2 * (gap + pad + max(group, vw))))
     }
 
     /** Shrinks the text size (down to a floor) until [str] fits [room]. */
@@ -970,6 +1058,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun evaluate(force: Boolean = false) {
         val target = targetShape()
+        curStyle = styleOf(target)
         applyBubble()
         if (sameShape(target, to)) {
             to = target
@@ -985,6 +1074,16 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val st = styleOf(target) ?: styleOf(to)
         curAnim = st?.anim ?: animStyle
         curContent = st?.content ?: contentAnim
+        val itemSpeed = (st?.speed ?: 1f).coerceIn(0.3f, 3f)
+        // A flourish as something new arrives.
+        if (target.kind != to.kind || target.payload !== to.payload) {
+            when (curStyle?.effect) {
+                "wiggle" -> wiggleAt = now() + (300 / speed).toLong()
+                "pulse" -> pressScale = 1.1f
+                "bounce" -> pressScale = 0.84f
+                "ripple" -> rippleAt = now() + (180 / speed).toLong()
+            }
+        }
 
         if (animating) t = timeT()
         val cur = Shape(
@@ -1012,7 +1111,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val (open, close) = durations()
         // Dropping and rising take the same time so one is the mirror of the other.
         val base = if (dropMorph) (open + close) / 2 else if (growing) open else close
-        animDur = max(1L, (base / speed).toLong())
+        animDur = max(1L, (base / (speed * itemSpeed)).toLong())
         animStart = now()
         animating = true
         postInvalidateOnAnimation()
@@ -1230,7 +1329,29 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 }
                 bgPaint.alpha = (255 * a).toInt()
             }
+            val ist = curStyle
+            val itemAcc = if (ist != null) itemAccent() else 0
+            if (ist != null && ist.edge == "glow") {
+                val blur = dp(9f)
+                if (glowBlur != blur) {
+                    glowBlur = blur
+                    glowPaint.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+                }
+                glowPaint.color = alphaOf(itemAcc, a * 0.55f)
+                c.drawRoundRect(island, r, r, glowPaint)
+            }
             c.drawRoundRect(island, r, r, bgPaint)
+            if (ist != null && ist.tint == true) {
+                fill.color = alphaOf(itemAcc, a * 0.18f)
+                c.drawRoundRect(island, r, r, fill)
+            }
+            if (ist != null && (ist.edge == "line" || ist.edge == "glow")) {
+                strokePaint.strokeWidth = dp(1.4f)
+                strokePaint.color = alphaOf(itemAcc, a * 0.85f)
+                tmp.set(island)
+                tmp.inset(dp(0.7f), dp(0.7f))
+                c.drawRoundRect(tmp, r, r, strokePaint)
+            }
 
             c.save()
             clip.reset()
@@ -1991,56 +2112,115 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             drawHalf(c, RectF(r.centerX() + max(holeW / 2 + dp(5f), dp(8f)), r.top, r.right, r.bottom), Kind.LIVE to l, false, a)
             return
         }
+        val st = styleFor(l.item)
         val h = r.height()
-        val s = h - dp(10f)
-        val inset = (h - s) / 2
-        val icon = RectF(r.left + inset + dp(1f), r.centerY() - s / 2, r.left + inset + dp(1f) + s, r.centerY() + s / 2)
-        val bmp = l.icon
-        if (bmp != null) drawBitmapRounded(c, bmp, icon, s / 2, a)
-        else if (l.glyph.isNotEmpty()) {
-            val gs = s * 0.78f
-            Glyphs.draw(c, l.glyph, icon.centerX() - gs / 2, icon.centerY(), gs, alphaOf(liveColor(l), a))
-        } else {
-            fill.color = alphaOf(liveColor(l), a)
-            c.drawCircle(icon.centerX(), icon.centerY(), s / 2, fill)
-        }
-        val pad = pillPad(h)
+        val s = min((h - dp(10f)) * st.iconScale(), h - dp(4f))
+        val inset = (h - s) / 2 + dp(1f)
+        val swap = st.swap == true
         val color = liveColor(l)
+        val iconCol = st.iconColor ?: color
+        if (st.showIcon != false) {
+            val ix = if (swap) r.right - inset - s else r.left + inset
+            val icon = RectF(ix, r.centerY() - s / 2, ix + s, r.centerY() + s / 2)
+            val bmp = l.icon
+            if (bmp == null && (st.iconBg == "circle" || st.iconBg == "square")) {
+                val bs = min(h - dp(5f), s * 1.3f)
+                fill.color = alphaOf(iconCol, a * 0.24f)
+                tmp2.set(icon.centerX() - bs / 2, icon.centerY() - bs / 2, icon.centerX() + bs / 2, icon.centerY() + bs / 2)
+                if (st.iconBg == "circle") c.drawOval(tmp2, fill) else c.drawRoundRect(tmp2, bs * 0.3f, bs * 0.3f, fill)
+            }
+            if (bmp != null) drawBitmapRounded(c, bmp, icon, if (st.iconBg == "square") s * 0.28f else s / 2, a)
+            else if (l.glyph.isNotEmpty()) {
+                val gs = s * 0.78f
+                Glyphs.draw(c, l.glyph, icon.centerX() - gs / 2, icon.centerY(), gs, alphaOf(iconCol, a))
+            } else {
+                fill.color = alphaOf(iconCol, a)
+                c.drawCircle(icon.centerX(), icon.centerY(), s / 2, fill)
+            }
+        }
+        if (st.showValue == false) return
+        val pad = pillPad(h)
+        val gap = holeW / 2 + dp(6f)
+        // The value sits on the side away from the icon.
+        val outer = if (swap) r.left + pad else r.right - pad
+        val inner = if (swap) r.centerX() - gap else r.centerX() + gap
+        val baseAlign = if (swap) Paint.Align.LEFT else Paint.Align.RIGHT
         if (l.isTimer) {
-            text.typeface = bold
-            text.textSize = sp(13f)
+            text.typeface = if (st.bold == false) medium else bold
+            text.textSize = sp(13f) * st.textScale()
             text.fontFeatureSettings = "tnum"
             text.color = alphaOf(color, a)
-            text.textAlign = Paint.Align.RIGHT
-            val room = r.right - pad - (r.centerX() + holeW / 2 + dp(6f))
-            val label = TextUtils.ellipsize(l.timerText() ?: l.title, text, max(0f, room), TextUtils.TruncateAt.END)
-            c.drawText(label, 0, label.length, r.right - pad, r.centerY() - (text.ascent() + text.descent()) / 2, text)
+            text.textAlign = baseAlign
+            val room = abs(outer - inner)
+            val full = l.timerText() ?: l.title
+            // A timer that gained a digit (9:59 → 10:00) asks for a slightly wider pill.
+            if (text.measureText(full) > room + dp(1f) && !animating) main.post { evaluate() }
+            val label = TextUtils.ellipsize(full, text, max(0f, room), TextUtils.TruncateAt.END)
+            c.drawText(label, 0, label.length, outer, r.centerY() - (text.ascent() + text.descent()) / 2, text)
             text.textAlign = Paint.Align.LEFT
             text.fontFeatureSettings = null
-        } else {
-            val ringR = (h - dp(14f)) / 2
-            val rcx = r.right - pad - ringR
-            strokePaint.strokeWidth = dp(2.6f)
-            strokePaint.color = alphaOf(Color.WHITE, a * 0.22f)
-            c.drawCircle(rcx, r.centerY(), ringR, strokePaint)
-            strokePaint.color = alphaOf(color, a)
-            tmp2.set(rcx - ringR, r.centerY() - ringR, rcx + ringR, r.centerY() + ringR)
-            if (l.indeterminate || l.progressMax <= 0) {
-                val start = (SystemClock.uptimeMillis() % 1000L) / 1000f * 360f
-                c.drawArc(tmp2, start, 90f, false, strokePaint)
-            } else {
-                val target = (l.progress.toFloat() / l.progressMax).coerceIn(0f, 1f)
-                shownProgress += (target - shownProgress) * 0.15f
-                c.drawArc(tmp2, -90f, 360f * shownProgress, false, strokePaint)
-                text.typeface = bold
-                text.textSize = sp(11.5f)
+            return
+        }
+        val known = !(l.indeterminate || l.progressMax <= 0)
+        val target = if (known) (l.progress.toFloat() / l.progressMax).coerceIn(0f, 1f) else 0f
+        if (known) shownProgress += (target - shownProgress) * 0.15f
+        val dir = if (swap) 1f else -1f
+        when (st.progress) {
+            "bar" -> {
+                val bw = dp(30f)
+                val x0 = if (swap) outer else outer - bw
+                val bh = dp(5f)
+                fill.color = alphaOf(Color.WHITE, a * 0.22f)
+                tmp2.set(x0, r.centerY() - bh / 2, x0 + bw, r.centerY() + bh / 2)
+                c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
+                fill.color = alphaOf(color, a)
+                if (known) {
+                    tmp2.set(x0, r.centerY() - bh / 2, x0 + bw * shownProgress, r.centerY() + bh / 2)
+                } else {
+                    val ph = (SystemClock.uptimeMillis() % 1200L) / 1200f
+                    tmp2.set(x0 + bw * 0.7f * ph, r.centerY() - bh / 2, x0 + bw * 0.7f * ph + bw * 0.3f, r.centerY() + bh / 2)
+                }
+                c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
+            }
+            "percent" -> {
+                text.typeface = if (st.bold == false) medium else bold
+                text.textSize = sp(12.5f) * st.textScale()
                 text.color = alphaOf(color, a)
-                text.textAlign = Paint.Align.RIGHT
-                c.drawText("${(target * 100).roundToInt()}%", rcx - ringR - dp(6f),
+                text.textAlign = baseAlign
+                c.drawText(if (known) "${(target * 100).roundToInt()}%" else "…", outer,
                     r.centerY() - (text.ascent() + text.descent()) / 2, text)
                 text.textAlign = Paint.Align.LEFT
             }
+            else -> {
+                val ringR = (h - dp(14f)) / 2
+                val rcx = outer + dir * ringR
+                strokePaint.strokeWidth = dp(2.6f)
+                strokePaint.color = alphaOf(Color.WHITE, a * 0.22f)
+                c.drawCircle(rcx, r.centerY(), ringR, strokePaint)
+                strokePaint.color = alphaOf(color, a)
+                tmp2.set(rcx - ringR, r.centerY() - ringR, rcx + ringR, r.centerY() + ringR)
+                if (!known) {
+                    val start = (SystemClock.uptimeMillis() % 1000L) / 1000f * 360f
+                    c.drawArc(tmp2, start, 90f, false, strokePaint)
+                } else {
+                    c.drawArc(tmp2, -90f, 360f * shownProgress, false, strokePaint)
+                    text.typeface = if (st.bold == false) medium else bold
+                    text.textSize = sp(11.5f) * st.textScale()
+                    text.color = alphaOf(color, a)
+                    text.textAlign = if (swap) Paint.Align.LEFT else Paint.Align.RIGHT
+                    c.drawText("${(target * 100).roundToInt()}%", rcx + dir * (ringR + dp(6f)),
+                        r.centerY() - (text.ascent() + text.descent()) / 2, text)
+                    text.textAlign = Paint.Align.LEFT
+                }
+            }
         }
+    }
+
+    /** The accent of whatever is on the island now, with its item colour applied. */
+    private fun itemAccent(): Int = when (to.kind) {
+        Kind.ALERT -> (to.payload as? AlertInfo)?.color ?: Color.WHITE
+        Kind.LIVE -> liveColor(to.payload as? LiveActivity)
+        else -> curStyle?.color ?: accentNow()
     }
 
     /** Draws the small icon for an alert, returns its width. */
@@ -2152,35 +2332,66 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     private fun drawAlert(c: Canvas, r: RectF, al: AlertInfo, a: Float) {
+        val st = styleFor(al.item)
         val h = r.height()
         val pad = pillPad(h)
-        val leftZoneEnd = r.centerX() - max(holeW / 2 + dp(8f), dp(10f))
-        var x = r.left + pad
-        val icon = min(h - dp(14f), dp(16f))
-        val iconX = x
-        val iconW = if (al.glyph.isNotEmpty()) {
-            Glyphs.draw(c, al.glyph, x, r.centerY(), icon, alphaOf(al.color, a))
-            icon
-        } else drawAlertIcon(c, al.kind, x, r.centerY(), icon, al.color, a, transientAt)
-        if (al.off) Glyphs.slash(c, iconX, r.centerY(), max(icon, iconW), alphaOf(al.color, a), alphaOf(islandColor, a))
-        x += iconW + dp(6f)
+        val gap = max(holeW / 2 + dp(8f), dp(10f))
+        val cy = r.centerY()
+        val swap = st.swap == true
+        // The icon and words sit on one side of the camera, the value on the other.
+        val gStart = if (swap) r.centerX() + gap else r.left + pad
+        val gEnd = if (swap) r.right - pad else r.centerX() - gap
+        val vStart = if (swap) r.left + pad else r.centerX() + gap
+        val vEnd = if (swap) r.centerX() - gap else r.right - pad
+        val iconSize = min(min(h - dp(14f), dp(16f)) * st.iconScale(), h - dp(8f))
+        val showIcon = st.showIcon != false
+        val label = if (st.showLabel == false) "" else al.label
+        val value = if (st.showValue == false) "" else (st.value ?: al.value)
+        val tsz = sp(13f) * st.textScale()
+        val iconCol = st.iconColor ?: al.color
+        val textCol = st.textColor ?: Color.WHITE
 
-        if (al.label.isNotEmpty() && leftZoneEnd - x > dp(26f)) {
-            text.typeface = medium
-            fitText(al.label, leftZoneEnd - x, sp(13f))
-            text.color = alphaOf(Color.WHITE, a)
-            text.textAlign = Paint.Align.LEFT
-            val label = TextUtils.ellipsize(al.label, text, max(0f, leftZoneEnd - x), TextUtils.TruncateAt.END)
-            c.drawText(label, 0, label.length, x, r.centerY() - (text.ascent() + text.descent()) / 2, text)
+        var iconW = 0f
+        if (showIcon) {
+            iconW = if (al.glyph.isNotEmpty()) iconSize else alertIconWidth(al.kind, iconSize)
+            val ix = if (swap) gEnd - iconW else gStart
+            if (st.iconBg == "circle" || st.iconBg == "square") {
+                val bs = min(h - dp(6f), max(iconW, iconSize) + dp(9f))
+                val bcx = ix + iconW / 2
+                fill.color = alphaOf(iconCol, a * 0.24f)
+                tmp2.set(bcx - bs / 2, cy - bs / 2, bcx + bs / 2, cy + bs / 2)
+                if (st.iconBg == "circle") c.drawOval(tmp2, fill) else c.drawRoundRect(tmp2, bs * 0.3f, bs * 0.3f, fill)
+            }
+            if (al.glyph.isNotEmpty()) Glyphs.draw(c, al.glyph, ix, cy, iconSize, alphaOf(iconCol, a))
+            else drawAlertIcon(c, al.kind, ix, cy, iconSize, iconCol, a, transientAt)
+            if (al.off) Glyphs.slash(c, ix, cy, max(iconSize, iconW), alphaOf(iconCol, a), alphaOf(islandColor, a))
         }
-        if (al.value.isNotEmpty()) {
-            text.typeface = bold
-            val rightZoneStart = r.centerX() + max(holeW / 2 + dp(8f), dp(10f))
-            fitText(al.value, r.right - pad - rightZoneStart, sp(13f))
+        val iconRoom = if (showIcon) iconW + dp(6f) else 0f
+        if (label.isNotEmpty()) {
+            val room = gEnd - gStart - iconRoom
+            if (room > dp(20f)) {
+                text.typeface = if (st.bold == true) bold else medium
+                fitText(label, room, tsz)
+                text.color = alphaOf(textCol, a)
+                val lbl = TextUtils.ellipsize(label, text, room, TextUtils.TruncateAt.END)
+                val baseline = cy - (text.ascent() + text.descent()) / 2
+                if (swap) {
+                    text.textAlign = Paint.Align.RIGHT
+                    c.drawText(lbl, 0, lbl.length, gEnd - iconRoom, baseline, text)
+                } else {
+                    text.textAlign = Paint.Align.LEFT
+                    c.drawText(lbl, 0, lbl.length, gStart + iconRoom, baseline, text)
+                }
+                text.textAlign = Paint.Align.LEFT
+            }
+        }
+        if (value.isNotEmpty()) {
+            text.typeface = if (st.bold == false) medium else bold
+            fitText(value, vEnd - vStart, tsz)
             text.color = alphaOf(al.color, a)
-            text.textAlign = Paint.Align.RIGHT
-            val v = TextUtils.ellipsize(al.value, text, max(0f, r.right - pad - rightZoneStart), TextUtils.TruncateAt.END)
-            c.drawText(v, 0, v.length, r.right - pad, r.centerY() - (text.ascent() + text.descent()) / 2, text)
+            text.textAlign = if (swap) Paint.Align.LEFT else Paint.Align.RIGHT
+            val v = TextUtils.ellipsize(value, text, max(0f, vEnd - vStart), TextUtils.TruncateAt.END)
+            c.drawText(v, 0, v.length, if (swap) vStart else vEnd, cy - (text.ascent() + text.descent()) / 2, text)
             text.textAlign = Paint.Align.LEFT
         }
     }
