@@ -349,7 +349,7 @@ object SideArt {
         c.drawRoundRect(box2.left + inset, box2.bottom - inset - fh, box2.right - inset, box2.bottom - inset, w * 0.2f, w * 0.2f, fill)
     }
 
-    private val src = Rect()
+    private val src = android.graphics.Rect()
     private val bmpPaintF = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     /**
