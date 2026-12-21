@@ -456,42 +456,36 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     // ---------------------------------------------------------------- per-item preview
 
-    /** Shows one item on the island with its current style, for its settings page. */
+    /** Shows one item on the island with its current style, for its settings page. Every tap plays it again. */
     fun previewItem(key: String) {
+        val v = view ?: return
+        v.collapseForReplay()
+        main.removeCallbacks(endPreview)
+        main.postDelayed({ showPreview(key) }, 420L)
+    }
+
+    private fun showPreview(key: String) {
         val def = Items.byKey(key) ?: return
         if (def.alert) {
             val kind = def.kind ?: return
-            if (kind == AlertKind.UNLOCK) {
-                view?.showAlert(AlertInfo(AlertKind.UNLOCK, "Unlocked", "", Color.WHITE, item = key))
-                return
-            }
-            view?.showAlert(AlertInfo(kind, def.label, def.value, def.color, off = def.off, item = key))
+            view?.showAlert(AlertInfo(kind, def.label, def.value, def.color, item = key))
             return
         }
-        if (key == Prefs.MEDIA || key == Prefs.CHARGE_PILL) {
-            // These come from the phone itself; show a sample pill in their place.
-            view?.putLive(
-                LiveActivity(
-                    key = "nesos-preview", pkg = packageName, appName = def.title, title = def.value, icon = null,
-                    base = 0L, countDown = false, isTimer = true, isCall = false,
-                    progress = 0, progressMax = 0, indeterminate = false, intent = null,
-                    timeUnknown = true, color = def.color, glyph = def.glyph, item = key,
-                )
-            )
-        } else {
-            val timer = key != Prefs.LIVE_VOLUME && key != Prefs.LIVE_PROGRESS
-            view?.putLive(
-                LiveActivity(
-                    key = "nesos-preview", pkg = packageName, appName = def.title,
-                    title = if (key == Prefs.LIVE_SPEED || key == Prefs.LIVE_NAV) def.value else def.label, icon = null,
-                    base = System.currentTimeMillis() - 42_000L, countDown = false, isTimer = timer, isCall = false,
-                    progress = 6, progressMax = 10, indeterminate = false, intent = null,
-                    timeUnknown = key == Prefs.LIVE_SPEED || key == Prefs.LIVE_NAV,
-                    isRecord = key == Prefs.LIVE_RECORD || key == Prefs.LIVE_VOICE,
-                    color = def.color, glyph = def.glyph, item = key,
-                )
-            )
+        val timer = key != Prefs.LIVE_VOLUME && key != Prefs.LIVE_PROGRESS && key != Prefs.CHARGE_PILL
+        val title = when (key) {
+            Prefs.LIVE_SPEED, Prefs.LIVE_NAV, Prefs.MEDIA, Prefs.CHARGE_PILL -> def.value
+            else -> def.label
         }
+        view?.putLive(
+            LiveActivity(
+                key = "nesos-preview", pkg = packageName, appName = def.title, title = title, icon = null,
+                base = System.currentTimeMillis() - 42_000L, countDown = false, isTimer = timer, isCall = false,
+                progress = 6, progressMax = 10, indeterminate = false, intent = null,
+                timeUnknown = key == Prefs.LIVE_SPEED || key == Prefs.LIVE_NAV || key == Prefs.MEDIA,
+                isRecord = key == Prefs.LIVE_RECORD || key == Prefs.LIVE_VOICE,
+                color = def.color, glyph = def.glyph, item = key,
+            )
+        )
         main.removeCallbacks(endPreview)
         main.postDelayed(endPreview, 5000L)
     }

@@ -16,6 +16,15 @@ data class SideStyle(
     val effect: String? = null,
     val colorDay: Int? = null,
     val colorNight: Int? = null,
+    /** default | rounded | condensed | mono | serif */
+    val font: String? = null,
+    /** small | large */
+    val textSize: String? = null,
+    /** regular | medium | bold */
+    val weight: String? = null,
+    val caps: Boolean? = null,
+    /** Your own words, shown instead of the item's words or value. */
+    val text: String? = null,
 ) {
     val isDefault get() = this == SideStyle()
 }
@@ -36,7 +45,10 @@ data class ItemStyle(
 
 object ItemStyles {
     private const val PREFIX = "item_"
-    private val sideFields = listOf("variant", "motion", "speed", "iconStyle", "shape", "effect", "colorDay", "colorNight")
+    private val sideFields = listOf(
+        "variant", "motion", "speed", "iconStyle", "shape", "effect", "colorDay", "colorNight",
+        "font", "textSize", "weight", "caps", "text",
+    )
     val fields: List<String> = sideFields.map { "L_$it" } + sideFields.map { "R_$it" } + listOf("entry")
 
     private fun k(id: String, field: String) = "$PREFIX${id}_$field"
@@ -54,6 +66,11 @@ object ItemStyles {
             effect = s("${p}_effect"),
             colorDay = s("${p}_colorDay")?.toLongOrNull()?.toInt(),
             colorNight = s("${p}_colorNight")?.toLongOrNull()?.toInt(),
+            font = s("${p}_font"),
+            textSize = s("${p}_textSize"),
+            weight = s("${p}_weight"),
+            caps = s("${p}_caps")?.let { it == "true" },
+            text = s("${p}_text"),
         )
         return ItemStyle(left = side("L"), right = side("R"), entry = s("entry"))
     }
@@ -88,29 +105,46 @@ object ItemDefaults {
 
     fun isBattery(item: IslandItem?) = item?.kind in batteryKinds || item?.key == Prefs.CHARGE_PILL
 
+    /** Variants that show words or numbers (they get the Text options). */
+    val textVariants = setOf("label", "value", "percent", "number", "time", "iconlabel", "timer")
+
     fun variant(item: IslandItem?, right: Boolean): String = when {
         item == null -> if (right) "value" else "native"
+        item.key == Prefs.MEDIA -> "native"
+        item.key == Prefs.CHARGE_PILL -> if (right) "percent" else "native"
         !item.alert -> if (right) "timer" else "native"
         right -> if (isBattery(item)) "battery" else "value"
         else -> "native"
     }
 
-    /** Content variants offered for one side, as (variant, short name). */
-    fun variants(item: IslandItem, right: Boolean): List<Pair<String, String>> {
+    /** Icon variants for one side, as (variant, short name). */
+    fun iconVariants(item: IslandItem, right: Boolean): List<Pair<String, String>> {
         val g = item.glyph
-        if (!item.alert) {
-            return if (right) listOf("timer" to "Timer", "dot" to "Dot", "none" to "None")
-            else listOf("native" to "App icon", "glyph:$g" to "Icon", "ring:$g" to "Ring", "disc:$g" to "Disc", "none" to "None")
+        val glyphs = listOf("glyph:$g" to "Rounded", "glyph:$g@o" to "Outlined", "glyph:$g@s" to "Sharp", "ring:$g" to "Ring", "disc:$g" to "Disc")
+        return when {
+            item.key == Prefs.MEDIA -> if (right) listOf("native" to "Wave", "glyph:eq" to "Sound", "glyph:equalizer" to "Bars", "dot" to "Dot", "none" to "None")
+                else listOf("native" to "Album art") + glyphs + listOf("glyph:album" to "Album", "glyph:headphones" to "Headphones", "none" to "None")
+            item.key == Prefs.CHARGE_PILL -> if (right) listOf(
+                "battery" to "Battery", "battery_o" to "Outline", "battery_v" to "Vertical", "battery_vo" to "Outline", "none" to "None",
+            ) else listOf("native" to "Bolt") + glyphs + listOf("glyph:charging" to "Battery", "glyph:plug" to "Plug", "none" to "None")
+            !item.alert -> if (right) listOf("dot" to "Dot", "glyph:$g" to "Icon", "none" to "None")
+                else listOf("native" to "App icon") + glyphs + listOf("none" to "None")
+            right && isBattery(item) -> listOf(
+                "battery" to "Battery", "battery_o" to "Outline", "battery_v" to "Vertical", "battery_vo" to "Outline",
+                "glyph:$g" to "Icon", "none" to "None",
+            )
+            right -> listOf("glyph:$g" to "Icon", "glyph:$g@o" to "Outlined", "dot" to "Dot", "none" to "None")
+            else -> listOf("native" to "Auto") + glyphs + listOf("none" to "None")
         }
-        if (right) {
-            return if (isBattery(item)) listOf(
-                "battery_v" to "Vertical", "battery_vo" to "Outline", "battery" to "Battery", "battery_o" to "Outline",
-                "percent" to "50%", "number" to "50", "none" to "None",
-            ) else listOf("value" to "Value", "glyph:$g" to "Icon", "label" to "Words", "dot" to "Dot", "none" to "None")
-        }
-        return listOf(
-            "native" to "Auto", "glyph:$g" to "Icon", "ring:$g" to "Ring", "disc:$g" to "Disc",
-            "iconlabel" to "Icon + words", "label" to "Words", "none" to "None",
-        )
+    }
+
+    /** Text variants for one side. */
+    fun textVariants(item: IslandItem, right: Boolean): List<Pair<String, String>> = when {
+        item.key == Prefs.MEDIA -> if (right) listOf("time" to "Time left", "label" to "Song") else listOf("label" to "Song")
+        item.key == Prefs.CHARGE_PILL -> if (right) listOf("percent" to "50%", "number" to "50") else listOf("label" to "Words")
+        !item.alert -> if (right) listOf("timer" to "Timer", "label" to "Words") else listOf("iconlabel" to "Icon + words", "label" to "Words")
+        right && isBattery(item) -> listOf("percent" to "50%", "number" to "50", "value" to "Value", "label" to "Words")
+        right -> listOf("value" to "Value", "label" to "Words")
+        else -> listOf("iconlabel" to "Icon + words", "label" to "Words", "value" to "Value")
     }
 }

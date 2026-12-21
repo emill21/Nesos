@@ -185,11 +185,16 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             else if (live) (if (right) "timer" else "native") else (if (right) "value" else "native")
         val digits = value.filter { it.isDigit() }
         val level = digits.take(3).toIntOrNull() ?: -1
-        out.glyph = glyph
+        out.glyph = glyph.ifEmpty { item?.glyph ?: "" }
         out.text = ""
         out.level = level
         out.app = null
         when {
+            variant == "native" && live && right -> out.kind = "timer"
+            variant == "time" -> {
+                out.kind = "time"
+                out.text = value
+            }
             variant == "native" -> {
                 if (live) {
                     if (app != null) {
@@ -228,6 +233,17 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         out.iconStyle = st.iconStyle ?: "tonal"
         out.shape = st.shape ?: "squircle"
         out.effect = st.effect ?: "none"
+        out.font = st.font ?: "default"
+        out.textScale = when (st.textSize) {
+            "small" -> 0.86f
+            "large" -> 1.16f
+            else -> 1f
+        }
+        out.weight = st.weight ?: ""
+        if (out.kind == "label" || out.kind == "text" || out.kind == "iconlabel" || out.kind == "time") {
+            st.text?.let { out.text = it }
+            if (st.caps == true) out.text = out.text.uppercase()
+        }
         return out
     }
 
@@ -647,6 +663,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         evaluate()
     }
 
+    /** Takes down an alert or preview pill at once, so the next one plays from the start. */
+    fun collapseForReplay() {
+        main.removeCallbacks(clearTransient)
+        transient = null
+        live.remove("nesos-preview")
+        evaluate()
+    }
+
     /** Changes a pill that's already showing without moving it to the front (for values that tick, like speed). */
     fun updateLive(raw: LiveActivity) {
         if (!live.containsKey(raw.key)) {
@@ -929,18 +953,29 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun mediaWidthFor(m: MediaInfo): Float {
         val s = barH - dp(8f)
         val inset = (barH - s) / 2
+        val color = waveColor(m)
+        val ls = resolveSide(leftSpec, Prefs.MEDIA, false, color, m.title, "", "", null, false)
+        val rs = resolveSide(rightSpec, Prefs.MEDIA, true, color, m.title, "", "", null, false)
+        val leftW = if (ls.kind == "native") s else SideArt.width(ls, barH, dp(1f), text, sp(13f)) + dp(1f)
+        if (rs.kind != "native" && rs.kind != "time") {
+            return hug(inset + leftW, inset + dp(2f) + SideArt.width(rs, barH, dp(1f), text, sp(13f)))
+        }
+        if (rs.kind == "time") return hug(inset + leftW, inset + dp(2f) + boldWidth("-" + digitTemplate(formatTime(m.duration)), sp(11.5f)))
         val right = when {
             pillRight == "time" && m.duration > 0 -> inset + dp(2f) + boldWidth("-" + digitTemplate(formatTime(m.duration)), sp(11.5f))
             pillRight == "wave" && waveform -> inset + dp(2f) + dp(26f)
             else -> inset + s * 0.6f
         }
-        return hug(inset + s, right)
+        return hug(inset + leftW, right)
     }
 
     private fun batteryWidth(): Float {
-        val pad = pillPad(barH)
-        val icon = min(barH - dp(14f), dp(15f))
-        return hug(pad + icon * 0.7f, pad + boldWidth("100%", sp(12.5f)))
+        val inset = (barH - SideArt.tileSize(barH, dp(1f))) / 2 + dp(1f)
+        val lv = batteryLevel.coerceAtLeast(0)
+        val l = resolveSide(leftSpec, Prefs.CHARGE_PILL, false, GREEN, "Charging", "$lv%", "bolt", null, false)
+        val r = resolveSide(rightSpec, Prefs.CHARGE_PILL, true, GREEN, "Charging", "100%", "bolt", null, false)
+        if (l.kind == "native") l.kind = "glyph"
+        return hug(inset + SideArt.width(l, barH, dp(1f), text, sp(13f)), inset + SideArt.width(r, barH, dp(1f), text, sp(13f)))
     }
 
     private fun liveWidthFor(l: LiveActivity): Float {
@@ -952,8 +987,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             return hug(inset + s, inset + dp(4f) + boldWidth(txt, sp(12.5f)))
         }
         val color = liveColor(l)
-        val left = resolveSide(leftSpec, l.item, false, color, l.title, "", l.glyph, l.icon, true)
-        val right = resolveSide(rightSpec, l.item, true, color, l.title, "", l.glyph, null, true)
+        val left = resolveSide(leftSpec, l.item, false, color, l.title, l.title, l.glyph, l.icon, true)
+        val right = resolveSide(rightSpec, l.item, true, color, l.title, l.title, l.glyph, null, true)
         val inset = (h - SideArt.tileSize(h, dp(1f))) / 2
         val leftSide = inset + SideArt.width(left, h, dp(1f), text, sp(13f))
         val pad = pillPad(h)
@@ -2127,38 +2162,51 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val h = r.height()
         val s = h - dp(8f)
         val inset = (h - s) / 2
-        val icon = RectF(r.left + inset, r.centerY() - s / 2, r.left + inset + s, r.centerY() + s / 2)
-        drawMusicIcon(c, m, icon, s * 0.32f, a, allowSpin = true)
-        val right = r.right - inset - dp(2f)
-        when {
-            pillRight == "time" && m.duration > 0 -> {
-                text.typeface = bold
-                text.textSize = sp(11.5f)
-                text.fontFeatureSettings = "tnum"
-                text.color = alphaOf(waveColor(m), a)
-                text.textAlign = Paint.Align.RIGHT
-                c.drawText("-" + formatTime(m.duration - m.currentPosition()), right, r.centerY() - (text.ascent() + text.descent()) / 2, text)
-                text.textAlign = Paint.Align.LEFT
-                text.fontFeatureSettings = null
+        val color = waveColor(m)
+        val left = resolveSide(leftSpec, Prefs.MEDIA, false, color, m.title, "", "", null, false)
+        val right = resolveSide(rightSpec, Prefs.MEDIA, true, color, m.title, "", "", null, false)
+        if (left.kind == "native") {
+            val icon = RectF(r.left + inset, r.centerY() - s / 2, r.left + inset + s, r.centerY() + s / 2)
+            drawMusicIcon(c, m, icon, s * 0.32f, a, allowSpin = true)
+        } else drawSide(c, left, r.left + inset + dp(1f), r.centerY(), h, a, Prefs.MEDIA, false, null)
+        val rightEdge = r.right - inset - dp(2f)
+        when (right.kind) {
+            "native" -> when {
+                pillRight == "time" && m.duration > 0 -> drawMediaTime(c, m, rightEdge, r.centerY(), right.color, a)
+                pillRight == "wave" && waveform -> drawWave(c, rightEdge, r.centerY(), s * 0.8f, right.color, m.playing, a, compact = true)
+                !m.playing -> drawPause(c, rightEdge - s * 0.3f, r.centerY(), s * 0.28f, alphaOf(Color.WHITE, a * 0.8f))
+                else -> drawWave(c, rightEdge, r.centerY(), s * 0.8f, right.color, m.playing, a, compact = true)
             }
-            pillRight == "wave" && waveform -> drawWave(c, right, r.centerY(), s * 0.8f, waveColor(m), m.playing, a, compact = true)
-            !m.playing -> drawPause(c, right - s * 0.3f, r.centerY(), s * 0.28f, alphaOf(Color.WHITE, a * 0.8f))
+            "time" -> if (m.duration > 0) drawMediaTime(c, m, rightEdge, r.centerY(), right.color, a)
+            else -> {
+                val rw = SideArt.width(right, h, dp(1f), text, sp(13f))
+                drawSide(c, right, rightEdge - rw, r.centerY(), h, a, Prefs.MEDIA, true, null)
+            }
         }
+    }
+
+    private fun drawMediaTime(c: Canvas, m: MediaInfo, rightEdge: Float, cy: Float, color: Int, a: Float) {
+        text.typeface = bold
+        text.textSize = sp(11.5f)
+        text.fontFeatureSettings = "tnum"
+        text.color = alphaOf(color, a)
+        text.textAlign = Paint.Align.RIGHT
+        c.drawText("-" + formatTime(m.duration - m.currentPosition()), rightEdge, cy - (text.ascent() + text.descent()) / 2, text)
+        text.textAlign = Paint.Align.LEFT
+        text.fontFeatureSettings = null
     }
 
     private fun pillPad(h: Float) = max(dp(10f), (h - dp(16f)) / 2 + dp(4f))
 
     private fun drawBatteryPill(c: Canvas, r: RectF, level: Int, a: Float) {
         val h = r.height()
-        val pad = pillPad(h)
-        val icon = min(h - dp(14f), dp(15f))
-        drawBolt(c, RectF(r.left + pad, r.centerY() - icon / 2, r.left + pad + icon * 0.7f, r.centerY() + icon / 2), alphaOf(GREEN, a))
-        text.typeface = bold
-        text.textSize = sp(12.5f)
-        text.color = alphaOf(GREEN, a)
-        text.textAlign = Paint.Align.RIGHT
-        c.drawText("$level%", r.right - pad, r.centerY() - (text.ascent() + text.descent()) / 2, text)
-        text.textAlign = Paint.Align.LEFT
+        val inset = (h - SideArt.tileSize(h, dp(1f))) / 2 + dp(1f)
+        val left = resolveSide(leftSpec, Prefs.CHARGE_PILL, false, GREEN, "Charging", "$level%", "bolt", null, false)
+        val right = resolveSide(rightSpec, Prefs.CHARGE_PILL, true, GREEN, "Charging", "$level%", "bolt", null, false)
+        if (left.kind == "native") left.kind = "glyph"
+        drawSide(c, left, r.left + inset, r.centerY(), h, a, Prefs.CHARGE_PILL, false, null)
+        val rw = SideArt.width(right, h, dp(1f), text, sp(13f))
+        drawSide(c, right, r.right - inset - rw, r.centerY(), h, a, Prefs.CHARGE_PILL, true, null)
     }
 
     private fun liveColor(l: LiveActivity?): Int = when {
@@ -2180,8 +2228,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val h = r.height()
         val cy = r.centerY()
         val base = liveColor(l)
-        val left = resolveSide(leftSpec, l.item, false, base, l.title, "", l.glyph, l.icon, true)
-        val right = resolveSide(rightSpec, l.item, true, base, l.title, "", l.glyph, null, true)
+        val left = resolveSide(leftSpec, l.item, false, base, l.title, l.title, l.glyph, l.icon, true)
+        val right = resolveSide(rightSpec, l.item, true, base, l.title, l.title, l.glyph, null, true)
         val inset = (h - SideArt.tileSize(h, dp(1f))) / 2 + dp(1f)
         drawSide(c, left, r.left + inset, cy, h, a, l.item, false, null)
         if (right.kind != "timer") {
@@ -2355,10 +2403,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val inset = (h - SideArt.tileSize(h, dp(1f))) / 2 + dp(1f)
         val l = resolveSide(leftSpec, al.item, false, al.color, al.label, al.value, al.glyph, null, false)
         val rs = resolveSide(rightSpec, al.item, true, al.color, al.label, al.value, al.glyph, null, false)
-        val native: (Canvas, Float, Float, Float, Int) -> Unit = { cv, x, y, size, col ->
-            val w = drawAlertIcon(cv, al.kind, x, y, size, col, a, transientAt)
-            if (al.off) Glyphs.slash(cv, x, y, max(size, w), col, alphaOf(islandColor, a))
-        }
+        // Detailed icons everywhere; only the unlock padlock keeps its own animation.
+        val native: ((Canvas, Float, Float, Float, Int) -> Unit)? = if (al.kind == AlertKind.UNLOCK) { cv, x, y, size, col ->
+            drawAlertIcon(cv, al.kind, x, y, size, col, a, transientAt)
+            Unit
+        } else null
         drawSide(c, l, r.left + inset, cy, h, a, al.item, false, native)
         val rw = SideArt.width(rs, h, dp(1f), text, sp(13f))
         drawSide(c, rs, r.right - inset - rw, cy, h, a, al.item, true, native)
@@ -2368,76 +2417,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun drawEntry(c: Canvas, isl: RectF, r: Float, a: Float): Boolean {
         val p = (now() - entryAt) / 900f
         if (p < 0f) return true
-        if (p > 1f) {
+        if (p > 1f || entryStyle == "none") {
             entryAt = 0
             return false
         }
-        val e = 1f - (1f - p) * (1f - p)
-        val fade = (1f - p) * a
-        val col = entryColor
-        when (entryStyle) {
-            "radar" -> for (k in 0..1) {
-                val q = (p - k * 0.25f).coerceIn(0f, 1f)
-                if (q <= 0f) continue
-                val g = dp(16f) * (1f - (1f - q) * (1f - q))
-                tmp.set(isl)
-                tmp.inset(-g, -g)
-                strokePaint.strokeWidth = dp(2f) * (1f - q) + dp(0.5f)
-                strokePaint.color = alphaOf(col, 0.7f * (1f - q) * a)
-                c.drawRoundRect(tmp, r + g, r + g, strokePaint)
-            }
-            "halo" -> {
-                val blur = dp(10f)
-                if (glowBlur != blur) {
-                    glowBlur = blur
-                    glowPaint.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
-                }
-                val g = dp(4f) * e
-                tmp.set(isl)
-                tmp.inset(-g, -g)
-                glowPaint.color = alphaOf(col, 0.75f * sin(PI * p).toFloat() * a)
-                c.drawRoundRect(tmp, r + g, r + g, glowPaint)
-            }
-            "wavy" -> {
-                val g = dp(10f) * e
-                strokePaint.strokeWidth = dp(1.6f)
-                strokePaint.color = alphaOf(col, 0.8f * fade)
-                entryPath.reset()
-                val n = 64
-                for (i in 0..n) {
-                    val ang = 2 * PI * i / n
-                    val wob = dp(2.5f) * sin(ang * 10 + p * 12).toFloat()
-                    val px = isl.centerX() + cos(ang).toFloat() * (isl.width() / 2 + g + wob)
-                    val py = isl.centerY() + sin(ang).toFloat() * (isl.height() / 2 + g + wob)
-                    if (i == 0) entryPath.moveTo(px, py) else entryPath.lineTo(px, py)
-                }
-                entryPath.close()
-                c.drawPath(entryPath, strokePaint)
-            }
-            "sprinkles" -> for (i in 0 until 14) {
-                val ang = 2 * PI * i / 14 + i * 0.37
-                val dist = dp(6f) + dp(22f) * e
-                val px = isl.centerX() + cos(ang).toFloat() * (isl.width() / 2 + dist * 0.6f)
-                val py = isl.centerY() + sin(ang).toFloat() * (isl.height() / 2 + dist * 0.45f)
-                fill.color = alphaOf(if (i % 3 == 0) Color.WHITE else col, fade)
-                c.drawCircle(px, py, dp(1.4f) + dp(0.8f) * (i % 2), fill)
-            }
-            "pixels" -> for (i in 0 until 22) {
-                val ang = 2 * PI * i / 22
-                val jitter = ((i * 37) % 11) / 11f
-                val dist = dp(3f) + dp(14f) * e * (0.5f + jitter)
-                val px = isl.centerX() + cos(ang).toFloat() * (isl.width() / 2 + dist)
-                val py = isl.centerY() + sin(ang).toFloat() * (isl.height() / 2 + dist * 0.6f)
-                val sz = dp(2.2f)
-                val blink = if (((now() / 60) + i) % 3 == 0L) 0.4f else 1f
-                fill.color = alphaOf(col, fade * blink)
-                c.drawRect(px - sz / 2, py - sz / 2, px + sz / 2, py + sz / 2, fill)
-            }
-            else -> {
-                entryAt = 0
-                return false
-            }
-        }
+        EntryArt.draw(c, entryStyle, isl, r, entryColor, p, a, dp(1f), now())
         return true
     }
 

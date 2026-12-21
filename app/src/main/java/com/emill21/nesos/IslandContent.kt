@@ -94,6 +94,34 @@ class SideSpec {
     var iconStyle = "tonal"
     var shape = "squircle"
     var effect = "none"
+    /** default | condensed | mono | serif | casual | cursive */
+    var font = "default"
+    var textScale = 1f
+    /** regular | medium | bold, or "" for the kind's own weight. */
+    var weight = ""
+}
+
+/** Text faces for side content. */
+object Faces {
+    private val cache = HashMap<String, android.graphics.Typeface>()
+
+    fun get(font: String, weight: String): android.graphics.Typeface = cache.getOrPut("$font/$weight") {
+        val family = when (font) {
+            "condensed" -> "sans-serif-condensed"
+            "mono" -> "monospace"
+            "serif" -> "serif"
+            "casual" -> "casual"
+            "cursive" -> "cursive"
+            else -> "sans-serif"
+        }
+        val base = android.graphics.Typeface.create(family, android.graphics.Typeface.NORMAL)
+        val w = when (weight) {
+            "regular" -> 400
+            "medium" -> 500
+            else -> 700
+        }
+        android.graphics.Typeface.create(base, w, false)
+    }
 }
 
 /** Draws side content; shared by the island and the editor preview so they match. */
@@ -124,11 +152,11 @@ object SideArt {
             "battery_o" -> ts * 1.05f
             "battery_v", "battery_vo" -> ts * 0.62f
             "label", "text" -> {
-                tp.textSize = textSize
+                setText(tp, s, textSize, s.kind == "text")
                 tp.measureText(s.text)
             }
             "iconlabel" -> {
-                tp.textSize = textSize
+                setText(tp, s, textSize, false)
                 ts + 6f * d + tp.measureText(s.text)
             }
             else -> 0f
@@ -183,7 +211,7 @@ object SideArt {
             "glyph" -> Glyphs.draw(c, s.glyph, ix, cy, iconSize, iconCol)
             "iconlabel" -> {
                 Glyphs.draw(c, s.glyph, ix, cy, iconSize, iconCol)
-                drawText(c, s.text, x + ts + 6f * d, cy, tp, textSize, withAlpha(Color.WHITE, a), false)
+                drawText(c, s, x + ts + 6f * d, cy, tp, textSize, withAlpha(Color.WHITE, a), false)
             }
             "app" -> {
                 val bmp = s.app
@@ -218,7 +246,7 @@ object SideArt {
             "battery_o" -> drawBattery(c, x + ts * 0.5f, cy, ts * 0.9f, ts * 0.46f, s.level, withAlpha(color, a), a, outline = true, d = d)
             "battery_v" -> drawBatteryV(c, x + ts * 0.31f, cy, ts * 0.5f, ts * 0.86f, s.level, withAlpha(color, a), outline = false, d = d)
             "battery_vo" -> drawBatteryV(c, x + ts * 0.31f, cy, ts * 0.5f, ts * 0.86f, s.level, withAlpha(color, a), outline = true, d = d)
-            "label", "text" -> drawText(c, s.text, x, cy, tp, textSize, withAlpha(if (s.kind == "label") Color.WHITE else color, a), true)
+            "label", "text" -> drawText(c, s, x, cy, tp, textSize, withAlpha(if (s.kind == "label") Color.WHITE else color, a), s.kind == "text")
             "dot" -> {
                 fill.color = withAlpha(color, a)
                 c.drawCircle(x + 4f * d, cy, 4f * d, fill)
@@ -226,15 +254,19 @@ object SideArt {
         }
     }
 
-    private fun drawText(c: Canvas, t: String, x: Float, cy: Float, tp: TextPaint, size: Float, color: Int, bold: Boolean) {
-        tp.textSize = size
-        tp.color = color
+    private fun setText(tp: TextPaint, s: SideSpec, size: Float, bold: Boolean) {
+        tp.textSize = size * s.textScale
         tp.isFakeBoldText = false
+        tp.fontFeatureSettings = null
+        tp.typeface = Faces.get(s.font, s.weight.ifEmpty { if (bold) "bold" else "medium" })
+    }
+
+    private fun drawText(c: Canvas, s: SideSpec, x: Float, cy: Float, tp: TextPaint, size: Float, color: Int, bold: Boolean) {
+        setText(tp, s, size, bold)
+        tp.color = color
         val old = tp.textAlign
         tp.textAlign = Paint.Align.LEFT
-        tp.typeface = if (bold) android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
-        else android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-        c.drawText(t, x, cy - (tp.ascent() + tp.descent()) / 2, tp)
+        c.drawText(s.text, x, cy - (tp.ascent() + tp.descent()) / 2, tp)
         tp.textAlign = old
     }
 
@@ -317,6 +349,84 @@ object SideArt {
                     fill.color = withAlpha(color, a * (0.4f + 0.6f * tw))
                     c.drawCircle(px, py, (0.9f + 0.7f * tw) * d, fill)
                 }
+            }
+        }
+    }
+}
+
+
+/** Entry animations played around the island as something arrives. Shared by the island and the editor preview. */
+object EntryArt {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var glowBlur = 0f
+    private val path = Path()
+    private val tmp = RectF()
+
+    private fun withAlpha(c: Int, a: Float) = (c and 0x00FFFFFF) or ((255 * a.coerceIn(0f, 1f)).toInt() shl 24)
+
+    /** Draws [style] at progress [p] (0→1) around [isl] with corner [r]. */
+    fun draw(c: Canvas, style: String, isl: RectF, r: Float, color: Int, p: Float, a: Float, d: Float, now: Long) {
+        val e = 1f - (1f - p) * (1f - p)
+        val fade = (1f - p) * a
+        when (style) {
+            "radar" -> for (k in 0..1) {
+                val q = (p - k * 0.25f).coerceIn(0f, 1f)
+                if (q <= 0f) continue
+                val g = 16f * d * (1f - (1f - q) * (1f - q))
+                tmp.set(isl)
+                tmp.inset(-g, -g)
+                stroke.strokeWidth = 2f * d * (1f - q) + 0.5f * d
+                stroke.color = withAlpha(color, 0.7f * (1f - q) * a)
+                c.drawRoundRect(tmp, r + g, r + g, stroke)
+            }
+            "halo" -> {
+                val blur = 10f * d
+                if (glowBlur != blur) {
+                    glowBlur = blur
+                    glow.maskFilter = android.graphics.BlurMaskFilter(blur, android.graphics.BlurMaskFilter.Blur.NORMAL)
+                }
+                val g = 4f * d * e
+                tmp.set(isl)
+                tmp.inset(-g, -g)
+                glow.color = withAlpha(color, 0.75f * sin(PI * p).toFloat() * a)
+                c.drawRoundRect(tmp, r + g, r + g, glow)
+            }
+            "wavy" -> {
+                val g = 10f * d * e
+                stroke.strokeWidth = 1.6f * d
+                stroke.color = withAlpha(color, 0.8f * fade)
+                path.reset()
+                val n = 64
+                for (i in 0..n) {
+                    val ang = 2 * PI * i / n
+                    val wob = 2.5f * d * sin(ang * 10 + p * 12).toFloat()
+                    val px = isl.centerX() + cos(ang).toFloat() * (isl.width() / 2 + g + wob)
+                    val py = isl.centerY() + sin(ang).toFloat() * (isl.height() / 2 + g + wob)
+                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                }
+                path.close()
+                c.drawPath(path, stroke)
+            }
+            "sprinkles" -> for (i in 0 until 14) {
+                val ang = 2 * PI * i / 14 + i * 0.37
+                val dist = 6f * d + 22f * d * e
+                val px = isl.centerX() + cos(ang).toFloat() * (isl.width() / 2 + dist * 0.6f)
+                val py = isl.centerY() + sin(ang).toFloat() * (isl.height() / 2 + dist * 0.45f)
+                fill.color = withAlpha(if (i % 3 == 0) Color.WHITE else color, fade)
+                c.drawCircle(px, py, 1.4f * d + 0.8f * d * (i % 2), fill)
+            }
+            "pixels" -> for (i in 0 until 22) {
+                val ang = 2 * PI * i / 22
+                val jitter = ((i * 37) % 11) / 11f
+                val dist = 3f * d + 14f * d * e * (0.5f + jitter)
+                val px = isl.centerX() + cos(ang).toFloat() * (isl.width() / 2 + dist)
+                val py = isl.centerY() + sin(ang).toFloat() * (isl.height() / 2 + dist * 0.6f)
+                val sz = 2.2f * d
+                val blink = if (((now / 60) + i) % 3 == 0L) 0.4f else 1f
+                fill.color = withAlpha(color, fade * blink)
+                c.drawRect(px - sz / 2, py - sz / 2, px + sz / 2, py + sz / 2, fill)
             }
         }
     }

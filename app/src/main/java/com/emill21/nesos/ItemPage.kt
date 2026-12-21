@@ -7,7 +7,10 @@ package com.emill21.nesos
 
 import android.text.TextPaint
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -57,6 +60,8 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Texture
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.FormatBold
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Waves
@@ -131,7 +136,19 @@ private fun previewSpec(item: IslandItem, st: SideStyle, right: Boolean, night: 
     out.glyph = item.glyph
     out.level = level
     when {
+        variant == "native" && item.key == Prefs.MEDIA && !right -> {
+            out.kind = "disc"
+            out.glyph = "music"
+        }
+        variant == "native" && item.key == Prefs.MEDIA && right -> {
+            out.kind = "glyph"
+            out.glyph = "equalizer"
+        }
         variant == "native" -> out.kind = "glyph"
+        variant == "time" -> {
+            out.kind = "text"
+            out.text = "-" + item.value
+        }
         variant.startsWith("glyph:") || variant.startsWith("ring:") || variant.startsWith("disc:") -> {
             out.kind = variant.substringBefore(':')
             out.glyph = variant.substringAfter(':')
@@ -166,6 +183,17 @@ private fun previewSpec(item: IslandItem, st: SideStyle, right: Boolean, night: 
     out.iconStyle = st.iconStyle ?: "tonal"
     out.shape = st.shape ?: "squircle"
     out.effect = st.effect ?: "none"
+    out.font = st.font ?: "default"
+    out.textScale = when (st.textSize) {
+        "small" -> 0.86f
+        "large" -> 1.16f
+        else -> 1f
+    }
+    out.weight = st.weight ?: ""
+    if (out.kind == "label" || out.kind == "text" || out.kind == "iconlabel") {
+        st.text?.let { out.text = it }
+        if (st.caps == true) out.text = out.text.uppercase()
+    }
     return out
 }
 
@@ -206,16 +234,28 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
     var night by remember { mutableStateOf(systemNight) }
     var right by remember { mutableStateOf(false) }
     var enabled by remember { mutableStateOf(Prefs.bool(ctx, key)) }
-    val ownPill = !item.alert && (key == Prefs.MEDIA || key == Prefs.CHARGE_PILL)
+    val ownPill = false
     val pager = rememberPagerState(pageCount = { 4 })
     val onEntry = pager.currentPage == 3
     val p = if (right) "R" else "L"
     val side = style.side(right)
 
-    // Replays the slide-in whenever something changes.
+    // Every change replays the whole arrival in the preview: the island opens, the entry
+    // animation plays and each side slides in. Effects keep moving after.
     val slide = remember { Animatable(1f) }
+    val open = remember { Animatable(1f) }
+    val entry = remember { Animatable(1f) }
+    var frame by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) withFrameMillis { frame = it }
+    }
     LaunchedEffect(tick, right) {
         slide.snapTo(0f)
+        open.snapTo(0f)
+        entry.snapTo(0f)
+        launch { open.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 320f)) }
+        launch { entry.animateTo(1f, tween(900)) }
+        kotlinx.coroutines.delay(140)
         val sp = (side.speed ?: 1f).coerceIn(0.2f, 4f)
         slide.animateTo(1f, tween((420 / sp).toInt()))
     }
@@ -278,7 +318,7 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
                 ) {
                     SideButton("L", !right && !onEntry, night) { pickSide(false) }
                     Box(Modifier.weight(1f).height(120.dp), contentAlignment = Alignment.Center) {
-                        IslandPreview(item, style, night, slide.value, ownPill)
+                        IslandPreview(item, style, night, slide.value, open.value, entry.value, frame)
                         // Which part you're editing.
                         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp)) {
                             if (onEntry) {
@@ -423,12 +463,13 @@ private fun TabPill(icon: ImageVector, desc: String, selected: Boolean, modifier
     }
 }
 
-/** The island as it will look, with both sides. */
+/** The island as it will look, with both sides, opening and playing its entry animation. */
 @Composable
-private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, slide: Float, ownPill: Boolean) {
+private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, slide: Float, open: Float, entry: Float, frame: Long) {
     val l = previewSpec(item, style.left, false, night)
     val r = previewSpec(item, style.right, true, night)
-    Canvas(Modifier.fillMaxWidth().height(60.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(100.dp)) {
+        @Suppress("UNUSED_EXPRESSION") frame // redraw every frame so effects move
         val h = 34.dp.toPx()
         val d = density
         val ts = 13f * d
@@ -437,22 +478,44 @@ private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, sl
         val inset = (h - SideArt.tileSize(h, d)) / 2 + 1f * d
         val gap = 16.dp.toPx()
         val half = maxOf(gap + inset + maxOf(lw, rw), 44.dp.toPx())
-        val w = minOf(half * 2, size.width)
+        val fullW = minOf(half * 2, size.width)
+        val idleW = 80.dp.toPx()
+        val w = (idleW + (fullW - idleW) * open).coerceAtLeast(h * 0.8f)
+        val hh = h * (0.88f + 0.12f * open.coerceIn(0f, 1.3f))
         val left = (size.width - w) / 2
-        val top = (size.height - h) / 2
+        val top = (size.height - hh) / 2
         val cy = size.height / 2
-        drawRoundRect(Color.Black, Offset(left, top), Size(w, h), CornerRadius(h / 2))
+        val now = System.currentTimeMillis()
+        val entryStyle = style.entry ?: "none"
+        if (entryStyle != "none" && entry < 1f) {
+            drawIntoCanvas {
+                EntryArt.draw(
+                    it.nativeCanvas, entryStyle, android.graphics.RectF(left, top, left + w, top + hh), hh / 2,
+                    l.color, entry, 1f, d, now,
+                )
+            }
+        }
+        drawRoundRect(Color.Black, Offset(left, top), Size(w, hh), CornerRadius(hh / 2))
         val e = 1f - (1f - slide) * (1f - slide) * (1f - slide)
         val motionL = style.left.motion ?: "motion"
         val motionR = style.right.motion ?: "motion"
-        if (ownPill) {
-            drawSpec(l, left + inset + lw / 2, cy, h)
-            drawSpec(r, left + w - inset - rw / 2, cy, h)
-        } else {
-            val dxL = if (motionL == "motion") (1f - e) * 10f * d else 0f
-            val dxR = if (motionR == "motion") -(1f - e) * 10f * d else 0f
-            drawSpec(l, left + inset + lw / 2 + dxL, cy, h, if (motionL == "still") 1f else e)
-            drawSpec(r, left + w - inset - rw / 2 + dxR, cy, h, if (motionR == "still") 1f else e)
+        fun place(spec: SideSpec, cx: Float, motion: String, dir: Float, sw: Float) {
+            val a = if (motion == "still") 1f else e
+            val dx = if (motion == "motion") dir * (1f - e) * 10f * d else 0f
+            if (motion == "cross") {
+                val sc = 0.55f + 0.45f * e
+                drawIntoCanvas { cv ->
+                    cv.nativeCanvas.save()
+                    cv.nativeCanvas.scale(sc, sc, cx, cy)
+                    SideArt.draw(cv.nativeCanvas, spec, cx - sw / 2, cy, h, d, previewText, ts, a, now)
+                    cv.nativeCanvas.restore()
+                }
+            } else drawSpec(spec, cx + dx, cy, h, a)
+        }
+        // Content shows once the island has mostly opened, like on the phone.
+        if (open > 0.55f) {
+            place(l, left + inset + lw / 2, motionL, 1f, lw)
+            place(r, left + w - inset - rw / 2, motionR, -1f, rw)
         }
     }
 }
@@ -561,31 +624,54 @@ private fun ContentTab(
     var grid by remember { mutableStateOf(false) }
     val defaultVariant = ItemDefaults.variant(item, right)
     val current = side.variant ?: defaultVariant
-    val options = ItemDefaults.variants(item, right).toMutableList()
-    if (grid && !(right && !item.alert)) {
+    val icons = ItemDefaults.iconVariants(item, right).toMutableList()
+    if (grid) {
         // List mode: every icon too.
-        Glyphs.all.forEach { (g, name) -> if (options.none { it.first == "glyph:$g" }) options.add("glyph:$g" to name) }
+        Glyphs.all.forEach { (g, name) -> if (icons.none { it.first == "glyph:$g" }) icons.add("glyph:$g" to name) }
     }
+    val texts = ItemDefaults.textVariants(item, right)
     val changed = side.variant != null || side.motion != null || side.speed != null
     SectionHead("Content variant") {
         LinkText(if (grid) "Row" else "List") { grid = !grid }
         if (changed) LinkText("Reset") { resetContent() }
     }
-    ChoiceStrip(grid) {
-        options.forEach { (v, _) ->
-            RoundChoice(v == current, null, { set("${p}_variant", if (v == defaultVariant) null else v) }) {
-                val spec = previewSpec(item, side, right, night, v)
-                Canvas(Modifier.size(46.dp)) {
-                    if (spec.kind == "none") {
-                        drawLine(
-                            Color.Gray, Offset(size.width * 0.3f, size.height * 0.3f),
-                            Offset(size.width * 0.7f, size.height * 0.7f), 3f * density,
-                        )
-                    } else drawSpec(spec, size.width / 2, size.height / 2, size.height)
-                }
+    val pick: (String) -> Unit = { v -> set("${p}_variant", if (v == defaultVariant) null else v) }
+    val variantArt: @Composable (String) -> Unit = { v ->
+        val spec = previewSpec(item, side, right, night, v)
+        Canvas(Modifier.size(46.dp)) {
+            if (spec.kind == "none") {
+                drawLine(
+                    Color.Gray, Offset(size.width * 0.3f, size.height * 0.3f),
+                    Offset(size.width * 0.7f, size.height * 0.7f), 3f * density,
+                )
+            } else {
+                // Text is shrunk to fit the circle.
+                val w = SideArt.width(spec, size.height, density, previewText, 13f * density)
+                if (w > size.width) spec.textScale *= size.width / w
+                drawSpec(spec, size.width / 2, size.height / 2, size.height)
             }
         }
     }
+    if (grid) {
+        Text("Icons", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+        ChoiceStrip(true) { icons.forEach { (v, _) -> RoundChoice(v == current, null, { pick(v) }) { variantArt(v) } } }
+        androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 6.dp))
+        Text("Text", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
+        ChoiceStrip(true) { texts.forEach { (v, _) -> RoundChoice(v == current, null, { pick(v) }) { variantArt(v) } } }
+    } else {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            icons.forEach { (v, _) -> RoundChoice(v == current, null, { pick(v) }) { variantArt(v) } }
+            // Icons | words and numbers.
+            Box(Modifier.width(2.dp).height(48.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape))
+            texts.forEach { (v, _) -> RoundChoice(v == current, null, { pick(v) }) { variantArt(v) } }
+        }
+    }
+
+    if (current in ItemDefaults.textVariants) TextOptions(item, side, right, current, set, p)
 
     SectionHead("Content animation")
     val anims = mutableListOf<Triple<String?, String, ImageVector>>(
@@ -764,4 +850,81 @@ private fun EntryTab(entry: String?, onPick: (String?) -> Unit) {
         }
     }
     Hint("Plays around the island as it opens. Tap Show event to see it for real.", Modifier.padding(8.dp))
+}
+
+
+// ---------------------------------------------------------------- Text options
+
+private val fonts = listOf("default" to "Default", "condensed" to "Condensed", "mono" to "Mono", "serif" to "Serif", "casual" to "Casual", "cursive" to "Cursive")
+
+@Composable
+private fun TextOptions(item: IslandItem, side: SideStyle, right: Boolean, current: String, set: (String, String?) -> Unit, p: String) {
+    SectionHead("Text")
+    Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Font", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val now = side.font ?: "default"
+                fonts.forEach { (f, name) ->
+                    RoundChoice(f == now, name, { set("${p}_font", if (f == "default") null else f) }) {
+                        Canvas(Modifier.size(46.dp)) {
+                            drawIntoCanvas {
+                                previewText.typeface = Faces.get(f, "bold")
+                                previewText.textSize = 22f * density
+                                previewText.color = android.graphics.Color.WHITE
+                                previewText.textAlign = android.graphics.Paint.Align.CENTER
+                                it.nativeCanvas.drawText("Aa", size.width / 2, size.height / 2 - (previewText.ascent() + previewText.descent()) / 2, previewText)
+                                previewText.textAlign = android.graphics.Paint.Align.LEFT
+                            }
+                        }
+                    }
+                }
+            }
+            Text("Size", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp))
+            Box(Modifier.padding(horizontal = 10.dp)) {
+                Segmented(
+                    listOf(
+                        Triple<String?, String, ImageVector>("small", "Small", Icons.Rounded.TextFields),
+                        Triple(null, "Medium", Icons.Rounded.TextFields),
+                        Triple("large", "Large", Icons.Rounded.TextFields),
+                    ),
+                    side.textSize,
+                ) { set("${p}_textSize", it) }
+            }
+            Text("Weight", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp))
+            Box(Modifier.padding(horizontal = 10.dp)) {
+                Segmented(
+                    listOf(
+                        Triple<String?, String, ImageVector>("regular", "Regular", Icons.Rounded.FormatBold),
+                        Triple("medium", "Medium", Icons.Rounded.FormatBold),
+                        Triple(null, "Bold", Icons.Rounded.FormatBold),
+                    ),
+                    side.weight,
+                ) { set("${p}_weight", it) }
+            }
+            Row(
+                Modifier.fillMaxWidth().clickable { set("${p}_caps", if (side.caps == true) null else "true") }.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("All caps", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                CheckSwitch(checked = side.caps == true, onCheckedChange = { set("${p}_caps", if (it) "true" else null) })
+            }
+            val ctx = LocalContext.current
+            var custom by remember(side.text) { mutableStateOf(side.text ?: "") }
+            androidx.compose.material3.OutlinedTextField(
+                value = custom,
+                onValueChange = {
+                    custom = it.take(24)
+                    ItemStyles.set(ctx, item.key, "${p}_text", custom.trim().ifEmpty { null })
+                },
+                label = { Text("Your own words") },
+                placeholder = { Text(if (current == "label" || current == "iconlabel") item.label else item.value.ifEmpty { item.label }) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+            )
+        }
+    }
 }
