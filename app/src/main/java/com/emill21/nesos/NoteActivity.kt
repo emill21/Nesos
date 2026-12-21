@@ -95,6 +95,9 @@ class NoteActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
 
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
+        }
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
         val geo = IslandService.instance?.noteGeometry()
@@ -120,6 +123,9 @@ class NoteActivity : ComponentActivity() {
 
     @Suppress("DEPRECATION")
     override fun finish() {
+        if (Build.VERSION.SDK_INT >= 34) {
+            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        }
         super.finish()
         // The card already shrank back into the island; no window animation on top.
         overridePendingTransition(0, 0)
@@ -160,6 +166,8 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
     var contentH by remember { mutableFloatStateOf(with(density) { 250.dp.toPx() }) }
     val progress = remember { Animatable(0f) }
     var closing by remember { mutableStateOf(false) }
+    var gone by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
 
     var text by remember { mutableStateOf("") }
     var since by remember { mutableLongStateOf(VoiceNoteService.recordingSince()) }
@@ -174,6 +182,16 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
             keyboard?.hide()
             scope.launch {
                 progress.animateTo(0f, spring(dampingRatio = 1f, stiffness = 420f))
+                // Hand back to the island right where the card ended, and make this window
+                // fully see-through before it closes, so no closing animation can be seen.
+                gone = true
+                IslandService.instance?.setNoteOpen(false)
+                if (saved) {
+                    val svc = IslandService.instance
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ svc?.noteSaved() }, 160L)
+                }
+                androidx.compose.runtime.withFrameNanos { }
+                androidx.compose.runtime.withFrameNanos { }
                 onClosed()
             }
         }
@@ -221,8 +239,8 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
             VoiceNoteService.stopNow()
         } else if (text.isNotBlank()) {
             val t = System.currentTimeMillis()
-            // The card shrinking back into the island is the "saved" cue; no extra pill afterwards.
             NotesStore.add(ctx, Note(id = t, created = t, text = text.trim()))
+            saved = true
         }
         close()
     }
@@ -239,6 +257,7 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
     val dark = if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(ctx) else darkColorScheme()
     val noRipple = remember { MutableInteractionSource() }
 
+    if (gone) return
     Box(
         Modifier
             .fillMaxSize()
