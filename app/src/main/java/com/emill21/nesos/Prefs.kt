@@ -48,6 +48,8 @@ object Prefs {
     const val CHARGE_SWEEP = "charge_sweep"
     const val CHARGE_ANIM = "charge_anim"
     const val APP_GLOW = "app_glow"
+    const val PET = "pet"
+    const val PET_KIND = "pet_kind"               // cat | bunny | blob | ghost
     const val SCREEN_TIME = "screen_time"
     const val SCREEN_TIME_MIN = "screen_time_min"         // sweep | glow | rings | sparks | fill
     const val UNLOCK_ANIM = "unlock_anim"
@@ -179,7 +181,7 @@ object Prefs {
         NOTIFICATIONS to true, NOTIF_TEXT to true, NOTIF_APPNAME to true, NOTIF_AVATARS to true, NOTIF_SILENT to false,
         RESPECT_DND to true, PRIVATE_LOCK to true,
         LIVE_TIMERS to true, LIVE_PROGRESS to true, LIVE_FIRST to true, HIDE_SYSTEM_CHIP to true,
-        LIVE_NAV to true, SCREEN_TIME to false, APP_GLOW to true, SWIPE_SKIP to true, TOGGLES_DRAWER to true, LIVE_CALLS to true, LIVE_RECORD to true, COUNTDOWN_ON to false, WEATHER_ON to false, RAIN_ALERT to true,
+        LIVE_NAV to true, PET to false, SCREEN_TIME to false, APP_GLOW to true, SWIPE_SKIP to true, TOGGLES_DRAWER to true, LIVE_CALLS to true, LIVE_RECORD to true, COUNTDOWN_ON to false, WEATHER_ON to false, RAIN_ALERT to true,
         PRIVACY_DOTS to true, LYRICS to true, PLAYER_ACTIONS to true, OUTPUT_CHIP to true,
         CHARGE_ALERT to true, UNPLUG_ALERT to false, FULL_ALERT to true, LOW_BATTERY to true, CHARGE_PILL to false,
         BATTERY_DETAILS to true,
@@ -212,7 +214,7 @@ object Prefs {
         ANIM_STYLE to "smooth", CONTENT_ANIM to "fade",
         WAVE_STYLE to "bars", TAP_MUSIC to "player",
         TEMP_UNIT to "f",
-        HAPTIC_STRENGTH to "light", LONG_PRESS to "note", MEDIA_LONG_PRESS to "app", CHARGE_ANIM to "sweep", SCREEN_TIME_MIN to "30", DOUBLE_TAP to "none",
+        HAPTIC_STRENGTH to "light", LONG_PRESS to "note", MEDIA_LONG_PRESS to "app", CHARGE_ANIM to "sweep", PET_KIND to "cat", SCREEN_TIME_MIN to "30", DOUBLE_TAP to "none",
     )
 
     fun sp(c: Context): SharedPreferences = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)

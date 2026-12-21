@@ -648,6 +648,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         accentPref = Prefs.str(c, Prefs.ACCENT)
         cardShadow = Prefs.bool(c, Prefs.CARD_SHADOW)
         idleShows = Prefs.str(c, Prefs.IDLE_SHOWS)
+        pet = Prefs.bool(c, Prefs.PET)
+        petKind = Prefs.str(c, Prefs.PET_KIND)
         playerBg = Prefs.str(c, Prefs.PLAYER_BG)
         playerVolume = Prefs.bool(c, Prefs.PLAYER_VOLUME)
         playerQueue = Prefs.bool(c, Prefs.PLAYER_QUEUE)
@@ -1166,7 +1168,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
         val list = persistentList()
         val prim = list.firstOrNull()
-            ?: return Shape(Kind.IDLE, pill(idleW), barH, barH / 2, if (hideIdle) 0f else 1f, null)
+            ?: return Shape(
+                Kind.IDLE, pill(idleW) + if (pet) petRoom() * 2 else 0f, barH, barH / 2,
+                if (hideIdle && !pet) 0f else 1f, null,
+            )
         val second = list.getOrNull(1)
         if (second != null && twoMode == "split") {
             // One on each side of the camera; music goes on the left.
@@ -1482,6 +1487,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     override fun onDraw(c: Canvas) {
         val nowMs = now()
         fastFrame = false
+        petFrames = false
         if (animating) {
             t = timeT()
             if (t >= 1f) {
@@ -1639,6 +1645,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             }
 
             if (to.kind == Kind.IDLE && !animating && idleShows != "nothing") drawIdleExtras(c, cx, top, a)
+            if (pet && to.kind == Kind.IDLE && to.alpha > 0f) {
+                drawPet(c, cx, top, a * smooth(0.6f, 1f, if (animating) t else 1f))
+                petFrames = true
+            }
 
             // Green light sweeping across when charging starts.
             if (sweepAt > 0) {
@@ -1750,6 +1760,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         } else if (liveContent || to.kind == Kind.SPLIT) {
             main.removeCallbacks(tick)
             main.postDelayed(tick, if (audioLive && waveform) 16L else 33L)
+        } else if (petFrames) {
+            // The pet moves at a gentle 20 frames a second to save battery.
+            main.removeCallbacks(tick)
+            main.postDelayed(tick, 50L)
         } else if (to.kind == Kind.IDLE && idleShows == "time") {
             main.removeCallbacks(tick)
             main.postDelayed(tick, 1000L)
@@ -1796,6 +1810,203 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     /** Optional extras on the resting island: battery ring round the camera, battery % or time. */
+    // ================= island pet =================
+
+    private var pet = false
+    private var petKind = "cat"
+    private var petFrames = false
+    private var petPokeAt = 0L
+    private val petBorn = SystemClock.uptimeMillis()
+
+    /** Extra width on each side of the resting island so the pet has room to walk. */
+    private fun petRoom() = dp(28f)
+
+    /**
+     * A tiny creature living on the left of the resting island. It wanders, blinks and looks
+     * around; sleeps at night; is happy while charging; tired when the battery is low; and
+     * jumps with a heart when you tap it.
+     */
+    private fun drawPet(c: Canvas, cx: Float, top: Float, a: Float) {
+        if (a <= 0.01f) return
+        val now = SystemClock.uptimeMillis()
+        val t = (now - petBorn).toFloat()
+        val h = island.height()
+        val s = h * 0.56f                       // body size
+        val hx = holeCx - (centerX - cx)        // camera in view space
+        val zoneL = island.left + h * 0.42f
+        val zoneR = hx - holeR - dp(7f) - s
+        if (zoneR <= zoneL) return
+
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val poke = ((now - petPokeAt) / 900f).let { if (it in 0f..1f) it else -1f }
+        val asleep = (hour >= 23 || hour < 7) && poke < 0f
+        val happy = charging || poke >= 0f
+        val tired = !charging && batteryLevel in 0..15
+
+        // Wandering: slow drifts with pauses; it faces where it's going.
+        val speed = if (asleep) 0f else if (tired) 0.4f else 1f
+        val wave = sin(t / 5200f) * 0.6f + sin(t / 2300f + 1.3f) * 0.4f
+        val walk = (0.5f + 0.5f * wave * speed).coerceIn(0f, 1f)
+        val dir = cos(t / 5200f) * 0.6f / 5200f + cos(t / 2300f + 1.3f) * 0.4f / 2300f
+        val moving = !asleep && abs(dir) > 0.00009f
+        val facing = if (dir >= 0f) 1f else -1f
+        val px = zoneL + (zoneR - zoneL) * walk
+        val step = if (moving) abs(sin(t / 110f)) else 0f
+        val breathe = sin(t / (if (asleep) 900f else 600f)) * 0.04f
+        val jump = if (poke >= 0f) sin(poke * PI.toFloat()) * h * 0.38f else step * h * 0.05f
+        val baseY = island.centerY() + h * 0.24f
+        val bodyW = s * (1f + breathe)
+        val bodyH = s * 0.82f * (1f - breathe) * (if (asleep) 0.85f else 1f)
+        val bx = px + s / 2
+        val by = baseY - bodyH / 2 - jump
+
+        val col = when (petKind) {
+            "ghost" -> 0xFFF2F4F8.toInt()
+            "blob" -> accentNow().let { if (it == Color.WHITE) 0xFF7CF2C8.toInt() else it }
+            "bunny" -> 0xFFF5E6DA.toInt()
+            else -> 0xFFF7B267.toInt()
+        }
+        fill.color = alphaOf(col, a)
+
+        c.save()
+        // Ears / tail first so the body sits over them.
+        when (petKind) {
+            "cat" -> {
+                val e = bodyW * 0.26f
+                for (side in listOf(-1f, 1f)) {
+                    petPath.reset()
+                    val ex = bx + side * bodyW * 0.26f
+                    petPath.moveTo(ex - e * 0.6f, by - bodyH * 0.3f)
+                    petPath.lineTo(ex + side * e * 0.15f, by - bodyH * 0.5f - e * 0.9f)
+                    petPath.lineTo(ex + e * 0.6f, by - bodyH * 0.3f)
+                    petPath.close()
+                    c.drawPath(petPath, fill)
+                }
+                // Tail, swishing behind.
+                strokePaint.strokeWidth = s * 0.12f
+                strokePaint.strokeCap = Paint.Cap.ROUND
+                strokePaint.color = alphaOf(col, a)
+                val tx = bx - facing * bodyW * 0.45f
+                val swish = sin(t / 320f) * s * 0.18f
+                petPath.reset()
+                petPath.moveTo(tx, by + bodyH * 0.2f)
+                petPath.quadTo(tx - facing * s * 0.35f, by, tx - facing * s * 0.3f + swish, by - bodyH * 0.45f)
+                c.drawPath(petPath, strokePaint)
+                strokePaint.strokeCap = Paint.Cap.BUTT
+            }
+            "bunny" -> {
+                for (side in listOf(-1f, 1f)) {
+                    val droop = if (tired || asleep) 0.5f else 0f
+                    c.save()
+                    c.rotate(side * (12f + droop * 50f) + sin(t / 700f + side) * 4f, bx + side * bodyW * 0.18f, by - bodyH * 0.35f)
+                    tmp2.set(bx + side * bodyW * 0.18f - s * 0.1f, by - bodyH * 0.35f - s * 0.62f, bx + side * bodyW * 0.18f + s * 0.1f, by - bodyH * 0.3f)
+                    c.drawRoundRect(tmp2, s * 0.1f, s * 0.1f, fill)
+                    c.restore()
+                }
+            }
+        }
+
+        // Body.
+        if (petKind == "ghost") {
+            petPath.reset()
+            val l = bx - bodyW / 2
+            val r = bx + bodyW / 2
+            val topY0 = by - bodyH / 2
+            val bot = by + bodyH / 2
+            petPath.moveTo(l, bot)
+            petPath.lineTo(l, topY0 + bodyW / 2)
+            petPath.arcTo(l, topY0, r, topY0 + bodyW, 180f, 180f, false)
+            petPath.lineTo(r, bot)
+            val wv = bodyW / 3
+            val ph = sin(t / 200f) * s * 0.05f
+            for (k in 0 until 3) {
+                val x0 = r - wv * k
+                petPath.quadTo(x0 - wv / 2, bot - s * 0.12f + ph, x0 - wv, bot)
+            }
+            petPath.close()
+            c.drawPath(petPath, fill)
+        } else {
+            tmp2.set(bx - bodyW / 2, by - bodyH / 2, bx + bodyW / 2, by + bodyH / 2)
+            val rr = if (petKind == "blob") bodyH * 0.5f else bodyH * 0.42f
+            c.drawRoundRect(tmp2, rr, rr, fill)
+            // Little feet that step while walking.
+            if (petKind != "blob") {
+                for (k in listOf(-1f, 1f)) {
+                    val lift = if (moving) max(0f, sin(t / 110f + if (k > 0) PI.toFloat() else 0f)) * s * 0.08f else 0f
+                    c.drawCircle(bx + k * bodyW * 0.24f, by + bodyH / 2 - lift, s * 0.1f, fill)
+                }
+            }
+        }
+
+        // Face.
+        val faceCol = alphaOf(0xFF1C1B22.toInt(), a)
+        val look = if (moving) facing else sin(t / 3000f).let { if (it > 0.7f) 1f else if (it < -0.7f) -1f else 0f }
+        val ex = bodyW * 0.17f
+        val ey = by - bodyH * 0.06f
+        val fx = bx + look * bodyW * 0.08f
+        val blink = (now % 4200L) < 140L
+        strokePaint.color = faceCol
+        strokePaint.strokeWidth = s * 0.07f
+        strokePaint.strokeCap = Paint.Cap.ROUND
+        fill.color = faceCol
+        for (side in listOf(-1f, 1f)) {
+            val x = fx + side * ex
+            when {
+                asleep || (blink && !happy) -> c.drawLine(x - s * 0.06f, ey, x + s * 0.06f, ey, strokePaint)
+                happy -> {
+                    // ^ ^
+                    petPath.reset()
+                    petPath.moveTo(x - s * 0.07f, ey + s * 0.03f)
+                    petPath.lineTo(x, ey - s * 0.05f)
+                    petPath.lineTo(x + s * 0.07f, ey + s * 0.03f)
+                    strokePaint.style = Paint.Style.STROKE
+                    c.drawPath(petPath, strokePaint)
+                }
+                tired -> c.drawCircle(x, ey + s * 0.02f, s * 0.045f, fill)
+                else -> c.drawCircle(x, ey, s * 0.065f, fill)
+            }
+        }
+        if (happy && !asleep) {
+            // Little smile.
+            tmp2.set(fx - s * 0.08f, ey + s * 0.02f, fx + s * 0.08f, ey + s * 0.16f)
+            c.drawArc(tmp2, 20f, 140f, false, strokePaint)
+        }
+        strokePaint.strokeCap = Paint.Cap.BUTT
+
+        // Extras: zzz when asleep, a sweat drop when tired, a heart when tapped, a bolt when charging.
+        text.typeface = bold
+        text.textAlign = Paint.Align.LEFT
+        when {
+            asleep -> {
+                val zp = (now % 2400L) / 2400f
+                text.textSize = h * 0.3f * (0.7f + zp * 0.5f)
+                text.color = alphaOf(Color.WHITE, a * (1f - zp))
+                c.drawText("z", bx + bodyW * 0.35f + zp * s * 0.3f, by - bodyH * 0.4f - zp * h * 0.3f, text)
+            }
+            poke >= 0f -> {
+                val hy = by - bodyH * 0.7f - poke * h * 0.35f
+                fill.color = alphaOf(0xFFFF5C8A.toInt(), a * (1f - poke))
+                val hs = s * 0.16f
+                c.drawCircle(bx - hs * 0.5f, hy, hs * 0.55f, fill)
+                c.drawCircle(bx + hs * 0.5f, hy, hs * 0.55f, fill)
+                petPath.reset()
+                petPath.moveTo(bx - hs * 1.02f, hy + hs * 0.15f)
+                petPath.lineTo(bx, hy + hs * 1.25f)
+                petPath.lineTo(bx + hs * 1.02f, hy + hs * 0.15f)
+                petPath.close()
+                c.drawPath(petPath, fill)
+            }
+            tired -> {
+                fill.color = alphaOf(0xFF64D2FF.toInt(), a * 0.9f)
+                c.drawCircle(bx + bodyW * 0.42f, by - bodyH * 0.25f + (now % 1600L) / 1600f * s * 0.2f, s * 0.07f, fill)
+            }
+        }
+        strokePaint.style = Paint.Style.STROKE
+        c.restore()
+    }
+
+    private val petPath = Path()
+
     private fun drawIdleExtras(c: Canvas, cx: Float, top: Float, a: Float) {
         val level = batteryLevel
         when (idleShows) {
@@ -4267,6 +4478,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 buzz()
             }
             Kind.IDLE -> when {
+                pet -> {
+                    petPokeAt = now()
+                    buzz()
+                    invalidate()
+                }
                 media != null && showMedia -> openCard(Kind.PLAYER)
                 charging && batteryDetailsOn -> openCard(Kind.BATTERY_INFO)
             }

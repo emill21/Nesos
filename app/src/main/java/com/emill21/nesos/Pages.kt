@@ -192,6 +192,15 @@ private fun AppearancePage(onReset: () -> Unit) {
             desc = "Moving skins use a little more battery. Season picks snow, petals, fireflies or leaves for the time of year",
         )
     }
+    Section("Island pet") {
+        PrefSwitch("Island pet", "A tiny friend lives on the resting island. Tap it to say hi", Prefs.PET)
+        RowDivider()
+        PrefChoice("Pet", Prefs.PET_KIND, listOf("cat" to "Cat", "bunny" to "Bunny", "blob" to "Blob", "ghost" to "Ghost"))
+        Hint(
+            "It sleeps at night, cheers up while charging and gets tired when the battery is low. It keeps the resting island showing.",
+            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+        )
+    }
     Section("When it's resting") {
         PrefChoice(
             "Idle island shows", Prefs.IDLE_SHOWS,
