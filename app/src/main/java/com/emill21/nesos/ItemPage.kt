@@ -240,24 +240,53 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
     val p = if (right) "R" else "L"
     val side = style.side(right)
 
-    // Every change replays the whole arrival in the preview: the island opens, the entry
-    // animation plays and each side slides in. Effects keep moving after.
-    val slide = remember { Animatable(1f) }
+    // The preview plays the whole thing on a loop: the island opens with its entry animation,
+    // each side slides in at its own speed, it holds so effects can be seen, then closes.
+    // Any change starts the loop over.
+    val slideL = remember { Animatable(1f) }
+    val slideR = remember { Animatable(1f) }
     val open = remember { Animatable(1f) }
     val entry = remember { Animatable(1f) }
     var frame by remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         while (true) withFrameMillis { frame = it }
     }
-    LaunchedEffect(tick, right) {
-        slide.snapTo(0f)
-        open.snapTo(0f)
-        entry.snapTo(0f)
-        launch { open.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 320f)) }
-        launch { entry.animateTo(1f, tween(900)) }
-        kotlinx.coroutines.delay(140)
-        val sp = (side.speed ?: 1f).coerceIn(0.2f, 4f)
-        slide.animateTo(1f, tween((420 / sp).toInt()))
+    LaunchedEffect(tick) {
+        // Opens with the same feel as the island's own animation style.
+        val (damping, stiffness) = when (Prefs.str(ctx, Prefs.ANIM_STYLE)) {
+            "bouncy" -> 0.5f to 260f
+            "jelly" -> 0.34f to 200f
+            "snappy" -> 0.9f to 700f
+            "gentle" -> 1f to 120f
+            else -> 0.75f to 260f
+        }
+        val durL = (520 / (style.left.speed ?: 1f).coerceIn(0.2f, 4f)).toInt()
+        val durR = (520 / (style.right.speed ?: 1f).coerceIn(0.2f, 4f)).toInt()
+        while (true) {
+            slideL.snapTo(0f)
+            slideR.snapTo(0f)
+            open.snapTo(0f)
+            entry.snapTo(0f)
+            kotlinx.coroutines.delay(250)
+            val opening = launch { open.animateTo(1f, spring(dampingRatio = damping, stiffness = stiffness)) }
+            val entering = launch { entry.animateTo(1f, tween(1100)) }
+            kotlinx.coroutines.delay(220)
+            val l = launch { slideL.animateTo(1f, tween(durL)) }
+            val r = launch { slideR.animateTo(1f, tween(durR)) }
+            opening.join()
+            entering.join()
+            l.join()
+            r.join()
+            // Hold, so the content and any effect can be seen.
+            kotlinx.coroutines.delay(2200)
+            // Close: content out, then the island shrinks back.
+            val lo = launch { slideL.animateTo(0f, tween(220)) }
+            val ro = launch { slideR.animateTo(0f, tween(220)) }
+            lo.join()
+            ro.join()
+            open.animateTo(0f, spring(dampingRatio = 1f, stiffness = 380f))
+            kotlinx.coroutines.delay(650)
+        }
     }
     val pickSide: (Boolean) -> Unit = { r ->
         right = r
@@ -318,7 +347,7 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
                 ) {
                     SideButton("L", !right && !onEntry, night) { pickSide(false) }
                     Box(Modifier.weight(1f).height(120.dp), contentAlignment = Alignment.Center) {
-                        IslandPreview(item, style, night, slide.value, open.value, entry.value, frame)
+                        IslandPreview(item, style, night, slideL.value, slideR.value, open.value, entry.value, frame)
                         // Which part you're editing.
                         Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp)) {
                             if (onEntry) {
@@ -465,7 +494,7 @@ private fun TabPill(icon: ImageVector, desc: String, selected: Boolean, modifier
 
 /** The island as it will look, with both sides, opening and playing its entry animation. */
 @Composable
-private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, slide: Float, open: Float, entry: Float, frame: Long) {
+private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, slideL: Float, slideR: Float, open: Float, entry: Float, frame: Long) {
     val l = previewSpec(item, style.left, false, night)
     val r = previewSpec(item, style.right, true, night)
     Canvas(Modifier.fillMaxWidth().height(100.dp)) {
@@ -496,11 +525,11 @@ private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, sl
             }
         }
         drawRoundRect(Color.Black, Offset(left, top), Size(w, hh), CornerRadius(hh / 2))
-        val e = 1f - (1f - slide) * (1f - slide) * (1f - slide)
         val motionL = style.left.motion ?: "motion"
         val motionR = style.right.motion ?: "motion"
-        fun place(spec: SideSpec, cx: Float, motion: String, dir: Float, sw: Float) {
-            val a = if (motion == "still") 1f else e
+        fun place(spec: SideSpec, cx: Float, motion: String, dir: Float, sw: Float, slide: Float) {
+            val e = 1f - (1f - slide) * (1f - slide) * (1f - slide)
+            val a = if (motion == "still") (if (slide > 0f) 1f else 0f) else e
             val dx = if (motion == "motion") dir * (1f - e) * 10f * d else 0f
             if (motion == "cross") {
                 val sc = 0.55f + 0.45f * e
@@ -514,8 +543,8 @@ private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, sl
         }
         // Content shows once the island has mostly opened, like on the phone.
         if (open > 0.55f) {
-            place(l, left + inset + lw / 2, motionL, 1f, lw)
-            place(r, left + w - inset - rw / 2, motionR, -1f, rw)
+            place(l, left + inset + lw / 2, motionL, 1f, lw, slideL)
+            place(r, left + w - inset - rw / 2, motionR, -1f, rw, slideR)
         }
     }
 }
