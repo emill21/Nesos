@@ -53,6 +53,10 @@
             android:windowSoftInputMode="adjustResize|stateVisible" />
 
         <activity
+            android:name=".NoteEditorActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".TogglesActivity"
             android:exported="false"
             android:excludeFromRecents="true"

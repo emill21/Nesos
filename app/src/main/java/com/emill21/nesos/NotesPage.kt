@@ -28,6 +28,9 @@ import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Pause
@@ -118,11 +121,10 @@ fun NotesTab(pad: PaddingValues, resumeTick: Int) {
         }
     }
 
-    val openBox = {
-        try {
-            ctx.startActivity(Intent(ctx, NoteActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) {
-        }
+    val openBox = { openNoteEditor(ctx, 0L) }
+    var query by remember { mutableStateOf("") }
+    val shown = if (query.isBlank()) notes else notes.filter {
+        it.title.contains(query, ignoreCase = true) || it.text.contains(query, ignoreCase = true)
     }
 
     Column(
@@ -185,14 +187,24 @@ fun NotesTab(pad: PaddingValues, resumeTick: Int) {
                 modifier = Modifier.padding(start = 4.dp, top = 8.dp),
             )
         } else {
-            TabLabel("${notes.size} note${if (notes.size == 1) "" else "s"}")
-            notes.forEach { n ->
+            androidx.compose.material3.OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search notes") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(28.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TabLabel(if (query.isBlank()) "${notes.size} note${if (notes.size == 1) "" else "s"}" else "${shown.size} found")
+            shown.forEach { n ->
                 NoteCard(
                     n,
                     playing = playingId == n.id,
                     progress = if (playingId == n.id) playPos else 0f,
                     onPlay = { play(n) },
                     onDelete = { confirmDelete = n },
+                    onOpen = { openNoteEditor(ctx, n.id) },
                     onToggle = { line ->
                         NotesStore.update(ctx, n.copy(text = Checklist.toggle(n.text, line)))
                         notes = NotesStore.all(ctx)
@@ -223,11 +235,13 @@ fun NotesTab(pad: PaddingValues, resumeTick: Int) {
 }
 
 @Composable
-private fun NoteCard(n: Note, playing: Boolean, progress: Float, onPlay: () -> Unit, onDelete: () -> Unit, onToggle: (Int) -> Unit) {
+private fun NoteCard(n: Note, playing: Boolean, progress: Float, onPlay: () -> Unit, onDelete: () -> Unit, onOpen: () -> Unit, onToggle: (Int) -> Unit) {
     val isList = Checklist.isChecklist(n.text)
     val fmt = remember { java.text.SimpleDateFormat("EEE, MMM d · h:mm a", java.util.Locale.getDefault()) }
     val scheme = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(26.dp), color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    val bg = if (n.color.isEmpty()) scheme.surfaceContainer
+    else NoteColors.of(n.color).copy(alpha = 0.2f).compositeOver(scheme.surfaceContainer)
+    Surface(shape = RoundedCornerShape(26.dp), color = bg, onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -254,7 +268,7 @@ private fun NoteCard(n: Note, playing: Boolean, progress: Float, onPlay: () -> U
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Text(fmt.format(java.util.Date(n.created)), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    Text(fmt.format(java.util.Date(n.updated)), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
                 if (n.audio.isNotEmpty()) {
                     FilledTonalIconButton(onClick = onPlay) {
@@ -264,9 +278,18 @@ private fun NoteCard(n: Note, playing: Boolean, progress: Float, onPlay: () -> U
                         )
                     }
                 }
+                if (n.pinned) Icon(Icons.Rounded.PushPin, contentDescription = "Pinned", tint = scheme.primary, modifier = Modifier.size(18.dp))
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Rounded.Delete, contentDescription = "Delete note", tint = scheme.onSurfaceVariant)
                 }
+            }
+            if (n.title.isNotBlank()) {
+                Text(
+                    n.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 10.dp, end = 10.dp),
+                )
             }
             if (n.text.isNotEmpty() && isList) {
                 Column(Modifier.padding(top = 6.dp, end = 10.dp)) {

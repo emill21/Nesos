@@ -13,6 +13,11 @@ data class Note(
     /** File name of the recording inside the app's voice folder, or "" for text only. */
     val audio: String = "",
     val durationMs: Long = 0L,
+    val title: String = "",
+    /** "" or one of [NoteColors.keys]. */
+    val color: String = "",
+    val pinned: Boolean = false,
+    val updated: Long = created,
 )
 
 /** Checklist lines start with ☐ (to do) or ☑ (done). */
@@ -68,8 +73,12 @@ object NotesStore {
                     text = o.optString("text"),
                     audio = o.optString("audio"),
                     durationMs = o.optLong("duration"),
+                    title = o.optString("title"),
+                    color = o.optString("color"),
+                    pinned = o.optBoolean("pinned"),
+                    updated = o.optLong("updated", o.optLong("created")),
                 )
-            }.sortedByDescending { it.created }
+            }.sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.updated })
         } catch (_: Exception) {
             emptyList()
         }
@@ -86,6 +95,10 @@ object NotesStore {
                     .put("text", n.text)
                     .put("audio", n.audio)
                     .put("duration", n.durationMs)
+                    .put("title", n.title)
+                    .put("color", n.color)
+                    .put("pinned", n.pinned)
+                    .put("updated", n.updated)
             )
         }
         val f = file(c)
@@ -107,6 +120,9 @@ object NotesStore {
     fun update(c: Context, note: Note) {
         save(c, all(c).map { if (it.id == note.id) note else it })
     }
+
+    @Synchronized
+    fun get(c: Context, id: Long): Note? = all(c).firstOrNull { it.id == id }
 
     @Synchronized
     fun delete(c: Context, id: Long) {

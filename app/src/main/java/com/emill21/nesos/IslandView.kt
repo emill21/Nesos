@@ -1267,6 +1267,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
      * Where the quick note box should grow from and to, in screen pixels:
      * [left, top, right, bottom, radius] of the island now, then [left, top, width, radius] of the card.
      */
+    /** What's sitting on the island right now (music, a live activity or the charging level), for the note card. */
+    fun pillNow(): Any? = persistentList().firstOrNull()?.second
+
     fun noteGeometry(): FloatArray {
         getLocationOnScreen(loc)
         val shown = to.alpha > 0f && to.kind != Kind.HIDDEN && island.width() > 1f && island.height() > 1f
@@ -1387,10 +1390,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun closeH(x: Float) = ease(x / 0.68f)
     private fun closeY(x: Float) = gravityEase.getInterpolation(((x - 0.28f) / 0.72f).coerceIn(0f, 1f))
 
-    // Dropping a card down is exactly that, played backwards.
-    private fun openW(x: Float) = 1f - closeW(1f - x)
-    private fun openH(x: Float) = 1f - closeH(1f - x)
-    private fun openY(x: Float) = 1f - closeY(1f - x)
+    // Dropping a card down starts moving the instant you tap: it widens, drops and grows
+    // together, fast at first and settling at the end.
+    private fun openW(x: Float) = ease(x / 0.72f)
+    private fun openH(x: Float) = ease((x - 0.04f) / 0.9f)
+    private fun openY(x: Float): Float {
+        val c = x.coerceIn(0f, 1f)
+        return 1f - (1f - c) * (1f - c) * (1f - c)
+    }
 
     private fun wT(): Float = when {
         dropMorph && growing -> openW(t)
@@ -4006,13 +4013,24 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     // ================= touch =================
 
+    private var tappedNow = false
+
     private val doubleTapListener = object : GestureDetector.OnDoubleTapListener {
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+            if (tappedNow) {
+                tappedNow = false
+                return true
+            }
             onTap(e.x, e.y)
             return true
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
+            if (tappedNow) {
+                // The first tap already did its job on a pill; treat this one as another tap.
+                tappedNow = false
+                return true
+            }
             if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO) {
                 onTap(e.x, e.y)
                 return true
@@ -4034,7 +4052,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         override fun onDown(e: MotionEvent) = true
 
         override fun onSingleTapUp(e: MotionEvent): Boolean {
-            if (doubleTap == "none") onTap(e.x, e.y)
+            // Pills answer at once. Only the resting island (and double-tap play/pause on music)
+            // waits to see if a second tap is coming.
+            val waits = doubleTap != "none" &&
+                (to.kind == Kind.IDLE || (doubleTap == "playpause" && to.kind == Kind.MEDIA))
+            if (!waits) {
+                tappedNow = true
+                onTap(e.x, e.y)
+            }
             return true
         }
 
@@ -4120,7 +4145,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun openCard(k: Kind) {
         if (k == Kind.PLAYER && media == null) return
         card = k
-        cardOpenedAt = now() + (120 / speed).toLong()
+        cardOpenedAt = now()
         transient = null
         main.removeCallbacks(clearTransient)
         if (k == Kind.BATTERY_INFO) {

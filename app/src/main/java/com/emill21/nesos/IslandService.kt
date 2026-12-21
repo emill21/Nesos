@@ -328,6 +328,11 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     val isTorchOn: Boolean get() = torchOn
 
+    /** Music, a live activity or the charging level that the island is showing. */
+    fun pillNow(): Any? = view?.pillNow()
+
+    fun mediaControls(): MediaWatcher? = media
+
     // ---------------------------------------------------------------- screen time nudge
 
     private var fgPkg = ""

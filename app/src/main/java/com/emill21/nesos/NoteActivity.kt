@@ -14,6 +14,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +36,11 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
@@ -170,12 +177,14 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
     var gone by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
 
-    var text by remember { mutableStateOf("") }
-    var listMode by remember { mutableStateOf(false) }
+    val draft = remember { NoteDraft(null) }
+    var showList by remember { mutableStateOf(false) }
+    var showColors by remember { mutableStateOf(false) }
+    var focusNow by remember { mutableStateOf(false) }
     var since by remember { mutableLongStateOf(VoiceNoteService.recordingSince()) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var problem by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
+    var recent by remember { mutableStateOf(emptyList<Note>()) }
     val recording = since > 0L
 
     val close: () -> Unit = {
@@ -206,7 +215,7 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
         launch { progress.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 260f)) }
         delay(320)
         if (VoiceNoteService.recordingSince() == 0L) {
-            runCatching { focus.requestFocus() }
+            focusNow = true
             keyboard?.show()
         }
         while (true) {
@@ -215,11 +224,11 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
             since = VoiceNoteService.recordingSince()
         }
     }
-    BackHandler { close() }
+    BackHandler { if (showList) showList = false else close() }
 
     val startRecording: () -> Unit = {
         problem = ""
-        VoiceNoteService.pendingText = text
+        VoiceNoteService.pendingText = listOf(draft.title.trim(), draft.text()).filter { it.isNotBlank() }.joinToString("\n")
         try {
             VoiceNoteService.start(ctx)
         } catch (_: Exception) {
@@ -237,18 +246,15 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
     val save: () -> Unit = {
         if (recording) {
             // The recording keeps whatever was typed.
-            VoiceNoteService.pendingText = text
+            VoiceNoteService.pendingText = listOf(draft.title.trim(), draft.text()).filter { it.isNotBlank() }.joinToString("\n")
             VoiceNoteService.stopNow()
-        } else if (text.isNotBlank() && text.lines().any { it.removePrefix(Checklist.OPEN).isNotBlank() }) {
-            val t = System.currentTimeMillis()
-            // Drop empty checklist items before saving.
-            val clean = text.lines().filter { it.removePrefix(Checklist.OPEN).isNotBlank() }.joinToString("\n").trim()
-            NotesStore.add(ctx, Note(id = t, created = t, text = clean))
+        } else if (draft.save(ctx) != null) {
             saved = true
         }
         close()
     }
 
+    if (gone) return
     val p = progress.value
     val pc = p.coerceIn(0f, 1.2f)
     val x = mix(startL, endL, pc) - originX
@@ -260,8 +266,9 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
 
     val dark = if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(ctx) else darkColorScheme()
     val noRipple = remember { MutableInteractionSource() }
+    val accent = dark.primary
+    val editorColors = EditorColors(Color.White, Color(0xFF8E8E96), accent, Color(0xFF16161A))
 
-    if (gone) return
     Box(
         Modifier
             .fillMaxSize()
@@ -292,43 +299,117 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
                             .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        // Header: what this is, and whatever's on the island (music, a timer…) in the corner.
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                "Quick note",
+                                when {
+                                    showList -> "Your notes"
+                                    draft.id != 0L -> "Edit note"
+                                    else -> "Quick note"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White,
-                                modifier = Modifier.weight(1f),
                             )
                             if (recording) {
+                                Spacer(Modifier.width(10.dp))
                                 Box(Modifier.size(8.dp).background(Color(0xFFFF453A), CircleShape))
                                 Spacer(Modifier.width(6.dp))
                                 Text(formatTime(now - since), style = MaterialTheme.typography.labelLarge, color = Color(0xFFFF453A))
                             }
+                            Spacer(Modifier.weight(1f))
+                            IslandPillChip()
                         }
-                        OutlinedTextField(
-                            value = text,
-                            onValueChange = { new ->
-                                // In checklist mode every new line starts as a new item.
-                                text = if (listMode && new.length == text.length + 1 && new.endsWith("\n")) new + Checklist.OPEN
-                                else new
-                            },
-                            placeholder = { Text(if (listMode) "Add items…" else "Write something…") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 96.dp)
-                                .focusRequester(focus),
-                            shape = RoundedCornerShape(18.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
-                                focusedContainerColor = Color(0xFF16161A),
-                                unfocusedContainerColor = Color(0xFF16161A),
-                                unfocusedBorderColor = Color(0xFF3A3A40),
-                                focusedPlaceholderColor = Color(0xFF8E8E96),
-                                unfocusedPlaceholderColor = Color(0xFF8E8E96),
-                            ),
-                        )
+
+                        if (showList) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 320.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Color(0xFF16161A))
+                                        .clickable {
+                                            draft.loadNote(null)
+                                            showList = false
+                                        }
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Icon(Icons.Rounded.Add, contentDescription = null, tint = accent)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text("New note", color = accent, fontWeight = FontWeight.Medium)
+                                }
+                                if (recent.isEmpty()) {
+                                    Text("No notes yet.", color = Color(0xFF8E8E96), modifier = Modifier.padding(4.dp))
+                                }
+                                recent.forEach { n ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(Color(0xFF16161A))
+                                            .clickable {
+                                                draft.loadNote(n)
+                                                showList = false
+                                            }
+                                            .padding(14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            Modifier.size(10.dp).clip(CircleShape)
+                                                .background(if (n.color.isEmpty()) Color(0xFF3A3A40) else NoteColors.of(n.color)),
+                                        )
+                                        Spacer(Modifier.width(12.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            val first = n.text.lines().firstOrNull { it.isNotBlank() }
+                                                ?.removePrefix(Checklist.OPEN)?.removePrefix(Checklist.DONE) ?: ""
+                                            Text(
+                                                n.title.ifBlank { first.ifBlank { if (n.audio.isNotEmpty()) "Voice note" else "Note" } },
+                                                color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1,
+                                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                            )
+                                            if (n.title.isNotBlank() && first.isNotBlank()) {
+                                                Text(
+                                                    first, color = Color(0xFF8E8E96), maxLines = 1,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        if (n.pinned) Icon(Icons.Rounded.PushPin, contentDescription = "Pinned", tint = Color(0xFF8E8E96), modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                            TextButton(onClick = {
+                                // Opens the full editor in the app.
+                                IslandService.instance?.setNoteOpen(false)
+                                openNoteEditor(ctx, 0L)
+                                onClosed()
+                            }) { Text("Open the full editor") }
+                        } else {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(
+                                        if (draft.color.isEmpty()) Color(0xFF16161A)
+                                        else NoteColors.of(draft.color).copy(alpha = 0.18f).compositeOver(Color(0xFF16161A)),
+                                    )
+                                    .heightIn(max = 300.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(14.dp),
+                            ) {
+                                NoteEditorFields(draft, editorColors, big = false, focusBody = focusNow)
+                            }
+                            if (showColors) NoteColorRow(draft.color, Color.White) { draft.color = it }
+                        }
+
                         if (problem.isNotEmpty()) {
                             Text(problem, style = MaterialTheme.typography.bodySmall, color = Color(0xFFFF8A80))
                         } else if (recording) {
@@ -338,11 +419,13 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
                                 color = Color(0xFFB0B0B8),
                             )
                         }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if (!showList) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            val btn = Modifier.size(46.dp)
+                            val off = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color(0xFF2A2A30), contentColor = Color.White)
                             FilledTonalIconButton(
                                 onClick = {
                                     if (recording) {
-                                        VoiceNoteService.pendingText = text
+                                        VoiceNoteService.pendingText = listOf(draft.title.trim(), draft.text()).filter { it.isNotBlank() }.joinToString("\n")
                                         VoiceNoteService.stopNow()
                                         close()
                                     } else if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) ==
@@ -353,35 +436,47 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
                                         mic.launch(Manifest.permission.RECORD_AUDIO)
                                     }
                                 },
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = if (recording) Color(0xFFFF453A) else Color(0xFF2A2A30),
-                                    contentColor = Color.White,
-                                ),
-                                modifier = Modifier.size(52.dp),
+                                colors = if (recording) IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = Color(0xFFFF453A), contentColor = Color.White,
+                                ) else off,
+                                modifier = btn,
                             ) {
                                 Icon(
                                     if (recording) Icons.Rounded.Stop else Icons.Rounded.Mic,
                                     contentDescription = if (recording) "Stop and save recording" else "Record a voice note",
                                 )
                             }
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(6.dp))
+                            FilledTonalIconButton(
+                                onClick = { draft.toggleList() },
+                                colors = if (draft.isList) IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = accent, contentColor = Color.Black,
+                                ) else off,
+                                modifier = btn,
+                            ) {
+                                Icon(Icons.Rounded.Checklist, contentDescription = if (draft.isList) "Turn into text" else "Make a checklist")
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            FilledTonalIconButton(onClick = { showColors = !showColors }, colors = off, modifier = btn) {
+                                Icon(
+                                    Icons.Rounded.Palette, contentDescription = "Note color",
+                                    tint = if (draft.color.isEmpty()) Color.White else NoteColors.of(draft.color),
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
                             FilledTonalIconButton(
                                 onClick = {
-                                    listMode = !listMode
-                                    text = Checklist.convert(text, listMode)
+                                    recent = NotesStore.all(ctx).take(12)
+                                    keyboard?.hide()
+                                    showList = true
                                 },
-                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                    containerColor = if (listMode) Color(0xFFFFD60A) else Color(0xFF2A2A30),
-                                    contentColor = if (listMode) Color.Black else Color.White,
-                                ),
-                                modifier = Modifier.size(52.dp),
+                                colors = off,
+                                modifier = btn,
                             ) {
-                                Icon(Icons.Rounded.Checklist, contentDescription = if (listMode) "Turn off checklist" else "Make a checklist")
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = "Your notes")
                             }
                             Spacer(Modifier.weight(1f))
-                            TextButton(onClick = { close() }) { Text(if (recording) "Hide" else "Cancel") }
-                            Spacer(Modifier.width(8.dp))
-                            Button(onClick = { save() }, enabled = recording || text.isNotBlank()) { Text("Save") }
+                            Button(onClick = { save() }, enabled = recording || !draft.isEmpty()) { Text("Save") }
                         }
                     }
                 }
