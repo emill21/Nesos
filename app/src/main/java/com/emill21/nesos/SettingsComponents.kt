@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package com.emill21.nesos
 
 import android.content.Context
@@ -26,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -37,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,6 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -158,8 +163,110 @@ fun PrefSwitch(
             if (desc != null) Hint(desc, Modifier.padding(top = 2.dp))
         }
         Spacer(Modifier.width(14.dp))
-        Switch(checked = on, onCheckedChange = set)
+        CheckSwitch(checked = on, onCheckedChange = set)
     }
+}
+
+/** A Material 3 switch with a tick or cross in its thumb. */
+@Composable
+fun CheckSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: Boolean = true) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        thumbContent = {
+            Icon(
+                if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
+                contentDescription = null,
+                modifier = Modifier.size(SwitchDefaults.IconSize),
+            )
+        },
+    )
+}
+
+/**
+ * One event or live activity: a pastel icon tile, a title and when it shows, and a switch,
+ * on its own rounded card. Turned-off rows fade back.
+ */
+@Composable
+fun EventRow(
+    icon: ImageVector,
+    tile: Color,
+    title: String,
+    desc: String,
+    key: String,
+    onChanged: ((Boolean) -> Unit)? = null,
+) {
+    val ctx = LocalContext.current
+    var on by remember { mutableStateOf(Prefs.bool(ctx, key)) }
+    val set: (Boolean) -> Unit = {
+        on = it
+        Prefs.setBool(ctx, key, it)
+        onChanged?.invoke(it)
+    }
+    val fade = if (on) 1f else 0.55f
+    Surface(
+        onClick = { set(!on) },
+        shape = RoundedCornerShape(26.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(46.dp)
+                    .alpha(fade)
+                    .background(tile, RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = Color(0xFF1C1B22), modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f).alpha(fade)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(desc, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.width(12.dp))
+            Box(
+                Modifier
+                    .width(1.dp)
+                    .height(34.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant)
+            )
+            Spacer(Modifier.width(12.dp))
+            CheckSwitch(checked = on, onCheckedChange = set)
+        }
+    }
+}
+
+/** A heading above a run of [EventRow]s. */
+@Composable
+fun GroupLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 8.dp, top = 10.dp, bottom = 2.dp),
+    )
+}
+
+/** Pastel tiles for event icons, as on the Events and Live pages. */
+object Tiles {
+    val green = Color(0xFF8EE3A0)
+    val mint = Color(0xFF7FDDCB)
+    val pink = Color(0xFFF7A8C8)
+    val rose = Color(0xFFF4A3A0)
+    val coral = Color(0xFFFFAE8C)
+    val orange = Color(0xFFFFC183)
+    val yellow = Color(0xFFF4D774)
+    val sky = Color(0xFF8CCBF6)
+    val cyan = Color(0xFF7ED8E6)
+    val lilac = Color(0xFFCDB6FA)
+    val grey = Color(0xFFC9CBD2)
 }
 
 /**

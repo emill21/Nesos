@@ -1,0 +1,272 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
+package com.emill21.nesos
+
+import android.content.Intent
+import android.media.MediaPlayer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+
+/** The Notes tab: everything written or recorded from the island. */
+@Composable
+fun NotesTab(pad: PaddingValues, resumeTick: Int) {
+    val ctx = LocalContext.current
+    var version by remember { mutableIntStateOf(NotesStore.version) }
+    var notes by remember { mutableStateOf(NotesStore.all(ctx)) }
+    LaunchedEffect(resumeTick) { notes = NotesStore.all(ctx) }
+    LaunchedEffect(Unit) {
+        // Pick up notes saved from the island while this screen is open.
+        while (true) {
+            delay(800)
+            if (NotesStore.version != version) {
+                version = NotesStore.version
+                notes = NotesStore.all(ctx)
+            }
+        }
+    }
+    var confirmDelete by remember { mutableStateOf<Note?>(null) }
+
+    // One player for the whole list; only one note plays at a time.
+    val player = remember { arrayOfNulls<MediaPlayer>(1) }
+    var playingId by remember { mutableLongStateOf(0L) }
+    var playPos by remember { mutableFloatStateOf(0f) }
+    fun stopPlaying() {
+        player[0]?.let { runCatching { it.stop() }; it.release() }
+        player[0] = null
+        playingId = 0L
+        playPos = 0f
+    }
+    DisposableEffect(Unit) { onDispose { stopPlaying() } }
+    LaunchedEffect(playingId) {
+        while (playingId != 0L) {
+            val p = player[0]
+            if (p != null) playPos = runCatching { p.currentPosition.toFloat() / p.duration.coerceAtLeast(1) }.getOrDefault(0f)
+            delay(200)
+        }
+    }
+    fun play(n: Note) {
+        if (playingId == n.id) {
+            stopPlaying()
+            return
+        }
+        stopPlaying()
+        val f = NotesStore.audioFile(ctx, n) ?: return
+        if (!f.exists()) return
+        try {
+            val mp = MediaPlayer()
+            mp.setDataSource(f.absolutePath)
+            mp.setOnCompletionListener { stopPlaying() }
+            mp.prepare()
+            mp.start()
+            player[0] = mp
+            playingId = n.id
+        } catch (_: Exception) {
+            stopPlaying()
+        }
+    }
+
+    val openBox = {
+        try {
+            ctx.startActivity(Intent(ctx, NoteActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(pad)
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.padding(top = 14.dp, start = 4.dp)) {
+            Text("Capsule Notes", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
+            Text(
+                "Write a note or record your voice right from the island. Everything is saved here, on your phone.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Long-press the island to open a quick note",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Text(
+                    "Type, or tap the mic to record. While you record, a red pill sits on the island: tap it to stop and save.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                var longPressNote by remember { mutableStateOf(Prefs.str(ctx, Prefs.LONG_PRESS) == "note") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Long-press for a note",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CheckSwitch(checked = longPressNote, onCheckedChange = {
+                        longPressNote = it
+                        Prefs.setStr(ctx, Prefs.LONG_PRESS, if (it) "note" else "settings")
+                    })
+                }
+                Button(onClick = { openBox() }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("New note")
+                }
+            }
+        }
+
+        if (notes.isEmpty()) {
+            Text(
+                "No notes yet.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+            )
+        } else {
+            TabLabel("${notes.size} note${if (notes.size == 1) "" else "s"}")
+            notes.forEach { n ->
+                NoteCard(
+                    n,
+                    playing = playingId == n.id,
+                    progress = if (playingId == n.id) playPos else 0f,
+                    onPlay = { play(n) },
+                    onDelete = { confirmDelete = n },
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+
+    confirmDelete?.let { n ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("Delete this note?") },
+            text = { Text(if (n.audio.isNotEmpty()) "The note and its recording are removed for good." else "The note is removed for good.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (playingId == n.id) stopPlaying()
+                    NotesStore.delete(ctx, n.id)
+                    notes = NotesStore.all(ctx)
+                    version = NotesStore.version
+                    confirmDelete = null
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun NoteCard(n: Note, playing: Boolean, progress: Float, onPlay: () -> Unit, onDelete: () -> Unit) {
+    val fmt = remember { java.text.SimpleDateFormat("EEE, MMM d · h:mm a", java.util.Locale.getDefault()) }
+    val scheme = MaterialTheme.colorScheme
+    Surface(shape = RoundedCornerShape(26.dp), color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .background(if (n.audio.isNotEmpty()) Tiles.coral else Tiles.yellow, RoundedCornerShape(14.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (n.audio.isNotEmpty()) Icons.Rounded.Mic else Icons.Rounded.Edit,
+                        contentDescription = null,
+                        tint = Color(0xFF1C1B22),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (n.audio.isNotEmpty()) "Voice note · ${formatTime(n.durationMs)}" else "Note",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(fmt.format(java.util.Date(n.created)), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                }
+                if (n.audio.isNotEmpty()) {
+                    FilledTonalIconButton(onClick = onPlay) {
+                        Icon(
+                            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (playing) "Stop" else "Play",
+                        )
+                    }
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Rounded.Delete, contentDescription = "Delete note", tint = scheme.onSurfaceVariant)
+                }
+            }
+            if (n.text.isNotEmpty()) {
+                Text(
+                    n.text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(top = 10.dp, end = 10.dp),
+                )
+            }
+            if (playing) {
+                LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp, end = 10.dp),
+                )
+            }
+        }
+    }
+}

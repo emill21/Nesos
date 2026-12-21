@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Search
@@ -114,18 +115,12 @@ fun HomeTab(pad: PaddingValues, resumeTick: Int, open: (Page) -> Unit, goTab: (T
             .padding(pad)
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
-            .padding(horizontal = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // Wordmark.
-        Column(Modifier.padding(top = 14.dp, start = 4.dp)) {
+        Column(Modifier.padding(top = 14.dp, start = 6.dp)) {
             Text(greeting, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                "Nesos",
-                style = MaterialTheme.typography.displayMedium,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Black,
-            )
+            Text("Nesos", style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Black)
         }
 
         HeroCard(a11y && notif)
@@ -134,27 +129,10 @@ fun HomeTab(pad: PaddingValues, resumeTick: Int, open: (Page) -> Unit, goTab: (T
 
         LiveNowCard()
 
-        TabLabel("Quick toggles")
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile("Music", Icons.Rounded.MusicNote, Prefs.MEDIA, Modifier.weight(1f))
-                QuickTile("Alerts", Icons.Rounded.Notifications, Prefs.NOTIFICATIONS, Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile("Timers", Icons.Rounded.Timer, Prefs.LIVE_TIMERS, Modifier.weight(1f))
-                QuickTile("Weather", Icons.Rounded.WbSunny, Prefs.WEATHER_ON, Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile("Privacy dots", Icons.Rounded.Videocam, Prefs.PRIVACY_DOTS, Modifier.weight(1f))
-                QuickTile("Haptics", Icons.Rounded.Vibration, Prefs.HAPTICS, Modifier.weight(1f))
-            }
-        }
-
-        TabLabel("Music player style")
-        StylePicker()
-
-        TabLabel("Island skin")
-        SkinPicker()
+        TabLabel("What it shows")
+        FeatureGrid(featurePages, open, extra = {
+            FeatureTile("Capsule Notes", "Notes and voice memos", Icons.Rounded.Edit, Modifier.weight(1f)) { goTab(Tab.NOTES) }
+        })
 
         TabLabel("Try it")
         Row(
@@ -165,13 +143,106 @@ fun HomeTab(pad: PaddingValues, resumeTick: Int, open: (Page) -> Unit, goTab: (T
             TryChip("Charging", Icons.Rounded.BatteryChargingFull, a11y) { IslandService.instance?.demoCharging() }
             TryChip("Timer", Icons.Rounded.Timer, a11y) { IslandService.instance?.demoTimer() }
             TryChip("Silent", Icons.Rounded.NotificationsOff, a11y) { IslandService.instance?.demoSilent() }
+            TryChip("Quick note", Icons.Rounded.Edit, true) {
+                try {
+                    ctx.startActivity(android.content.Intent(ctx, NoteActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                }
+            }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FilledTonalButton(onClick = { goTab(Tab.ISLAND) }, modifier = Modifier.weight(1f)) { Text("Customise") }
-            FilledTonalButton(onClick = { goTab(Tab.FEATURES) }, modifier = Modifier.weight(1f)) { Text("All features") }
+        TabLabel("Quick toggles")
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickTile("Music", Icons.Rounded.MusicNote, Prefs.MEDIA, Modifier.weight(1f))
+                QuickTile("Pop-ups", Icons.Rounded.Notifications, Prefs.NOTIFICATIONS, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickTile("Timers", Icons.Rounded.Timer, Prefs.LIVE_TIMERS, Modifier.weight(1f))
+                QuickTile("Weather", Icons.Rounded.WbSunny, Prefs.WEATHER_ON, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QuickTile("Privacy dots", Icons.Rounded.Videocam, Prefs.PRIVACY_DOTS, Modifier.weight(1f))
+                QuickTile("Haptics", Icons.Rounded.Vibration, Prefs.HAPTICS, Modifier.weight(1f))
+            }
         }
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** The Customise tab: the island's look, player style and skin, then the detailed pages. */
+@Composable
+fun CustomiseTab(pad: PaddingValues, open: (Page) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(pad)
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(Modifier.padding(top = 14.dp, start = 6.dp)) {
+            Text("Customise", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
+            Text(
+                "The island stays OLED black so it melts into the camera. Everything around it is yours to change.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TabLabel("Music player style")
+        StylePicker()
+        TabLabel("Island skin")
+        SkinPicker()
+        TabLabel("Fine-tune")
+        FeatureGrid(islandPages, open)
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** Two columns of tonal tiles, one per page. [extra] adds one more tile at the end. */
+@Composable
+fun FeatureGrid(pages: List<Page>, open: (Page) -> Unit, extra: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = null) {
+    val items = ArrayList<Any>(pages)
+    if (extra != null) items.add("extra")
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { item ->
+                    if (item is Page) {
+                        FeatureTile(item.title, item.subtitle, item.icon, Modifier.weight(1f)) { open(item) }
+                    } else {
+                        extra?.invoke(this)
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+fun FeatureTile(title: String, subtitle: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(26.dp),
+        color = scheme.surfaceContainerHigh,
+        modifier = modifier.height(124.dp),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .background(scheme.primary, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
@@ -442,19 +513,24 @@ private fun HeroCard(ready: Boolean) {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(Prefs.bool(ctx, Prefs.ENABLED)) }
     val scheme = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(34.dp), color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = RoundedCornerShape(32.dp), color = scheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
-            PhoneMock(210)
+            PhoneMock(200)
             Row(Modifier.padding(start = 10.dp, end = 6.dp, top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (on) "Island is on" else "Island is off", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (on) "Island is on" else "Island is off",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onPrimaryContainer,
+                    )
                     Text(
                         if (ready) "Everything's set up" else "A couple of permissions needed",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
+                        color = scheme.onPrimaryContainer.copy(alpha = 0.8f),
                     )
                 }
-                Switch(checked = on, onCheckedChange = {
+                CheckSwitch(checked = on, onCheckedChange = {
                     on = it
                     Prefs.setBool(ctx, Prefs.ENABLED, it)
                 })
@@ -504,8 +580,19 @@ val searchIndex = listOf(
     SearchItem("Charging details", "watts temperature voltage health", Page.BATTERY),
     SearchItem("Low battery warning", "battery low", Page.BATTERY),
     SearchItem("Weather", "rain temperature forecast", Page.WEATHER),
-    SearchItem("Flashlight, headphones, Bluetooth", "torch alerts devices", Page.ALERTS),
-    SearchItem("Ring mode", "silent vibrate", Page.ALERTS),
+    SearchItem("Wi-Fi and hotspot", "wifi network tethering", Page.ALERTS),
+    SearchItem("VPN", "vpn private network", Page.ALERTS),
+    SearchItem("Headphones and Bluetooth", "earbuds bluetooth devices headset", Page.ALERTS),
+    SearchItem("Airplane mode and location", "flight gps location", Page.ALERTS),
+    SearchItem("Battery Saver", "power saving", Page.ALERTS),
+    SearchItem("Dark theme, brightness, rotation", "display theme auto rotate adaptive", Page.ALERTS),
+    SearchItem("USB device", "usb drive flash", Page.ALERTS),
+    SearchItem("Unlock animation", "unlock padlock", Page.ALERTS),
+    SearchItem("Ring mode", "silent vibrate sound", Page.ALERTS),
+    SearchItem("Flashlight pill", "torch light", Page.LIVE),
+    SearchItem("Volume pill", "volume loud", Page.LIVE),
+    SearchItem("Network speed", "speed internet download upload data", Page.LIVE),
+    SearchItem("Voice note recording", "voice record mic capsule notes", Page.LIVE),
     SearchItem("Camera and mic dots", "privacy indicator", Page.PHONE),
     SearchItem("When to hide", "landscape fullscreen lock shade apps", Page.BEHAVIOUR),
     SearchItem("Haptics", "vibration feel", Page.BEHAVIOUR),

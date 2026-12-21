@@ -24,6 +24,47 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AirplanemodeActive
+import androidx.compose.material.icons.rounded.AirplanemodeInactive
+import androidx.compose.material.icons.rounded.BatteryAlert
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.BluetoothConnected
+import androidx.compose.material.icons.rounded.BluetoothDisabled
+import androidx.compose.material.icons.rounded.BrightnessAuto
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DoNotDisturbOff
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.Eject
+import androidx.compose.material.icons.rounded.FiberManualRecord
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FlashOn
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.HeadsetOff
+import androidx.compose.material.icons.rounded.LocationOff
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.PlayCircleFilled
+import androidx.compose.material.icons.rounded.PowerOff
+import androidx.compose.material.icons.rounded.ScreenLockRotation
+import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material.icons.rounded.Vibration
+import androidx.compose.material.icons.rounded.VpnKey
+import androidx.compose.material.icons.rounded.VpnLock
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material.icons.rounded.WifiTethering
+import androidx.compose.material.icons.rounded.PortableWifiOff
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -121,7 +162,7 @@ private fun AppearancePage(onReset: () -> Unit) {
         RowDivider()
         PrefChoice(
             "Colour", Prefs.ISLAND_COLOR,
-            listOf("black" to "Black", "graphite" to "Graphite", "midnight" to "Midnight"),
+            listOf("black" to "OLED black", "graphite" to "Graphite", "midnight" to "Midnight"),
             desc = "Black blends best with the camera",
         )
         RowDivider()
@@ -454,29 +495,34 @@ private fun NotificationsPage() {
 
 @Composable
 private fun LivePage() {
-    Section("Live activities") {
-        PrefSwitch(
-            "Timers, stopwatches & calls",
-            "Count down Clock timers, time your calls and screen recordings right on the island",
-            Prefs.LIVE_TIMERS,
-        )
-        RowDivider()
-        PrefSwitch("Downloads & progress", "A progress ring for downloads, uploads and installs", Prefs.LIVE_PROGRESS)
-        RowDivider()
-        PrefSwitch("Maps directions", "Next turn and distance from Google Maps while you navigate", Prefs.LIVE_NAV)
-        RowDivider()
-        PrefSwitch("Phone calls", "Call timer on the island; tap for mute, speaker and hang up. Incoming calls drop down with Answer and Decline", Prefs.LIVE_CALLS)
-        RowDivider()
-        PrefSwitch("Screen recording", "A red recording dot and timer; tap to stop", Prefs.LIVE_RECORD)
-        RowDivider()
+    Hint(
+        "Ongoing things stay on the island until they end. Tap a pill to open its app; long-press to hide it until it ends.",
+        Modifier.padding(horizontal = 8.dp),
+    )
+    GroupLabel("Activities")
+    EventRow(Icons.Rounded.PlayCircleFilled, Tiles.pink, "Media player", "When media is playing and the player is collapsed", Prefs.MEDIA)
+    EventRow(Icons.Rounded.FlashOn, Tiles.grey, "Flashlight", "When the flashlight is on. Tap the pill to turn it off", Prefs.LIVE_TORCH)
+    EventRow(Icons.AutoMirrored.Rounded.VolumeUp, Tiles.lilac, "Volume", "When you change the volume while media is playing", Prefs.LIVE_VOLUME)
+    EventRow(Icons.Rounded.FileDownload, Tiles.orange, "Live updates & progress", "When apps like Play Store or Telegram show progress", Prefs.LIVE_PROGRESS)
+    EventRow(Icons.Rounded.Navigation, Tiles.sky, "Maps directions", "Next turn and distance while Google Maps navigates", Prefs.LIVE_NAV)
+    EventRow(Icons.Rounded.Timer, Tiles.cyan, "Timer & stopwatch", "When a Clock timer or stopwatch is running", Prefs.LIVE_TIMERS)
+    EventRow(Icons.Rounded.Call, Tiles.green, "Call", "During a phone or messenger call, with answer and hang up", Prefs.LIVE_CALLS)
+    EventRow(Icons.Rounded.FiberManualRecord, Tiles.rose, "Screen recording", "A red dot and timer; tap to stop", Prefs.LIVE_RECORD)
+    EventRow(Icons.Rounded.Speed, Tiles.mint, "Network speed", "When data moves faster than the speed below", Prefs.LIVE_SPEED)
+    Section {
+        PrefSlider("Show network speed above", Prefs.SPEED_THRESHOLD, 100f..5000f, steps = 48) {
+            if (it >= 1000f) "%.1f MB/s".format(it / 1024f) else "${it.roundToInt()} KB/s"
+        }
+    }
+    EventRow(Icons.Rounded.Mic, Tiles.coral, "Capsule voice note", "While a voice note is being recorded", Prefs.LIVE_VOICE)
+    EventRow(Icons.Rounded.BatteryChargingFull, Tiles.green, "Charging", "Keep the charge level on the island while charging", Prefs.CHARGE_PILL)
+
+    GroupLabel("Order")
+    Section {
         PrefSwitch("Show before music", "When both are going, show the live activity first", Prefs.LIVE_FIRST)
     }
     CountdownSection()
     ChipSection()
-    Hint(
-        "Tap a live pill to open its app. Long-press it to hide it until it ends.",
-        Modifier.padding(horizontal = 20.dp),
-    )
     FilledTonalButton(
         enabled = IslandService.instance != null,
         onClick = { IslandService.instance?.demoTimer() },
@@ -742,30 +788,84 @@ private fun StatGrid(items: List<Pair<String, String>>) {
     }
 }
 
-// ---------------------------------------------------------------- System alerts
+// ---------------------------------------------------------------- Events
 
 @Composable
 private fun AlertsPage() {
     val ctx = LocalContext.current
     val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    Section("Sound & quiet") {
-        PrefSwitch("Ring mode", "Silent, vibrate or ring", Prefs.RINGER_ALERT)
-        RowDivider()
-        PrefSwitch("Do Not Disturb", "When it turns on or off", Prefs.DND_ALERT)
-    }
-    Section("Devices & connection") {
-        PrefSwitch("Flashlight", "When the flashlight turns on or off", Prefs.TORCH_ALERT)
-        RowDivider()
-        PrefSwitch("Wired headphones", "When you plug in or remove headphones", Prefs.HEADSET_ALERT)
-        RowDivider()
-        PrefSwitch("Bluetooth devices", "When earbuds, speakers or your car connect", Prefs.BT_ALERT, onChanged = { on ->
-            if (on && Build.VERSION.SDK_INT >= 31 &&
-                ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
-            ) btLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
-        })
-        RowDivider()
-        PrefSwitch("Connection", "When you go offline and come back", Prefs.NET_ALERT)
-    }
+    Hint(
+        "A short alert drops onto the island when one of these happens. Switch off any you don't want.",
+        Modifier.padding(horizontal = 8.dp),
+    )
+    GroupLabel("Other")
+    EventRow(Icons.Rounded.LockOpen, Tiles.mint, "Device unlock", "After you unlock your device", Prefs.UNLOCK_ANIM)
+
+    GroupLabel("Battery")
+    EventRow(Icons.Rounded.BatteryChargingFull, Tiles.green, "Charging started", "When you connect the charger", Prefs.CHARGE_ALERT)
+    EventRow(Icons.Rounded.PowerOff, Tiles.green, "Charging stopped", "When you disconnect the charger", Prefs.UNPLUG_ALERT)
+    EventRow(Icons.Rounded.BatteryAlert, Tiles.green, "Low battery warning", "At the level you pick under Battery, then 10% and 5%", Prefs.LOW_BATTERY)
+    EventRow(Icons.Rounded.BatteryFull, Tiles.green, "Battery charged", "When the battery is charged to 100 percent", Prefs.FULL_ALERT)
+
+    GroupLabel("Battery Saver")
+    EventRow(Icons.Rounded.BatterySaver, Tiles.green, "Battery Saver enabled", "When Battery Saver mode is enabled", Prefs.EV_SAVER_ON)
+    EventRow(Icons.Rounded.BatterySaver, Tiles.green, "Battery Saver disabled", "When Battery Saver mode is disabled", Prefs.EV_SAVER_OFF)
+
+    GroupLabel("Wi-Fi")
+    EventRow(Icons.Rounded.Wifi, Tiles.pink, "Wi-Fi connected", "When a Wi-Fi network is connected", Prefs.EV_WIFI_ON)
+    EventRow(Icons.Rounded.WifiOff, Tiles.pink, "Wi-Fi disconnected", "When a Wi-Fi network is disconnected", Prefs.EV_WIFI_OFF)
+
+    GroupLabel("Hotspot")
+    EventRow(Icons.Rounded.WifiTethering, Tiles.pink, "Hotspot enabled", "When mobile hotspot is enabled", Prefs.EV_HOTSPOT_ON)
+    EventRow(Icons.Rounded.PortableWifiOff, Tiles.pink, "Hotspot disabled", "When mobile hotspot is disabled", Prefs.EV_HOTSPOT_OFF)
+
+    GroupLabel("VPN")
+    EventRow(Icons.Rounded.VpnKey, Tiles.pink, "VPN enabled", "When VPN is enabled", Prefs.EV_VPN_ON)
+    EventRow(Icons.Rounded.VpnLock, Tiles.pink, "VPN disabled", "When VPN is disabled", Prefs.EV_VPN_OFF)
+
+    GroupLabel("Headphones")
+    EventRow(Icons.Rounded.Headphones, Tiles.cyan, "Headphones connected", "When you connect them, wired or Bluetooth", Prefs.EV_PHONES_ON)
+    EventRow(Icons.Rounded.HeadsetOff, Tiles.cyan, "Headphones disconnected", "When you disconnect them", Prefs.EV_PHONES_OFF)
+
+    GroupLabel("Bluetooth")
+    EventRow(Icons.Rounded.Bluetooth, Tiles.cyan, "Bluetooth enabled", "When Bluetooth is enabled", Prefs.EV_BT_ON)
+    EventRow(Icons.Rounded.BluetoothDisabled, Tiles.cyan, "Bluetooth disabled", "When Bluetooth is disabled", Prefs.EV_BT_OFF)
+    EventRow(Icons.Rounded.BluetoothConnected, Tiles.cyan, "Other Bluetooth devices", "When a car, watch or speaker connects", Prefs.BT_ALERT, onChanged = { on ->
+        if (on && Build.VERSION.SDK_INT >= 31 &&
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) btLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+    })
+
+    GroupLabel("Airplane mode")
+    EventRow(Icons.Rounded.AirplanemodeActive, Tiles.sky, "Airplane mode turned on", "Shown when Airplane mode is turned on", Prefs.EV_AIR_ON)
+    EventRow(Icons.Rounded.AirplanemodeInactive, Tiles.sky, "Airplane mode turned off", "Shown when Airplane mode is turned off", Prefs.EV_AIR_OFF)
+
+    GroupLabel("Location")
+    EventRow(Icons.Rounded.LocationOn, Tiles.mint, "Location enabled", "When device location is enabled", Prefs.EV_LOC_ON)
+    EventRow(Icons.Rounded.LocationOff, Tiles.mint, "Location disabled", "When device location is disabled", Prefs.EV_LOC_OFF)
+
+    GroupLabel("Sound")
+    EventRow(Icons.Rounded.Vibration, Tiles.orange, "Sound mode", "When you switch between ring, vibrate and silent", Prefs.RINGER_ALERT)
+    EventRow(Icons.Rounded.DoNotDisturbOn, Tiles.orange, "Do Not Disturb enabled", "When Do Not Disturb mode is enabled", Prefs.EV_DND_ON)
+    EventRow(Icons.Rounded.DoNotDisturbOff, Tiles.orange, "Do Not Disturb disabled", "When Do Not Disturb mode is disabled", Prefs.EV_DND_OFF)
+
+    GroupLabel("Display")
+    EventRow(Icons.Rounded.BrightnessAuto, Tiles.orange, "Adaptive brightness", "When you turn adaptive brightness on or off", Prefs.EV_BRIGHTNESS)
+    EventRow(Icons.Rounded.DarkMode, Tiles.orange, "Dark theme", "When you switch between light and dark theme", Prefs.EV_THEME)
+
+    GroupLabel("Display rotation")
+    EventRow(Icons.Rounded.ScreenRotation, Tiles.grey, "Auto-rotate enabled", "When auto-rotate turns on", Prefs.EV_ROTATE_ON)
+    EventRow(Icons.Rounded.ScreenLockRotation, Tiles.grey, "Auto-rotate disabled", "When auto-rotate turns off", Prefs.EV_ROTATE_OFF)
+
+    GroupLabel("USB device")
+    EventRow(Icons.Rounded.Usb, Tiles.grey, "USB device mounted", "When you connect a USB device", Prefs.EV_USB_ON)
+    EventRow(Icons.Rounded.Eject, Tiles.grey, "USB device unmounted", "When you disconnect a USB device", Prefs.EV_USB_OFF)
+
+    GroupLabel("Connection")
+    EventRow(Icons.Rounded.SignalCellularAlt, Tiles.lilac, "Internet connection", "When you go offline and come back", Prefs.NET_ALERT)
+    EventRow(Icons.Rounded.FlashOn, Tiles.yellow, "Flashlight switched", "Only when the Flashlight live pill is off", Prefs.TORCH_ALERT)
+
+    Spacer(Modifier.height(4.dp))
     Section("Timing") {
         PrefSlider("Alerts stay for", Prefs.ALERT_SECONDS, 1.5f..6f) { "%.1f s".format(it) }
     }
@@ -815,13 +915,13 @@ private fun GesturesPage() {
     Section("Actions") {
         PrefChoice(
             "Double-tap", Prefs.DOUBLE_TAP,
-            listOf("none" to "Nothing", "playpause" to "Play / pause", "torch" to "Flashlight"),
+            listOf("none" to "Nothing", "playpause" to "Play / pause", "torch" to "Flashlight", "note" to "Quick note"),
             desc = "Works on the idle island and pills",
         )
         RowDivider()
         PrefChoice(
             "Long-press", Prefs.LONG_PRESS,
-            listOf("settings" to "Open Nesos", "none" to "Nothing"),
+            listOf("note" to "Quick note", "settings" to "Open Nesos", "none" to "Nothing"),
             desc = "On the music pill it always opens the music app",
         )
         RowDivider()
@@ -838,6 +938,8 @@ private fun GesturesPage() {
             Tip("Tap while charging", "to see speed, temperature and more")
             Tip("Swipe up", "to tuck a notification or card away")
             Tip("Long-press a live pill", "to hide it until it ends")
+            Tip("Long-press the island", "to write a note or record your voice")
+            Tip("Tap the red recording pill", "to stop and save a voice note")
         }
     }
 }

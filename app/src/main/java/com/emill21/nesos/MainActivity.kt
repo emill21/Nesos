@@ -23,7 +23,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
@@ -185,9 +185,9 @@ enum class Page(val title: String, val subtitle: String, val icon: ImageVector, 
     ANIMATION("Animations", "Morph style, speed and effects", Icons.Rounded.AutoAwesome, Color(0xFFA574F2)),
     MUSIC("Music", "Pill, live waveform, player, queue", Icons.Rounded.MusicNote, Color(0xFFF26D5B)),
     NOTIFICATIONS("Notifications", "Pop-ups, privacy, hidden apps", Icons.Rounded.Notifications, Color(0xFFE9A72F)),
-    LIVE("Live activities", "Timers, calls, Maps, recording, countdown", Icons.Rounded.Timer, Color(0xFFF2853D)),
+    LIVE("Live activities", "Media, flashlight, timers, calls, speed", Icons.Rounded.Timer, Color(0xFFF2853D)),
     BATTERY("Battery & charging", "Charging card, alerts, live stats", Icons.Rounded.BatteryChargingFull, Color(0xFF34B87A)),
-    ALERTS("System alerts", "Ring mode, flashlight, Bluetooth", Icons.Rounded.Campaign, Color(0xFF2FB4C2)),
+    ALERTS("Events", "Wi-Fi, Bluetooth, hotspot, theme and more", Icons.Rounded.Campaign, Color(0xFF2FB4C2)),
     WEATHER("Weather", "Temperature and rain alerts", Icons.Rounded.WbSunny, Color(0xFFF5B83D)),
     PHONE("Privacy", "Camera & mic dots", Icons.Rounded.Videocam, Color(0xFF5E9CF2)),
     BEHAVIOUR("Behaviour", "When to hide, haptics", Icons.Rounded.Tune, Color(0xFF7C8796)),
@@ -197,8 +197,8 @@ enum class Page(val title: String, val subtitle: String, val icon: ImageVector, 
 
 enum class Tab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Rounded.Home),
-    ISLAND("Island", Icons.Rounded.Palette),
-    FEATURES("Features", Icons.Rounded.Apps),
+    CUSTOMISE("Customise", Icons.Rounded.Palette),
+    NOTES("Notes", Icons.Rounded.Description),
     SETTINGS("Settings", Icons.Rounded.Settings),
 }
 
@@ -257,9 +257,9 @@ fun NesosApp(resumeTick: Int) {
                     androidx.compose.runtime.key(resetKey) {
                         when (t) {
                             Tab.HOME -> HomeTab(pad, resumeTick, open = { page = it }, goTab = { tab = it })
-                            Tab.ISLAND -> GroupTab(pad, "Island", "Make it look and move the way you like.", islandPages) { page = it }
-                            Tab.FEATURES -> GroupTab(pad, "Features", "Everything the island can show you.", featurePages) { page = it }
-                            Tab.SETTINGS -> GroupTab(pad, "Settings", "How it behaves, gestures and help.", settingsPages) { page = it }
+                            Tab.CUSTOMISE -> CustomiseTab(pad) { page = it }
+                            Tab.NOTES -> NotesTab(pad, resumeTick)
+                            Tab.SETTINGS -> GroupTab(pad, "Settings", "How it behaves, gestures and help. Search finds any setting.", settingsPages) { page = it }
                         }
                     }
                 }
@@ -289,5 +289,5 @@ fun NesosApp(resumeTick: Int) {
 }
 
 val islandPages = listOf(Page.APPEARANCE, Page.LAYOUT, Page.ANIMATION)
-val featurePages = listOf(Page.MUSIC, Page.NOTIFICATIONS, Page.LIVE, Page.BATTERY, Page.WEATHER, Page.ALERTS, Page.PHONE)
+val featurePages = listOf(Page.LIVE, Page.ALERTS, Page.MUSIC, Page.NOTIFICATIONS, Page.BATTERY, Page.WEATHER, Page.PHONE)
 val settingsPages = listOf(Page.BEHAVIOUR, Page.GESTURES, Page.ABOUT)
