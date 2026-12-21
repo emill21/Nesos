@@ -157,9 +157,9 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    GlyphTile(item.glyph, color, style.glyph == null, label = "Auto") { set("glyph", null) }
+                    GlyphTile(item.glyph, Color(color), style.glyph == null, label = "Auto") { set("glyph", null) }
                     Glyphs.all.forEach { (name, label) ->
-                        GlyphTile(name, color, style.glyph == name, label = label) { set("glyph", name) }
+                        GlyphTile(name, Color(color), style.glyph == name, label = label) { set("glyph", name) }
                     }
                 }
                 if (!item.alert) {
