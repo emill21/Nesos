@@ -159,6 +159,113 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var curStyle: ItemStyle? = null
     private val styleCache = HashMap<String, ItemStyle>()
     private val noStyle = ItemStyle()
+    /** When the current item's content arrived (for its slide-in), and its entry animation. */
+    private var contentAt = 0L
+    private var entryAt = 0L
+    private var entryStyle = "none"
+    private var entryColor = Color.WHITE
+    /** Set while drawing when a side's effect keeps moving. */
+    private var frameAgain = false
+    private val leftSpec = SideSpec()
+    private val entryPath = Path()
+    private val rightSpec = SideSpec()
+
+    private fun isNight() =
+        (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+
+    /** Works out what one side of an item shows, from its saved style and the item's defaults. */
+    private fun resolveSide(
+        out: SideSpec, id: String, right: Boolean, baseColor: Int, label: String, value: String,
+        glyph: String, app: android.graphics.Bitmap?, live: Boolean,
+    ): SideSpec {
+        val item = Items.byKey(id)
+        val st = styleFor(id).side(right)
+        val variant = st.variant ?: if (item != null) ItemDefaults.variant(item, right)
+            else if (live) (if (right) "timer" else "native") else (if (right) "value" else "native")
+        val digits = value.filter { it.isDigit() }
+        val level = digits.take(3).toIntOrNull() ?: -1
+        out.glyph = glyph
+        out.text = ""
+        out.level = level
+        out.app = null
+        when {
+            variant == "native" -> {
+                if (live) {
+                    if (app != null) {
+                        out.kind = "app"
+                        out.app = app
+                    } else out.kind = if (glyph.isNotEmpty()) "glyph" else "dot"
+                } else out.kind = "native"
+            }
+            variant.startsWith("glyph:") || variant.startsWith("ring:") || variant.startsWith("disc:") -> {
+                out.kind = variant.substringBefore(':')
+                out.glyph = variant.substringAfter(':')
+            }
+            variant == "iconlabel" -> {
+                out.kind = "iconlabel"
+                out.text = label
+            }
+            variant == "label" -> {
+                out.kind = "label"
+                out.text = label
+            }
+            variant == "value" -> {
+                out.kind = if (value.isEmpty()) "none" else "text"
+                out.text = value
+            }
+            variant == "percent" -> {
+                out.kind = "text"
+                out.text = if (level >= 0) "$level%" else value
+            }
+            variant == "number" -> {
+                out.kind = "text"
+                out.text = if (level >= 0) "$level" else value
+            }
+            else -> out.kind = variant // battery*, timer, dot, none
+        }
+        out.color = (if (isNight()) st.colorNight else st.colorDay) ?: baseColor
+        out.iconStyle = st.iconStyle ?: "tonal"
+        out.shape = st.shape ?: "squircle"
+        out.effect = st.effect ?: "none"
+        return out
+    }
+
+    /** 0→1 progress of a side's slide-in, and how it moves. */
+    private fun motionOf(id: String, right: Boolean): Pair<String, Float> {
+        val st = styleFor(id).side(right)
+        val kind = st.motion ?: "motion"
+        if (kind == "still") return kind to 1f
+        val sp = (st.speed ?: 1f).coerceIn(0.2f, 4f)
+        val p = ((now() - contentAt) / (420f / sp)).coerceIn(0f, 1f)
+        if (p < 1f) frameAgain = true
+        return kind to p
+    }
+
+    /** Draws a side with its slide-in applied; [towardCamera] is the direction it slides from. */
+    private fun drawSide(c: Canvas, spec: SideSpec, x: Float, cy: Float, h: Float, a: Float, id: String, right: Boolean,
+                         native: ((Canvas, Float, Float, Float, Int) -> Unit)?) {
+        if (SideArt.animates(spec)) frameAgain = true
+        val (kind, p) = motionOf(id, right)
+        val e = 1f - (1f - p) * (1f - p) * (1f - p)
+        c.save()
+        var alpha = a
+        when (kind) {
+            "motion" -> {
+                val dir = if (right) -1f else 1f
+                c.translate(dir * (1f - e) * dp(10f), 0f)
+                alpha *= e
+            }
+            "cross" -> {
+                val sc = 0.55f + 0.45f * e
+                val w = SideArt.width(spec, h, dp(1f), text, sp(13f))
+                c.scale(sc, sc, x + w / 2, cy)
+                alpha *= e
+            }
+        }
+        SideArt.draw(c, spec, x, cy, h, dp(1f), text, sp(13f), alpha, now(), native)
+        c.restore()
+    }
 
     private fun styleFor(id: String): ItemStyle =
         if (id.isEmpty()) noStyle else styleCache.getOrPut(id) { ItemStyles.get(context, id) }
@@ -527,21 +634,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         if (isLocked == locked) return
         locked = isLocked
         if (!isLocked && unlockAnim && enabled && transient == null) {
-            val st = styleFor(Prefs.UNLOCK_ANIM)
-            showTransient(
-                AlertInfo(
-                    AlertKind.UNLOCK, st.label ?: "", "", st.color ?: Color.WHITE,
-                    item = Prefs.UNLOCK_ANIM, glyph = st.glyph ?: "",
-                ),
-                st.secs?.let { (it * 1000).toLong() } ?: 1300L, vibrate = st.haptic ?: false,
-            )
+            showTransient(AlertInfo(AlertKind.UNLOCK, "", "", Color.WHITE, item = Prefs.UNLOCK_ANIM), 1300L, vibrate = false)
             return
         }
         evaluate()
     }
 
     fun putLive(raw: LiveActivity) {
-        val a = styled(raw)
+        val a = raw
         live.remove(a.key)
         live[a.key] = a // newest last
         evaluate()
@@ -553,7 +653,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             putLive(raw)
             return
         }
-        live[raw.key] = styled(raw)
+        live[raw.key] = raw
         evaluate()
     }
 
@@ -628,14 +728,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     fun showAlert(a: AlertInfo) {
         if (!enabled || (hideLocked && locked)) return
         if (transient is NotifInfo) return // don't cover a notification that's still up
-        val st = styleFor(a.item)
-        val al = if (st.isDefault) a else a.copy(
-            color = st.color ?: a.color,
-            label = st.label ?: a.label,
-            glyph = st.glyph ?: a.glyph,
-        )
-        if (al.kind == AlertKind.CHARGING && chargeSweep) sweepAt = now() + 250
-        showTransient(al, st.secs?.let { (it * 1000).toLong() } ?: alertMs, vibrate = st.haptic ?: true)
+        if (a.kind == AlertKind.CHARGING && chargeSweep) sweepAt = now() + 250
+        showTransient(a, alertMs)
     }
 
     private fun showTransient(tr: Any, ms: Long, vibrate: Boolean = true) {
@@ -850,7 +944,6 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     private fun liveWidthFor(l: LiveActivity): Float {
-        val st = styleFor(l.item)
         val h = barH
         if (l.isNav || l.isRecord) {
             val s = h - dp(9f)
@@ -858,19 +951,18 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             val txt = if (l.isNav) l.title else digitTemplate(l.timerText() ?: l.title)
             return hug(inset + s, inset + dp(4f) + boldWidth(txt, sp(12.5f)))
         }
-        val s = min((h - dp(10f)) * st.iconScale(), h - dp(4f))
-        val iconSide = if (st.showIcon == false) dp(4f) else (h - s) / 2 + dp(1f) + s
+        val color = liveColor(l)
+        val left = resolveSide(leftSpec, l.item, false, color, l.title, "", l.glyph, l.icon, true)
+        val right = resolveSide(rightSpec, l.item, true, color, l.title, "", l.glyph, null, true)
+        val inset = (h - SideArt.tileSize(h, dp(1f))) / 2
+        val leftSide = inset + SideArt.width(left, h, dp(1f), text, sp(13f))
         val pad = pillPad(h)
-        val valueSide = when {
-            st.showValue == false -> dp(4f)
-            l.isTimer -> pad + boldWidth(l.timerText()?.let { digitTemplate(it) } ?: l.title, sp(13f) * st.textScale())
-            else -> when (st.progress) {
-                "bar" -> pad + dp(34f)
-                "percent" -> pad + boldWidth("100%", sp(12.5f) * st.textScale())
-                else -> pad + (h - dp(14f)) + dp(6f) + boldWidth("100%", sp(11.5f) * st.textScale())
-            }
+        val rightSide = when (right.kind) {
+            "timer" -> if (l.isTimer) pad + boldWidth(l.timerText()?.let { digitTemplate(it) } ?: l.title, sp(13f))
+                else pad + (h - dp(14f)) + dp(6f) + boldWidth("100%", sp(11.5f))
+            else -> inset + SideArt.width(right, h, dp(1f), text, sp(13f))
         }
-        return hug(iconSide, valueSide)
+        return hug(leftSide, rightSide)
     }
 
     private fun alertIconWidth(kind: AlertKind, size: Float): Float = when (kind) {
@@ -953,6 +1045,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     /** The per-item style for what a shape shows, or null when it has none. */
+    private fun itemIdOf(s: Shape): String = when (s.kind) {
+        Kind.ALERT -> (s.payload as? AlertInfo)?.item ?: ""
+        Kind.LIVE -> (s.payload as? LiveActivity)?.item ?: ""
+        Kind.MEDIA, Kind.PLAYER -> Prefs.MEDIA
+        Kind.BATTERY -> Prefs.CHARGE_PILL
+        else -> ""
+    }
+
     private fun styleOf(s: Shape): ItemStyle? {
         val id = when (s.kind) {
             Kind.ALERT -> (s.payload as? AlertInfo)?.item
@@ -965,36 +1065,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         return styleFor(id).takeIf { !it.isDefault }
     }
 
-    /** Applies an item's chosen colour and icon to a live pill. */
-    private fun styled(a: LiveActivity): LiveActivity {
-        if (a.item.isEmpty()) return a
-        val st = styleFor(a.item)
-        if (st.isDefault) return a
-        return a.copy(
-            color = st.color ?: a.color,
-            glyph = st.glyph ?: a.glyph,
-            icon = if (st.glyph != null) null else a.icon,
-        )
-    }
-
-    /** Wide enough for the alert's words on each side of the camera, but never over status bar icons. */
+    /** Just wide enough for what each side of the camera shows. */
     private fun alertWidthFor(al: AlertInfo): Float {
-        val st = styleFor(al.item)
-        val iconSize = min(min(barH - dp(14f), dp(16f)) * st.iconScale(), barH - dp(8f))
-        val showIcon = st.showIcon != false
-        val label = if (st.showLabel == false) "" else al.label
-        val value = if (st.showValue == false) "" else (st.value ?: al.value)
-        val tsz = sp(13f) * st.textScale()
-        val iconW = if (!showIcon) 0f else if (al.glyph.isNotEmpty()) iconSize else alertIconWidth(al.kind, iconSize)
-        text.typeface = if (st.bold == true) bold else medium
-        text.textSize = tsz
-        val lw = if (label.isNotEmpty()) text.measureText(label) else 0f
-        text.typeface = if (st.bold == false) medium else bold
-        val vw = if (value.isNotEmpty()) text.measureText(value) else 0f
-        val pad = pillPad(barH)
-        val group = iconW + (if (showIcon && lw > 0f) dp(6f) else 0f) + lw
-        val gap = max(holeW / 2 + dp(8f), dp(10f))
-        return pill(max(idleW, 2 * (gap + pad + max(group, vw))))
+        val l = resolveSide(leftSpec, al.item, false, al.color, al.label, al.value, al.glyph, null, false)
+        val r = resolveSide(rightSpec, al.item, true, al.color, al.label, al.value, al.glyph, null, false)
+        val pad = pillPad(barH) - dp(4f)
+        val lw = SideArt.width(l, barH, dp(1f), text, sp(13f))
+        val rw = SideArt.width(r, barH, dp(1f), text, sp(13f))
+        return hug(pad + lw, pad + rw)
     }
 
     /** Shrinks the text size (down to a floor) until [str] fits [room]. */
@@ -1070,18 +1148,22 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             return
         }
 
-        // An item's own animation wins: the one arriving, or else the one leaving.
-        val st = styleOf(target) ?: styleOf(to)
-        curAnim = st?.anim ?: animStyle
-        curContent = st?.content ?: contentAnim
-        val itemSpeed = (st?.speed ?: 1f).coerceIn(0.3f, 3f)
-        // A flourish as something new arrives.
+        curAnim = animStyle
+        curContent = contentAnim
+        val itemSpeed = 1f
+        // Something new arrived: its sides slide in, and its entry animation plays.
         if (target.kind != to.kind || target.payload !== to.payload) {
-            when (curStyle?.effect) {
-                "wiggle" -> wiggleAt = now() + (300 / speed).toLong()
-                "pulse" -> pressScale = 1.1f
-                "bounce" -> pressScale = 0.84f
-                "ripple" -> rippleAt = now() + (180 / speed).toLong()
+            contentAt = now() + 120L
+            val entry = curStyle?.entry ?: "none"
+            if (entry != "none") {
+                entryStyle = entry
+                entryAt = now() + 80L
+                val id = itemIdOf(target)
+                entryColor = when (val pl = target.payload) {
+                    is AlertInfo -> resolveSide(SideSpec(), id, false, pl.color, pl.label, pl.value, pl.glyph, null, false).color
+                    is LiveActivity -> resolveSide(SideSpec(), id, false, liveColor(pl), pl.title, "", pl.glyph, null, true).color
+                    else -> accentNow()
+                }
             }
         }
 
@@ -1273,6 +1355,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         island.set(cx - w / 2, top, cx + w / 2, top + h)
 
         var needFrames = wiggling || squishing
+        val keepDrawing = frameAgain
+        frameAgain = false
         if (a > 0.01f && w > 1f && h > 1f) {
             c.save()
             if (pressScale != 1f) c.scale(pressScale, pressScale, island.centerX(), island.centerY())
@@ -1329,29 +1413,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 }
                 bgPaint.alpha = (255 * a).toInt()
             }
-            val ist = curStyle
-            val itemAcc = if (ist != null) itemAccent() else 0
-            if (ist != null && ist.edge == "glow") {
-                val blur = dp(9f)
-                if (glowBlur != blur) {
-                    glowBlur = blur
-                    glowPaint.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
-                }
-                glowPaint.color = alphaOf(itemAcc, a * 0.55f)
-                c.drawRoundRect(island, r, r, glowPaint)
+            if (entryAt > 0) {
+                if (drawEntry(c, island, r, a)) needFrames = true
             }
             c.drawRoundRect(island, r, r, bgPaint)
-            if (ist != null && ist.tint == true) {
-                fill.color = alphaOf(itemAcc, a * 0.18f)
-                c.drawRoundRect(island, r, r, fill)
-            }
-            if (ist != null && (ist.edge == "line" || ist.edge == "glow")) {
-                strokePaint.strokeWidth = dp(1.4f)
-                strokePaint.color = alphaOf(itemAcc, a * 0.85f)
-                tmp.set(island)
-                tmp.inset(dp(0.7f), dp(0.7f))
-                c.drawRoundRect(tmp, r, r, strokePaint)
-            }
 
             c.save()
             clip.reset()
@@ -1465,7 +1530,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             (bubTarget > 0f && (bubKind == Kind.LIVE || bubKind == Kind.MEDIA))
         if (animating) {
             postInvalidateOnAnimation()
-        } else if (needFrames || fastFrame) {
+        } else if (needFrames || fastFrame || keepDrawing || frameAgain) {
             main.removeCallbacks(tick)
             main.postDelayed(tick, 16L)
         } else if (liveContent || to.kind == Kind.SPLIT) {
@@ -2112,51 +2177,35 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             drawHalf(c, RectF(r.centerX() + max(holeW / 2 + dp(5f), dp(8f)), r.top, r.right, r.bottom), Kind.LIVE to l, false, a)
             return
         }
-        val st = styleFor(l.item)
         val h = r.height()
-        val s = min((h - dp(10f)) * st.iconScale(), h - dp(4f))
-        val inset = (h - s) / 2 + dp(1f)
-        val swap = st.swap == true
-        val color = liveColor(l)
-        val iconCol = st.iconColor ?: color
-        if (st.showIcon != false) {
-            val ix = if (swap) r.right - inset - s else r.left + inset
-            val icon = RectF(ix, r.centerY() - s / 2, ix + s, r.centerY() + s / 2)
-            val bmp = l.icon
-            if (bmp == null && (st.iconBg == "circle" || st.iconBg == "square")) {
-                val bs = min(h - dp(5f), s * 1.3f)
-                fill.color = alphaOf(iconCol, a * 0.24f)
-                tmp2.set(icon.centerX() - bs / 2, icon.centerY() - bs / 2, icon.centerX() + bs / 2, icon.centerY() + bs / 2)
-                if (st.iconBg == "circle") c.drawOval(tmp2, fill) else c.drawRoundRect(tmp2, bs * 0.3f, bs * 0.3f, fill)
-            }
-            if (bmp != null) drawBitmapRounded(c, bmp, icon, if (st.iconBg == "square") s * 0.28f else s / 2, a)
-            else if (l.glyph.isNotEmpty()) {
-                val gs = s * 0.78f
-                Glyphs.draw(c, l.glyph, icon.centerX() - gs / 2, icon.centerY(), gs, alphaOf(iconCol, a))
-            } else {
-                fill.color = alphaOf(iconCol, a)
-                c.drawCircle(icon.centerX(), icon.centerY(), s / 2, fill)
-            }
+        val cy = r.centerY()
+        val base = liveColor(l)
+        val left = resolveSide(leftSpec, l.item, false, base, l.title, "", l.glyph, l.icon, true)
+        val right = resolveSide(rightSpec, l.item, true, base, l.title, "", l.glyph, null, true)
+        val inset = (h - SideArt.tileSize(h, dp(1f))) / 2 + dp(1f)
+        drawSide(c, left, r.left + inset, cy, h, a, l.item, false, null)
+        if (right.kind != "timer") {
+            val rw = SideArt.width(right, h, dp(1f), text, sp(13f))
+            drawSide(c, right, r.right - inset - rw, cy, h, a, l.item, true, null)
+            return
         }
-        if (st.showValue == false) return
+        val color = right.color
         val pad = pillPad(h)
         val gap = holeW / 2 + dp(6f)
-        // The value sits on the side away from the icon.
-        val outer = if (swap) r.left + pad else r.right - pad
-        val inner = if (swap) r.centerX() - gap else r.centerX() + gap
-        val baseAlign = if (swap) Paint.Align.LEFT else Paint.Align.RIGHT
+        val outer = r.right - pad
+        val inner = r.centerX() + gap
         if (l.isTimer) {
-            text.typeface = if (st.bold == false) medium else bold
-            text.textSize = sp(13f) * st.textScale()
+            text.typeface = bold
+            text.textSize = sp(13f)
             text.fontFeatureSettings = "tnum"
             text.color = alphaOf(color, a)
-            text.textAlign = baseAlign
-            val room = abs(outer - inner)
+            text.textAlign = Paint.Align.RIGHT
+            val room = outer - inner
             val full = l.timerText() ?: l.title
             // A timer that gained a digit (9:59 → 10:00) asks for a slightly wider pill.
             if (text.measureText(full) > room + dp(1f) && !animating) main.post { evaluate() }
             val label = TextUtils.ellipsize(full, text, max(0f, room), TextUtils.TruncateAt.END)
-            c.drawText(label, 0, label.length, outer, r.centerY() - (text.ascent() + text.descent()) / 2, text)
+            c.drawText(label, 0, label.length, outer, cy - (text.ascent() + text.descent()) / 2, text)
             text.textAlign = Paint.Align.LEFT
             text.fontFeatureSettings = null
             return
@@ -2164,55 +2213,24 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val known = !(l.indeterminate || l.progressMax <= 0)
         val target = if (known) (l.progress.toFloat() / l.progressMax).coerceIn(0f, 1f) else 0f
         if (known) shownProgress += (target - shownProgress) * 0.15f
-        val dir = if (swap) 1f else -1f
-        when (st.progress) {
-            "bar" -> {
-                val bw = dp(30f)
-                val x0 = if (swap) outer else outer - bw
-                val bh = dp(5f)
-                fill.color = alphaOf(Color.WHITE, a * 0.22f)
-                tmp2.set(x0, r.centerY() - bh / 2, x0 + bw, r.centerY() + bh / 2)
-                c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
-                fill.color = alphaOf(color, a)
-                if (known) {
-                    tmp2.set(x0, r.centerY() - bh / 2, x0 + bw * shownProgress, r.centerY() + bh / 2)
-                } else {
-                    val ph = (SystemClock.uptimeMillis() % 1200L) / 1200f
-                    tmp2.set(x0 + bw * 0.7f * ph, r.centerY() - bh / 2, x0 + bw * 0.7f * ph + bw * 0.3f, r.centerY() + bh / 2)
-                }
-                c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
-            }
-            "percent" -> {
-                text.typeface = if (st.bold == false) medium else bold
-                text.textSize = sp(12.5f) * st.textScale()
-                text.color = alphaOf(color, a)
-                text.textAlign = baseAlign
-                c.drawText(if (known) "${(target * 100).roundToInt()}%" else "…", outer,
-                    r.centerY() - (text.ascent() + text.descent()) / 2, text)
-                text.textAlign = Paint.Align.LEFT
-            }
-            else -> {
-                val ringR = (h - dp(14f)) / 2
-                val rcx = outer + dir * ringR
-                strokePaint.strokeWidth = dp(2.6f)
-                strokePaint.color = alphaOf(Color.WHITE, a * 0.22f)
-                c.drawCircle(rcx, r.centerY(), ringR, strokePaint)
-                strokePaint.color = alphaOf(color, a)
-                tmp2.set(rcx - ringR, r.centerY() - ringR, rcx + ringR, r.centerY() + ringR)
-                if (!known) {
-                    val start = (SystemClock.uptimeMillis() % 1000L) / 1000f * 360f
-                    c.drawArc(tmp2, start, 90f, false, strokePaint)
-                } else {
-                    c.drawArc(tmp2, -90f, 360f * shownProgress, false, strokePaint)
-                    text.typeface = if (st.bold == false) medium else bold
-                    text.textSize = sp(11.5f) * st.textScale()
-                    text.color = alphaOf(color, a)
-                    text.textAlign = if (swap) Paint.Align.LEFT else Paint.Align.RIGHT
-                    c.drawText("${(target * 100).roundToInt()}%", rcx + dir * (ringR + dp(6f)),
-                        r.centerY() - (text.ascent() + text.descent()) / 2, text)
-                    text.textAlign = Paint.Align.LEFT
-                }
-            }
+        val ringR = (h - dp(14f)) / 2
+        val rcx = outer - ringR
+        strokePaint.strokeWidth = dp(2.6f)
+        strokePaint.color = alphaOf(Color.WHITE, a * 0.22f)
+        c.drawCircle(rcx, cy, ringR, strokePaint)
+        strokePaint.color = alphaOf(color, a)
+        tmp2.set(rcx - ringR, cy - ringR, rcx + ringR, cy + ringR)
+        if (!known) {
+            val start = (SystemClock.uptimeMillis() % 1000L) / 1000f * 360f
+            c.drawArc(tmp2, start, 90f, false, strokePaint)
+        } else {
+            c.drawArc(tmp2, -90f, 360f * shownProgress, false, strokePaint)
+            text.typeface = bold
+            text.textSize = sp(11.5f)
+            text.color = alphaOf(color, a)
+            text.textAlign = Paint.Align.RIGHT
+            c.drawText("${(target * 100).roundToInt()}%", rcx - ringR - dp(6f), cy - (text.ascent() + text.descent()) / 2, text)
+            text.textAlign = Paint.Align.LEFT
         }
     }
 
@@ -2220,7 +2238,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun itemAccent(): Int = when (to.kind) {
         Kind.ALERT -> (to.payload as? AlertInfo)?.color ?: Color.WHITE
         Kind.LIVE -> liveColor(to.payload as? LiveActivity)
-        else -> curStyle?.color ?: accentNow()
+        else -> accentNow()
     }
 
     /** Draws the small icon for an alert, returns its width. */
@@ -2332,68 +2350,95 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     private fun drawAlert(c: Canvas, r: RectF, al: AlertInfo, a: Float) {
-        val st = styleFor(al.item)
         val h = r.height()
-        val pad = pillPad(h)
-        val gap = max(holeW / 2 + dp(8f), dp(10f))
         val cy = r.centerY()
-        val swap = st.swap == true
-        // The icon and words sit on one side of the camera, the value on the other.
-        val gStart = if (swap) r.centerX() + gap else r.left + pad
-        val gEnd = if (swap) r.right - pad else r.centerX() - gap
-        val vStart = if (swap) r.left + pad else r.centerX() + gap
-        val vEnd = if (swap) r.centerX() - gap else r.right - pad
-        val iconSize = min(min(h - dp(14f), dp(16f)) * st.iconScale(), h - dp(8f))
-        val showIcon = st.showIcon != false
-        val label = if (st.showLabel == false) "" else al.label
-        val value = if (st.showValue == false) "" else (st.value ?: al.value)
-        val tsz = sp(13f) * st.textScale()
-        val iconCol = st.iconColor ?: al.color
-        val textCol = st.textColor ?: Color.WHITE
+        val inset = (h - SideArt.tileSize(h, dp(1f))) / 2 + dp(1f)
+        val l = resolveSide(leftSpec, al.item, false, al.color, al.label, al.value, al.glyph, null, false)
+        val rs = resolveSide(rightSpec, al.item, true, al.color, al.label, al.value, al.glyph, null, false)
+        val native: (Canvas, Float, Float, Float, Int) -> Unit = { cv, x, y, size, col ->
+            val w = drawAlertIcon(cv, al.kind, x, y, size, col, a, transientAt)
+            if (al.off) Glyphs.slash(cv, x, y, max(size, w), col, alphaOf(islandColor, a))
+        }
+        drawSide(c, l, r.left + inset, cy, h, a, al.item, false, native)
+        val rw = SideArt.width(rs, h, dp(1f), text, sp(13f))
+        drawSide(c, rs, r.right - inset - rw, cy, h, a, al.item, true, native)
+    }
 
-        var iconW = 0f
-        if (showIcon) {
-            iconW = if (al.glyph.isNotEmpty()) iconSize else alertIconWidth(al.kind, iconSize)
-            val ix = if (swap) gEnd - iconW else gStart
-            if (st.iconBg == "circle" || st.iconBg == "square") {
-                val bs = min(h - dp(6f), max(iconW, iconSize) + dp(9f))
-                val bcx = ix + iconW / 2
-                fill.color = alphaOf(iconCol, a * 0.24f)
-                tmp2.set(bcx - bs / 2, cy - bs / 2, bcx + bs / 2, cy + bs / 2)
-                if (st.iconBg == "circle") c.drawOval(tmp2, fill) else c.drawRoundRect(tmp2, bs * 0.3f, bs * 0.3f, fill)
-            }
-            if (al.glyph.isNotEmpty()) Glyphs.draw(c, al.glyph, ix, cy, iconSize, alphaOf(iconCol, a))
-            else drawAlertIcon(c, al.kind, ix, cy, iconSize, iconCol, a, transientAt)
-            if (al.off) Glyphs.slash(c, ix, cy, max(iconSize, iconW), alphaOf(iconCol, a), alphaOf(islandColor, a))
+    /** The entry animation around the island as something arrives. Returns true while it plays. */
+    private fun drawEntry(c: Canvas, isl: RectF, r: Float, a: Float): Boolean {
+        val p = (now() - entryAt) / 900f
+        if (p < 0f) return true
+        if (p > 1f) {
+            entryAt = 0
+            return false
         }
-        val iconRoom = if (showIcon) iconW + dp(6f) else 0f
-        if (label.isNotEmpty()) {
-            val room = gEnd - gStart - iconRoom
-            if (room > dp(20f)) {
-                text.typeface = if (st.bold == true) bold else medium
-                fitText(label, room, tsz)
-                text.color = alphaOf(textCol, a)
-                val lbl = TextUtils.ellipsize(label, text, room, TextUtils.TruncateAt.END)
-                val baseline = cy - (text.ascent() + text.descent()) / 2
-                if (swap) {
-                    text.textAlign = Paint.Align.RIGHT
-                    c.drawText(lbl, 0, lbl.length, gEnd - iconRoom, baseline, text)
-                } else {
-                    text.textAlign = Paint.Align.LEFT
-                    c.drawText(lbl, 0, lbl.length, gStart + iconRoom, baseline, text)
+        val e = 1f - (1f - p) * (1f - p)
+        val fade = (1f - p) * a
+        val col = entryColor
+        when (entryStyle) {
+            "radar" -> for (k in 0..1) {
+                val q = (p - k * 0.25f).coerceIn(0f, 1f)
+                if (q <= 0f) continue
+                val g = dp(16f) * (1f - (1f - q) * (1f - q))
+                tmp.set(isl)
+                tmp.inset(-g, -g)
+                strokePaint.strokeWidth = dp(2f) * (1f - q) + dp(0.5f)
+                strokePaint.color = alphaOf(col, 0.7f * (1f - q) * a)
+                c.drawRoundRect(tmp, r + g, r + g, strokePaint)
+            }
+            "halo" -> {
+                val blur = dp(10f)
+                if (glowBlur != blur) {
+                    glowBlur = blur
+                    glowPaint.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
                 }
-                text.textAlign = Paint.Align.LEFT
+                val g = dp(4f) * e
+                tmp.set(isl)
+                tmp.inset(-g, -g)
+                glowPaint.color = alphaOf(col, 0.75f * sin(PI * p).toFloat() * a)
+                c.drawRoundRect(tmp, r + g, r + g, glowPaint)
+            }
+            "wavy" -> {
+                val g = dp(10f) * e
+                strokePaint.strokeWidth = dp(1.6f)
+                strokePaint.color = alphaOf(col, 0.8f * fade)
+                entryPath.reset()
+                val n = 64
+                for (i in 0..n) {
+                    val ang = 2 * PI * i / n
+                    val wob = dp(2.5f) * sin(ang * 10 + p * 12).toFloat()
+                    val px = isl.centerX() + cos(ang).toFloat() * (isl.width() / 2 + g + wob)
+                    val py = isl.centerY() + sin(ang).toFloat() * (isl.height() / 2 + g + wob)
+                    if (i == 0) entryPath.moveTo(px, py) else entryPath.lineTo(px, py)
+                }
+                entryPath.close()
+                c.drawPath(entryPath, strokePaint)
+            }
+            "sprinkles" -> for (i in 0 until 14) {
+                val ang = 2 * PI * i / 14 + i * 0.37
+                val dist = dp(6f) + dp(22f) * e
+                val px = isl.centerX() + cos(ang).toFloat() * (isl.width() / 2 + dist * 0.6f)
+                val py = isl.centerY() + sin(ang).toFloat() * (isl.height() / 2 + dist * 0.45f)
+                fill.color = alphaOf(if (i % 3 == 0) Color.WHITE else col, fade)
+                c.drawCircle(px, py, dp(1.4f) + dp(0.8f) * (i % 2), fill)
+            }
+            "pixels" -> for (i in 0 until 22) {
+                val ang = 2 * PI * i / 22
+                val jitter = ((i * 37) % 11) / 11f
+                val dist = dp(3f) + dp(14f) * e * (0.5f + jitter)
+                val px = isl.centerX() + cos(ang).toFloat() * (isl.width() / 2 + dist)
+                val py = isl.centerY() + sin(ang).toFloat() * (isl.height() / 2 + dist * 0.6f)
+                val sz = dp(2.2f)
+                val blink = if (((now() / 60) + i) % 3 == 0L) 0.4f else 1f
+                fill.color = alphaOf(col, fade * blink)
+                c.drawRect(px - sz / 2, py - sz / 2, px + sz / 2, py + sz / 2, fill)
+            }
+            else -> {
+                entryAt = 0
+                return false
             }
         }
-        if (value.isNotEmpty()) {
-            text.typeface = if (st.bold == false) medium else bold
-            fitText(value, vEnd - vStart, tsz)
-            text.color = alphaOf(al.color, a)
-            text.textAlign = if (swap) Paint.Align.LEFT else Paint.Align.RIGHT
-            val v = TextUtils.ellipsize(value, text, max(0f, vEnd - vStart), TextUtils.TruncateAt.END)
-            c.drawText(v, 0, v.length, if (swap) vStart else vEnd, cy - (text.ascent() + text.descent()) / 2, text)
-            text.textAlign = Paint.Align.LEFT
-        }
+        return true
     }
 
     private val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG)

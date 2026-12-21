@@ -462,10 +462,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         if (def.alert) {
             val kind = def.kind ?: return
             if (kind == AlertKind.UNLOCK) {
-                val st = ItemStyles.get(this, key)
-                view?.showAlert(
-                    AlertInfo(AlertKind.UNLOCK, st.label ?: "Unlocked", "", st.color ?: Color.WHITE, item = key)
-                )
+                view?.showAlert(AlertInfo(AlertKind.UNLOCK, "Unlocked", "", Color.WHITE, item = key))
                 return
             }
             view?.showAlert(AlertInfo(kind, def.label, def.value, def.color, off = def.off, item = key))
