@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -183,7 +185,7 @@ fun CustomiseTab(pad: PaddingValues, open: (Page) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(Modifier.padding(top = 14.dp, start = 6.dp)) {
-            Text("Customise", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
+            Text("Customize", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
             Text(
                 "The island stays OLED black so it melts into the camera. Everything around it is yours to change.",
                 style = MaterialTheme.typography.bodyLarge,
@@ -207,7 +209,7 @@ fun FeatureGrid(pages: List<Page>, open: (Page) -> Unit, extra: (@Composable and
     if (extra != null) items.add("extra")
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { item ->
                     if (item is Page) {
                         FeatureTile(item.title, item.subtitle, item.icon, Modifier.weight(1f)) { open(item) }
@@ -228,20 +230,22 @@ fun FeatureTile(title: String, subtitle: String, icon: ImageVector, modifier: Mo
         onClick = onClick,
         shape = RoundedCornerShape(26.dp),
         color = scheme.surfaceContainerHigh,
-        modifier = modifier.height(124.dp),
+        modifier = modifier
+            .fillMaxHeight()
+            .heightIn(min = 128.dp),
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(
                 Modifier
+                    .padding(bottom = 10.dp)
                     .size(40.dp)
                     .background(scheme.primary, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(22.dp))
             }
-            Spacer(Modifier.weight(1f))
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
     }
 }
@@ -544,9 +548,9 @@ private fun HeroCard(ready: Boolean) {
 data class SearchItem(val title: String, val words: String, val page: Page)
 
 val searchIndex = listOf(
-    SearchItem("Island colour", "black graphite midnight", Page.APPEARANCE),
+    SearchItem("Island color", "black graphite midnight", Page.APPEARANCE),
     SearchItem("Island skin", "neon glass rainbow classic theme", Page.APPEARANCE),
-    SearchItem("Accent colour", "purple blue green pink orange", Page.APPEARANCE),
+    SearchItem("Accent color", "purple blue green pink orange", Page.APPEARANCE),
     SearchItem("Outline", "edge border", Page.APPEARANCE),
     SearchItem("Glow", "light", Page.APPEARANCE),
     SearchItem("Two things at once", "split bubble timer music both", Page.APPEARANCE),
@@ -597,7 +601,7 @@ val searchIndex = listOf(
     SearchItem("When to hide", "landscape fullscreen lock shade apps", Page.BEHAVIOUR),
     SearchItem("Haptics", "vibration feel", Page.BEHAVIOUR),
     SearchItem("Gestures", "double tap long press swipe", Page.GESTURES),
-    SearchItem("App theme", "dark light colours", Page.ABOUT),
+    SearchItem("App theme", "dark light colors", Page.ABOUT),
     SearchItem("Permissions", "setup accessibility notification access", Page.ABOUT),
     SearchItem("Reset", "defaults", Page.ABOUT),
 )

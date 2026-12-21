@@ -129,6 +129,8 @@ data class LiveActivity(
     val glyph: String = "",
     /** What tapping the pill does, for Nesos's own pills (flashlight, voice note…). */
     val onTap: (() -> Unit)? = null,
+    /** The setting this pill belongs to (its switch's key), for per-item styles. */
+    val item: String = "",
 ) {
     /** What the timer reads right now, or null when unknown. */
     fun timerText(): String? {
@@ -152,6 +154,10 @@ data class AlertInfo(
     val color: Int,
     /** Something turned off: the icon gets a slash through it. */
     val off: Boolean = false,
+    /** The setting this alert belongs to (its switch's key), for per-item styles. */
+    val item: String = "",
+    /** A drawn icon chosen for this item, replacing the built-in one. */
+    val glyph: String = "",
 )
 
 /** Hands events from the notification listener to the island (both run in the same process). */

@@ -252,6 +252,7 @@ class NotifListener : NotificationListenerService() {
                 intent = n.contentIntent,
                 frozenMs = frozen,
                 timeUnknown = unknown,
+                item = if (wantTimer) Prefs.LIVE_TIMERS else Prefs.LIVE_PROGRESS,
             )
         )
     }
@@ -289,7 +290,7 @@ class NotifListener : NotificationListenerService() {
                     title = title.ifEmpty { "Directions" }, icon = bigIcon(n) ?: appIcon,
                     base = 0L, countDown = false, isTimer = false, isCall = false,
                     progress = 0, progressMax = 0, indeterminate = false, intent = n.contentIntent,
-                    isNav = true, subtitle = text, actions = actions,
+                    isNav = true, subtitle = text, actions = actions, item = Prefs.LIVE_NAV,
                 )
             )
             return true
@@ -312,7 +313,7 @@ class NotifListener : NotificationListenerService() {
                     title = title.ifEmpty { "Call" }, icon = bigIcon(n) ?: appIcon,
                     base = n.`when`, countDown = false, isTimer = chrono, isCall = true,
                     progress = 0, progressMax = 0, indeterminate = false, intent = n.contentIntent,
-                    incoming = ringing, subtitle = text, actions = actions,
+                    incoming = ringing, subtitle = text, actions = actions, item = Prefs.LIVE_CALLS,
                 )
             )
             return true
@@ -333,7 +334,7 @@ class NotifListener : NotificationListenerService() {
                     title = "Recording", icon = appIcon,
                     base = n.`when`, countDown = false, isTimer = true, isCall = false,
                     progress = 0, progressMax = 0, indeterminate = false, intent = n.contentIntent,
-                    isRecord = true, subtitle = text, actions = actions,
+                    isRecord = true, subtitle = text, actions = actions, item = Prefs.LIVE_RECORD,
                 )
             )
             return true

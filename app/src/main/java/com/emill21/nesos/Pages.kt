@@ -161,7 +161,7 @@ private fun AppearancePage(onReset: () -> Unit) {
         PrefSwitch("Island on", "Show the island at all", Prefs.ENABLED)
         RowDivider()
         PrefChoice(
-            "Colour", Prefs.ISLAND_COLOR,
+            "Color", Prefs.ISLAND_COLOR,
             listOf("black" to "OLED black", "graphite" to "Graphite", "midnight" to "Midnight"),
             desc = "Black blends best with the camera",
         )
@@ -267,7 +267,7 @@ private fun LayoutPage(onReset: () -> Unit) {
     }
     Section("Idle island") {
         Hint(
-            "It centres on your front camera automatically. Fine-tune it here and watch it move live.",
+            "It centers on your front camera automatically. Fine-tune it here and watch it move live.",
             Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         )
         PrefSlider("Width", Prefs.WIDTH, 60f..200f) { "${it.roundToInt()} dp" }
@@ -415,7 +415,7 @@ private fun MusicPage() {
             listOf("bars" to "Bars", "mirror" to "Mirror", "wave" to "Wave", "dots" to "Dots"),
         )
         RowDivider()
-        PrefChoice("Colour", Prefs.WAVE_ALBUM_COLOR, listOf("true" to "Album", "false" to "White"), isBool = true)
+        PrefChoice("Color", Prefs.WAVE_ALBUM_COLOR, listOf("true" to "Album", "false" to "White"), isBool = true)
     }
     Section("Player buttons") {
         PrefSwitch("Synced lyrics", "A lyrics button that shows words in time with the song (from LRCLIB, a free lyrics library)", Prefs.LYRICS)
@@ -432,12 +432,12 @@ private fun MusicPage() {
         PrefChoice(
             "Design", Prefs.PLAYER_STYLE,
             listOf("classic" to "Classic", "lyrics" to "Lyrics", "waveform" to "Waveform", "glass" to "Glass", "carousel" to "Carousel"),
-            desc = "Lyrics shows words in time; Waveform turns the progress bar into the song; Glass is control-centre tiles; Carousel puts up next first",
+            desc = "Lyrics shows words in time; Waveform turns the progress bar into the song; Glass is control-center tiles; Carousel puts up next first",
         )
         RowDivider()
         PrefChoice(
             "Background", Prefs.PLAYER_BG,
-            listOf("blur" to "Blurred art", "tint" to "Album colour", "plain" to "Plain"),
+            listOf("blur" to "Blurred art", "tint" to "Album color", "plain" to "Plain"),
         )
         RowDivider()
         PrefSwitch("Up next", "Show the queue button when the app shares its queue", Prefs.PLAYER_QUEUE)
@@ -496,26 +496,22 @@ private fun NotificationsPage() {
 @Composable
 private fun LivePage() {
     Hint(
-        "Ongoing things stay on the island until they end. Tap a pill to open its app; long-press to hide it until it ends.",
+        "Ongoing things stay on the island until they end. Tap a row to change its color, icon and animation.",
         Modifier.padding(horizontal = 8.dp),
     )
-    GroupLabel("Activities")
-    EventRow(Icons.Rounded.PlayCircleFilled, Tiles.pink, "Media player", "When media is playing and the player is collapsed", Prefs.MEDIA)
-    EventRow(Icons.Rounded.FlashOn, Tiles.grey, "Flashlight", "When the flashlight is on. Tap the pill to turn it off", Prefs.LIVE_TORCH)
-    EventRow(Icons.AutoMirrored.Rounded.VolumeUp, Tiles.lilac, "Volume", "When you change the volume while media is playing", Prefs.LIVE_VOLUME)
-    EventRow(Icons.Rounded.FileDownload, Tiles.orange, "Live updates & progress", "When apps like Play Store or Telegram show progress", Prefs.LIVE_PROGRESS)
-    EventRow(Icons.Rounded.Navigation, Tiles.sky, "Maps directions", "Next turn and distance while Google Maps navigates", Prefs.LIVE_NAV)
-    EventRow(Icons.Rounded.Timer, Tiles.cyan, "Timer & stopwatch", "When a Clock timer or stopwatch is running", Prefs.LIVE_TIMERS)
-    EventRow(Icons.Rounded.Call, Tiles.green, "Call", "During a phone or messenger call, with answer and hang up", Prefs.LIVE_CALLS)
-    EventRow(Icons.Rounded.FiberManualRecord, Tiles.rose, "Screen recording", "A red dot and timer; tap to stop", Prefs.LIVE_RECORD)
-    EventRow(Icons.Rounded.Speed, Tiles.mint, "Network speed", "When data moves faster than the speed below", Prefs.LIVE_SPEED)
-    Section {
-        PrefSlider("Show network speed above", Prefs.SPEED_THRESHOLD, 100f..5000f, steps = 48) {
-            if (it >= 1024f) "%.1f MB/s".format(it / 1024f) else "${it.roundToInt()} KB/s"
+    Items.live.forEach { group ->
+        GroupLabel(group.title)
+        group.items.forEach { item ->
+            EventRow(item.icon, item.tile, item.title, item.desc, item.key)
+            if (item.key == Prefs.LIVE_SPEED) {
+                Section {
+                    PrefSlider("Show network speed above", Prefs.SPEED_THRESHOLD, 100f..5000f, steps = 48) {
+                        if (it >= 1024f) "%.1f MB/s".format(it / 1024f) else "${it.roundToInt()} KB/s"
+                    }
+                }
+            }
         }
     }
-    EventRow(Icons.Rounded.Mic, Tiles.coral, "Capsule voice note", "While a voice note is being recorded", Prefs.LIVE_VOICE)
-    EventRow(Icons.Rounded.BatteryChargingFull, Tiles.green, "Charging", "Keep the charge level on the island while charging", Prefs.CHARGE_PILL)
 
     GroupLabel("Order")
     Section {
@@ -795,75 +791,23 @@ private fun AlertsPage() {
     val ctx = LocalContext.current
     val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     Hint(
-        "A short alert drops onto the island when one of these happens. Switch off any you don't want.",
+        "A short alert drops onto the island when one of these happens. Use the switch to turn one off, or tap the row to change its color, icon and animation.",
         Modifier.padding(horizontal = 8.dp),
     )
-    GroupLabel("Other")
-    EventRow(Icons.Rounded.LockOpen, Tiles.mint, "Device unlock", "After you unlock your device", Prefs.UNLOCK_ANIM)
-
-    GroupLabel("Battery")
-    EventRow(Icons.Rounded.BatteryChargingFull, Tiles.green, "Charging started", "When you connect the charger", Prefs.CHARGE_ALERT)
-    EventRow(Icons.Rounded.PowerOff, Tiles.green, "Charging stopped", "When you disconnect the charger", Prefs.UNPLUG_ALERT)
-    EventRow(Icons.Rounded.BatteryAlert, Tiles.green, "Low battery warning", "At the level you pick under Battery, then 10% and 5%", Prefs.LOW_BATTERY)
-    EventRow(Icons.Rounded.BatteryFull, Tiles.green, "Battery charged", "When the battery is charged to 100 percent", Prefs.FULL_ALERT)
-
-    GroupLabel("Battery Saver")
-    EventRow(Icons.Rounded.BatterySaver, Tiles.green, "Battery Saver enabled", "When Battery Saver mode is enabled", Prefs.EV_SAVER_ON)
-    EventRow(Icons.Rounded.BatterySaver, Tiles.green, "Battery Saver disabled", "When Battery Saver mode is disabled", Prefs.EV_SAVER_OFF)
-
-    GroupLabel("Wi-Fi")
-    EventRow(Icons.Rounded.Wifi, Tiles.pink, "Wi-Fi connected", "When a Wi-Fi network is connected", Prefs.EV_WIFI_ON)
-    EventRow(Icons.Rounded.WifiOff, Tiles.pink, "Wi-Fi disconnected", "When a Wi-Fi network is disconnected", Prefs.EV_WIFI_OFF)
-
-    GroupLabel("Hotspot")
-    EventRow(Icons.Rounded.WifiTethering, Tiles.pink, "Hotspot enabled", "When mobile hotspot is enabled", Prefs.EV_HOTSPOT_ON)
-    EventRow(Icons.Rounded.PortableWifiOff, Tiles.pink, "Hotspot disabled", "When mobile hotspot is disabled", Prefs.EV_HOTSPOT_OFF)
-
-    GroupLabel("VPN")
-    EventRow(Icons.Rounded.VpnKey, Tiles.pink, "VPN enabled", "When VPN is enabled", Prefs.EV_VPN_ON)
-    EventRow(Icons.Rounded.VpnLock, Tiles.pink, "VPN disabled", "When VPN is disabled", Prefs.EV_VPN_OFF)
-
-    GroupLabel("Headphones")
-    EventRow(Icons.Rounded.Headphones, Tiles.cyan, "Headphones connected", "When you connect them, wired or Bluetooth", Prefs.EV_PHONES_ON)
-    EventRow(Icons.Rounded.HeadsetOff, Tiles.cyan, "Headphones disconnected", "When you disconnect them", Prefs.EV_PHONES_OFF)
-
-    GroupLabel("Bluetooth")
-    EventRow(Icons.Rounded.Bluetooth, Tiles.cyan, "Bluetooth enabled", "When Bluetooth is enabled", Prefs.EV_BT_ON)
-    EventRow(Icons.Rounded.BluetoothDisabled, Tiles.cyan, "Bluetooth disabled", "When Bluetooth is disabled", Prefs.EV_BT_OFF)
-    EventRow(Icons.Rounded.BluetoothConnected, Tiles.cyan, "Other Bluetooth devices", "When a car, watch or speaker connects", Prefs.BT_ALERT, onChanged = { on ->
+    val askBluetooth: (Boolean) -> Unit = { on ->
         if (on && Build.VERSION.SDK_INT >= 31 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
         ) btLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
-    })
-
-    GroupLabel("Airplane mode")
-    EventRow(Icons.Rounded.AirplanemodeActive, Tiles.sky, "Airplane mode turned on", "Shown when Airplane mode is turned on", Prefs.EV_AIR_ON)
-    EventRow(Icons.Rounded.AirplanemodeInactive, Tiles.sky, "Airplane mode turned off", "Shown when Airplane mode is turned off", Prefs.EV_AIR_OFF)
-
-    GroupLabel("Location")
-    EventRow(Icons.Rounded.LocationOn, Tiles.mint, "Location enabled", "When device location is enabled", Prefs.EV_LOC_ON)
-    EventRow(Icons.Rounded.LocationOff, Tiles.mint, "Location disabled", "When device location is disabled", Prefs.EV_LOC_OFF)
-
-    GroupLabel("Sound")
-    EventRow(Icons.Rounded.Vibration, Tiles.orange, "Sound mode", "When you switch between ring, vibrate and silent", Prefs.RINGER_ALERT)
-    EventRow(Icons.Rounded.DoNotDisturbOn, Tiles.orange, "Do Not Disturb enabled", "When Do Not Disturb mode is enabled", Prefs.EV_DND_ON)
-    EventRow(Icons.Rounded.DoNotDisturbOff, Tiles.orange, "Do Not Disturb disabled", "When Do Not Disturb mode is disabled", Prefs.EV_DND_OFF)
-
-    GroupLabel("Display")
-    EventRow(Icons.Rounded.BrightnessAuto, Tiles.orange, "Adaptive brightness", "When you turn adaptive brightness on or off", Prefs.EV_BRIGHTNESS)
-    EventRow(Icons.Rounded.DarkMode, Tiles.orange, "Dark theme", "When you switch between light and dark theme", Prefs.EV_THEME)
-
-    GroupLabel("Display rotation")
-    EventRow(Icons.Rounded.ScreenRotation, Tiles.grey, "Auto-rotate enabled", "When auto-rotate turns on", Prefs.EV_ROTATE_ON)
-    EventRow(Icons.Rounded.ScreenLockRotation, Tiles.grey, "Auto-rotate disabled", "When auto-rotate turns off", Prefs.EV_ROTATE_OFF)
-
-    GroupLabel("USB device")
-    EventRow(Icons.Rounded.Usb, Tiles.grey, "USB device mounted", "When you connect a USB device", Prefs.EV_USB_ON)
-    EventRow(Icons.Rounded.Eject, Tiles.grey, "USB device unmounted", "When you disconnect a USB device", Prefs.EV_USB_OFF)
-
-    GroupLabel("Connection")
-    EventRow(Icons.Rounded.SignalCellularAlt, Tiles.lilac, "Internet connection", "When you go offline and come back", Prefs.NET_ALERT)
-    EventRow(Icons.Rounded.FlashOn, Tiles.yellow, "Flashlight switched", "Only when the Flashlight live pill is off", Prefs.TORCH_ALERT)
+    }
+    Items.events.forEach { group ->
+        GroupLabel(group.title)
+        group.items.forEach { item ->
+            EventRow(
+                item.icon, item.tile, item.title, item.desc, item.key,
+                onChanged = if (item.key == Prefs.BT_ALERT) askBluetooth else null,
+            )
+        }
+    }
 
     Spacer(Modifier.height(4.dp))
     Section("Timing") {
@@ -1005,7 +949,7 @@ private fun AboutPage(resumeTick: Int, onResetAll: () -> Unit) {
         PrefChoice("Theme", Prefs.APP_THEME, listOf("system" to "System", "light" to "Light", "dark" to "Dark"))
         RowDivider()
         PrefChoice(
-            "Colours", Prefs.APP_COLORS,
+            "Colors", Prefs.APP_COLORS,
             listOf("wallpaper" to "From wallpaper", "nesos" to "Nesos purple"),
         )
     }

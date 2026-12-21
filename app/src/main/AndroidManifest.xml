@@ -57,7 +57,7 @@
             android:taskAffinity=""
             android:launchMode="singleInstance"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
-            android:windowSoftInputMode="adjustResize|stateVisible" />
+            android:windowSoftInputMode="adjustNothing|stateHidden" />
 
         <service
             android:name=".VoiceNoteService"

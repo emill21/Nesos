@@ -61,12 +61,26 @@ class StatusBarScanner(private val svc: AccessibilityService) {
                 val stack = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
                 stack.addLast(root to 0)
                 var visited = 0
-                while (stack.isNotEmpty() && visited < 400) {
+                while (stack.isNotEmpty() && visited < 1500) {
                     val (node, depth) = stack.removeLast()
                     visited++
                     if (!node.isVisibleToUser) continue
                     val count = node.childCount
-                    if (count > 0 && depth < 16) {
+                    // Newer status bars group an icon's parts under one labelled view (and
+                    // some draw icons without any child views), so a labelled group counts too.
+                    val labelled = !node.text.isNullOrEmpty() || !node.contentDescription.isNullOrEmpty()
+                    if (labelled && count > 0) {
+                        node.getBoundsInScreen(br)
+                        if (br.width() in 1..(screenW / 3) && br.height() > 0 && br.top <= sbH) {
+                            icons++
+                            when {
+                                br.right <= camX -> left = maxOf(left, br.right)
+                                br.left >= camX -> right = minOf(right, br.left)
+                                else -> Unit
+                            }
+                        }
+                    }
+                    if (count > 0 && depth < 24) {
                         for (k in 0 until count) {
                             val ch = try {
                                 node.getChild(k)
@@ -80,9 +94,12 @@ class StatusBarScanner(private val svc: AccessibilityService) {
                     node.getBoundsInScreen(br)
                     if (br.width() <= 0 || br.height() <= 0) continue
                     if (br.top > sbH || br.width() > screenW / 3) continue
+                    // Icons drawn by Compose show up as plain Views with no label, so a small,
+                    // roughly icon-sized leaf counts too. Wide unlabelled leaves are empty areas.
+                    if (br.height() < 4) continue
                     val cls = node.className?.toString() ?: ""
                     val meaningful = !node.text.isNullOrEmpty() || !node.contentDescription.isNullOrEmpty() ||
-                        cls.endsWith("ImageView") || cls.endsWith("TextView")
+                        cls.endsWith("ImageView") || cls.endsWith("TextView") || br.width() <= sbH * 2
                     if (!meaningful) continue
                     icons++
                     when {

@@ -206,9 +206,134 @@ object Glyphs {
                 box.set(x + s * 0.68f, cy, x + s * 0.94f, bottom - s * 0.04f)
                 c.drawRoundRect(box, s * 0.08f, s * 0.08f, fill)
             }
+            "bolt" -> {
+                path.reset()
+                path.moveTo(x + s * 0.62f, top)
+                path.lineTo(x + s * 0.18f, cy + s * 0.08f)
+                path.lineTo(x + s * 0.48f, cy + s * 0.08f)
+                path.lineTo(x + s * 0.38f, bottom)
+                path.lineTo(x + s * 0.82f, cy - s * 0.1f)
+                path.lineTo(x + s * 0.52f, cy - s * 0.1f)
+                path.close()
+                c.drawPath(path, fill)
+            }
+            "battery" -> {
+                box.set(x + s * 0.06f, cy - s * 0.26f, x + s * 0.86f, cy + s * 0.26f)
+                c.drawRoundRect(box, s * 0.1f, s * 0.1f, stroke)
+                box.set(x + s * 0.88f, cy - s * 0.1f, x + s * 0.98f, cy + s * 0.1f)
+                c.drawRect(box, fill)
+                box.set(x + s * 0.16f, cy - s * 0.14f, x + s * 0.56f, cy + s * 0.14f)
+                c.drawRect(box, fill)
+            }
+            "lock" -> {
+                box.set(x + s * 0.16f, cy - s * 0.04f, x + s * 0.84f, bottom - s * 0.02f)
+                c.drawRoundRect(box, s * 0.12f, s * 0.12f, fill)
+                box.set(cx - s * 0.22f, top + s * 0.04f, cx + s * 0.22f, cy + s * 0.3f)
+                c.drawArc(box, 180f, 180f, false, stroke)
+                c.drawLine(cx - s * 0.22f, cy - s * 0.1f, cx - s * 0.22f, cy - s * 0.02f, stroke)
+                c.drawLine(cx + s * 0.22f, cy - s * 0.1f, cx + s * 0.22f, cy - s * 0.02f, stroke)
+            }
+            "bell" -> {
+                path.reset()
+                path.moveTo(x + s * 0.14f, cy + s * 0.24f)
+                path.lineTo(x + s * 0.86f, cy + s * 0.24f)
+                path.lineTo(x + s * 0.76f, cy + s * 0.08f)
+                path.lineTo(x + s * 0.76f, cy - s * 0.1f)
+                path.cubicTo(x + s * 0.76f, top + s * 0.02f, x + s * 0.24f, top + s * 0.02f, x + s * 0.24f, cy - s * 0.1f)
+                path.lineTo(x + s * 0.24f, cy + s * 0.08f)
+                path.close()
+                c.drawPath(path, fill)
+                c.drawCircle(cx, cy + s * 0.36f, s * 0.09f, fill)
+            }
+            "heart" -> {
+                path.reset()
+                path.moveTo(cx, bottom - s * 0.08f)
+                path.cubicTo(x - s * 0.1f, cy, x + s * 0.12f, top - s * 0.02f, cx, cy - s * 0.2f)
+                path.cubicTo(x + s * 0.88f, top - s * 0.02f, x + s * 1.1f, cy, cx, bottom - s * 0.08f)
+                path.close()
+                c.drawPath(path, fill)
+            }
+            "star" -> {
+                path.reset()
+                for (i in 0 until 10) {
+                    val r = if (i % 2 == 0) s * 0.48f else s * 0.2f
+                    val ang = Math.PI / 5 * i - Math.PI / 2
+                    val px = cx + (cos(ang) * r).toFloat()
+                    val py = cy + (sin(ang) * r).toFloat()
+                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                }
+                path.close()
+                c.drawPath(path, fill)
+            }
+            "moon" -> {
+                path.reset()
+                box.set(cx - s * 0.42f, cy - s * 0.42f, cx + s * 0.42f, cy + s * 0.42f)
+                path.addCircle(cx, cy, s * 0.42f, Path.Direction.CW)
+                val cut = Path()
+                cut.addCircle(cx + s * 0.22f, cy - s * 0.18f, s * 0.34f, Path.Direction.CW)
+                path.op(cut, Path.Op.DIFFERENCE)
+                c.drawPath(path, fill)
+            }
+            "check" -> {
+                c.drawLine(x + s * 0.12f, cy + s * 0.02f, x + s * 0.4f, cy + s * 0.3f, stroke)
+                c.drawLine(x + s * 0.4f, cy + s * 0.3f, x + s * 0.9f, cy - s * 0.28f, stroke)
+            }
+            "phone" -> {
+                path.reset()
+                path.moveTo(x + s * 0.18f, top + s * 0.1f)
+                path.lineTo(x + s * 0.36f, top + s * 0.06f)
+                path.lineTo(x + s * 0.46f, cy - s * 0.1f)
+                path.lineTo(x + s * 0.34f, cy)
+                path.cubicTo(x + s * 0.42f, cy + s * 0.14f, x + s * 0.52f, cy + s * 0.24f, x + s * 0.64f, cy + s * 0.3f)
+                path.lineTo(x + s * 0.74f, cy + s * 0.2f)
+                path.lineTo(x + s * 0.92f, cy + s * 0.3f)
+                path.lineTo(x + s * 0.88f, bottom - s * 0.08f)
+                path.cubicTo(x + s * 0.5f, bottom, x + s * 0.06f, cy, x + s * 0.18f, top + s * 0.1f)
+                path.close()
+                c.drawPath(path, fill)
+            }
+            "timer" -> {
+                c.drawCircle(cx, cy + s * 0.06f, s * 0.38f, stroke)
+                c.drawLine(cx, cy + s * 0.06f, cx, cy - s * 0.16f, stroke)
+                c.drawLine(cx - s * 0.14f, top + s * 0.02f, cx + s * 0.14f, top + s * 0.02f, stroke)
+            }
+            "download" -> {
+                c.drawLine(cx, top + s * 0.06f, cx, cy + s * 0.16f, stroke)
+                c.drawLine(cx, cy + s * 0.16f, cx - s * 0.2f, cy - s * 0.04f, stroke)
+                c.drawLine(cx, cy + s * 0.16f, cx + s * 0.2f, cy - s * 0.04f, stroke)
+                c.drawLine(x + s * 0.14f, bottom - s * 0.08f, x + s * 0.86f, bottom - s * 0.08f, stroke)
+            }
+            "navigation" -> {
+                path.reset()
+                path.moveTo(cx, top + s * 0.04f)
+                path.lineTo(x + s * 0.86f, bottom - s * 0.06f)
+                path.lineTo(cx, cy + s * 0.2f)
+                path.lineTo(x + s * 0.14f, bottom - s * 0.06f)
+                path.close()
+                c.drawPath(path, fill)
+            }
+            "record" -> c.drawCircle(cx, cy, s * 0.32f, fill)
+            "music" -> {
+                c.drawCircle(x + s * 0.3f, bottom - s * 0.2f, s * 0.15f, fill)
+                c.drawCircle(x + s * 0.76f, bottom - s * 0.28f, s * 0.15f, fill)
+                c.drawLine(x + s * 0.44f, bottom - s * 0.2f, x + s * 0.44f, top + s * 0.14f, stroke)
+                c.drawLine(x + s * 0.9f, bottom - s * 0.28f, x + s * 0.9f, top + s * 0.06f, stroke)
+                c.drawLine(x + s * 0.44f, top + s * 0.14f, x + s * 0.9f, top + s * 0.06f, stroke)
+            }
             else -> c.drawCircle(cx, cy, s * 0.4f, fill)
         }
     }
+
+    /** Every icon a user can pick for an item, with a friendly name. */
+    val all = listOf(
+        "bolt" to "Bolt", "battery" to "Battery", "wifi" to "Wi-Fi", "hotspot" to "Hotspot", "vpn" to "Key",
+        "bluetooth" to "Bluetooth", "headphones" to "Headphones", "plane" to "Plane", "location" to "Pin",
+        "sun" to "Sun", "moon" to "Moon", "theme" to "Contrast", "rotate" to "Rotate", "usb" to "USB",
+        "saver" to "Saver", "lock" to "Lock", "bell" to "Bell", "speaker" to "Speaker", "mic" to "Mic",
+        "torch" to "Torch", "speed" to "Speed", "timer" to "Timer", "phone" to "Phone", "download" to "Download",
+        "navigation" to "Arrow", "record" to "Record", "music" to "Music", "note" to "Note", "heart" to "Heart",
+        "star" to "Star", "check" to "Tick",
+    )
 
     /** A slash through an icon, for things that turned off. */
     fun slash(c: Canvas, x: Float, cy: Float, s: Float, color: Int, gapColor: Int) {

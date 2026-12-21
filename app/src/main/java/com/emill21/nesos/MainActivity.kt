@@ -64,6 +64,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -180,7 +181,7 @@ fun notificationsOn(ctx: Context): Boolean =
 
 enum class Page(val title: String, val subtitle: String, val icon: ImageVector, val color: Color) {
     HOME("Nesos", "", Icons.Rounded.Tune, Color.Gray),
-    APPEARANCE("Appearance", "Colours, two-at-once, cards, idle", Icons.Rounded.Palette, Color(0xFFEC6AA0)),
+    APPEARANCE("Appearance", "Colors, two-at-once, cards, idle", Icons.Rounded.Palette, Color(0xFFEC6AA0)),
     LAYOUT("Size & position", "Fit it to your camera and icons", Icons.Rounded.OpenWith, Color(0xFF5B8DEF)),
     ANIMATION("Animations", "Morph style, speed and effects", Icons.Rounded.AutoAwesome, Color(0xFFA574F2)),
     MUSIC("Music", "Pill, live waveform, player, queue", Icons.Rounded.MusicNote, Color(0xFFF26D5B)),
@@ -190,14 +191,14 @@ enum class Page(val title: String, val subtitle: String, val icon: ImageVector, 
     ALERTS("Events", "Wi-Fi, Bluetooth, hotspot, theme and more", Icons.Rounded.Campaign, Color(0xFF2FB4C2)),
     WEATHER("Weather", "Temperature and rain alerts", Icons.Rounded.WbSunny, Color(0xFFF5B83D)),
     PHONE("Privacy", "Camera & mic dots", Icons.Rounded.Videocam, Color(0xFF5E9CF2)),
-    BEHAVIOUR("Behaviour", "When to hide, haptics", Icons.Rounded.Tune, Color(0xFF7C8796)),
+    BEHAVIOUR("Behavior", "When to hide, haptics", Icons.Rounded.Tune, Color(0xFF7C8796)),
     GESTURES("Gestures", "Tap, double-tap, long-press", Icons.Rounded.TouchApp, Color(0xFF4FA3E8)),
     ABOUT("About & help", "Permissions, app theme, reset", Icons.Rounded.Info, Color(0xFF8E8E93)),
 }
 
 enum class Tab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Rounded.Home),
-    CUSTOMISE("Customise", Icons.Rounded.Palette),
+    CUSTOMISE("Customize", Icons.Rounded.Palette),
     NOTES("Notes", Icons.Rounded.Description),
     SETTINGS("Settings", Icons.Rounded.Settings),
 }
@@ -217,9 +218,16 @@ fun NesosApp(resumeTick: Int) {
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var resetKey by remember { mutableIntStateOf(0) }
+    // An item's own settings page (opened by tapping an event or live activity row).
+    var item by rememberSaveable { mutableStateOf<String?>(null) }
+    var lastItem by remember { mutableStateOf("") }
+    item?.let { lastItem = it }
     BackHandler(enabled = page != Page.HOME) { page = Page.HOME }
     BackHandler(enabled = page == Page.HOME && tab != Tab.HOME) { tab = Tab.HOME }
+    BackHandler(enabled = item != null) { item = null }
 
+    androidx.compose.runtime.CompositionLocalProvider(LocalOpenItem provides { k: String -> item = k }) {
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     AnimatedContent(
         targetState = page,
         transitionSpec = {
@@ -285,6 +293,15 @@ fun NesosApp(resumeTick: Int) {
                 }
             }
         }
+    }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = item != null,
+        enter = slideInHorizontally(tween(340)) { it / 3 } + fadeIn(tween(260)),
+        exit = slideOutHorizontally(tween(300)) { it / 3 } + fadeOut(tween(200)),
+    ) {
+        if (lastItem.isNotEmpty()) ItemScreen(lastItem) { item = null }
+    }
+    }
     }
 }
 

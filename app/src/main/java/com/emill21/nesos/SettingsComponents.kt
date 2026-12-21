@@ -184,9 +184,12 @@ fun CheckSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, enabled: B
     )
 }
 
+/** Opens an item's own settings page (set by the app's top level). */
+val LocalOpenItem = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Unit)?> { null }
+
 /**
  * One event or live activity: a pastel icon tile, a title and when it shows, and a switch,
- * on its own rounded card. Turned-off rows fade back.
+ * on its own rounded card. Tap the row for its own look; turned-off rows fade back.
  */
 @Composable
 fun EventRow(
@@ -205,8 +208,9 @@ fun EventRow(
         onChanged?.invoke(it)
     }
     val fade = if (on) 1f else 0.55f
+    val openItem = LocalOpenItem.current
     Surface(
-        onClick = { set(!on) },
+        onClick = { if (openItem != null) openItem(key) else set(!on) },
         shape = RoundedCornerShape(26.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),

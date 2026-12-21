@@ -131,7 +131,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     System.currentTimeMillis() - lastRainAlert > 2 * 3600_000L
                 ) {
                     lastRainAlert = System.currentTimeMillis()
-                    alert(AlertKind.RAIN, "Rain soon", "in ${w.rainInMin} min", IslandView.BLUE)
+                    alert(AlertKind.RAIN, "Rain soon", "in ${w.rainInMin} min", IslandView.BLUE, Prefs.RAIN_ALERT)
                 }
             }
         }.start()
@@ -160,6 +160,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                 title = Prefs.str(this, Prefs.COUNTDOWN_LABEL).ifBlank { "Countdown" }, icon = null,
                 base = at, countDown = true, isTimer = true, isCall = false,
                 progress = 0, progressMax = 0, indeterminate = false, intent = null, longCountdown = true,
+                item = Prefs.COUNTDOWN_ON,
             )
         )
         main.postDelayed(countdownDone, at - now)
@@ -333,7 +334,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     key = "nesos-torch", pkg = packageName, appName = "Flashlight", title = "Flashlight", icon = null,
                     base = torchSince, countDown = false, isTimer = true, isCall = false,
                     progress = 0, progressMax = 0, indeterminate = false, intent = null,
-                    color = 0xFFFFD60A.toInt(), glyph = "torch", onTap = { toggleTorch() },
+                    color = 0xFFFFD60A.toInt(), glyph = "torch", onTap = { toggleTorch() }, item = Prefs.LIVE_TORCH,
                 )
             )
         } else {
@@ -353,7 +354,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                 key = "nesos-volume", pkg = packageName, appName = "Volume", title = "Volume", icon = null,
                 base = 0L, countDown = false, isTimer = false, isCall = false,
                 progress = value.coerceIn(0, max), progressMax = max, indeterminate = false, intent = null,
-                color = 0xFFB99CFF.toInt(), glyph = "speaker",
+                color = 0xFFB99CFF.toInt(), glyph = "speaker", item = Prefs.LIVE_VOLUME,
             )
         )
         main.removeCallbacks(hideVolume)
@@ -412,7 +413,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     key = "nesos-speed", pkg = packageName, appName = "Network speed", title = label, icon = null,
                     base = 0L, countDown = false, isTimer = true, isCall = false,
                     progress = 0, progressMax = 0, indeterminate = false, intent = null,
-                    timeUnknown = true, color = 0xFF5EEAD4.toInt(), glyph = "speed",
+                    timeUnknown = true, color = 0xFF5EEAD4.toInt(), glyph = "speed", item = Prefs.LIVE_SPEED,
                 )
             )
         } else if (speedShowing && ++slowTicks >= 3) {
@@ -429,7 +430,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                 base = since, countDown = false, isTimer = true, isCall = false,
                 progress = 0, progressMax = 0, indeterminate = false, intent = null,
                 isRecord = true, color = IslandView.RED, glyph = "mic",
-                onTap = { VoiceNoteService.stopNow() },
+                onTap = { VoiceNoteService.stopNow() }, item = Prefs.LIVE_VOICE,
             )
         )
     }
@@ -443,8 +444,65 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         view?.showAlert(AlertInfo(AlertKind.NOTE, "Note", "Saved", 0xFFFF8A65.toInt()))
     }
 
-    private fun alert(kind: AlertKind, label: String, value: String, color: Int) {
-        view?.showAlert(AlertInfo(kind, label, value, color))
+    // ---------------------------------------------------------------- quick note box
+
+    /** Where the quick note box grows from and to (see [IslandView.noteGeometry]). */
+    fun noteGeometry(): FloatArray? = view?.noteGeometry()
+
+    /** The note box stands in for the island while it's open. */
+    fun setNoteOpen(open: Boolean) {
+        view?.setSuppressed(open)
+    }
+
+    // ---------------------------------------------------------------- per-item preview
+
+    /** Shows one item on the island with its current style, for its settings page. */
+    fun previewItem(key: String) {
+        val def = Items.byKey(key) ?: return
+        if (def.alert) {
+            val kind = def.kind ?: return
+            if (kind == AlertKind.UNLOCK) {
+                val st = ItemStyles.get(this, key)
+                view?.showAlert(
+                    AlertInfo(AlertKind.UNLOCK, st.label ?: "Unlocked", "", st.color ?: Color.WHITE, item = key)
+                )
+                return
+            }
+            view?.showAlert(AlertInfo(kind, def.label, def.value, def.color, off = def.off, item = key))
+            return
+        }
+        if (key == Prefs.MEDIA || key == Prefs.CHARGE_PILL) {
+            // These come from the phone itself; show a sample pill in their place.
+            view?.putLive(
+                LiveActivity(
+                    key = "nesos-preview", pkg = packageName, appName = def.title, title = def.value, icon = null,
+                    base = 0L, countDown = false, isTimer = true, isCall = false,
+                    progress = 0, progressMax = 0, indeterminate = false, intent = null,
+                    timeUnknown = true, color = def.color, glyph = def.glyph, item = key,
+                )
+            )
+        } else {
+            val timer = key != Prefs.LIVE_VOLUME && key != Prefs.LIVE_PROGRESS
+            view?.putLive(
+                LiveActivity(
+                    key = "nesos-preview", pkg = packageName, appName = def.title,
+                    title = if (key == Prefs.LIVE_SPEED || key == Prefs.LIVE_NAV) def.value else def.label, icon = null,
+                    base = System.currentTimeMillis() - 42_000L, countDown = false, isTimer = timer, isCall = false,
+                    progress = 6, progressMax = 10, indeterminate = false, intent = null,
+                    timeUnknown = key == Prefs.LIVE_SPEED || key == Prefs.LIVE_NAV,
+                    isRecord = key == Prefs.LIVE_RECORD || key == Prefs.LIVE_VOICE,
+                    color = def.color, glyph = def.glyph, item = key,
+                )
+            )
+        }
+        main.removeCallbacks(endPreview)
+        main.postDelayed(endPreview, 5000L)
+    }
+
+    private val endPreview = Runnable { view?.removeLive("nesos-preview") }
+
+    private fun alert(kind: AlertKind, label: String, value: String, color: Int, item: String = "") {
+        view?.showAlert(AlertInfo(kind, label, value, color, item = item))
     }
 
     private val receiver = object : BroadcastReceiver() {
@@ -463,28 +521,28 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     if (!plugged && prev > 0 && pct >= 0 && Prefs.bool(ctx, Prefs.LOW_BATTERY)) {
                         val threshold = Prefs.float(ctx, Prefs.LOW_LEVEL).toInt()
                         val crossed = listOf(threshold, 10, 5).firstOrNull { it in 1 until prev && pct <= it }
-                        if (crossed != null) alert(AlertKind.LOW_BATTERY, "Low battery", "$pct%", IslandView.RED)
+                        if (crossed != null) alert(AlertKind.LOW_BATTERY, "Low battery", "$pct%", IslandView.RED, Prefs.LOW_BATTERY)
                     }
                     if (plugged && pct >= 100 && !fullShown && Prefs.bool(ctx, Prefs.FULL_ALERT)) {
                         fullShown = true
-                        alert(AlertKind.FULL, "Fully charged", "100%", IslandView.GREEN)
+                        alert(AlertKind.FULL, "Fully charged", "100%", IslandView.GREEN, Prefs.FULL_ALERT)
                     }
                     if (!plugged) fullShown = false
                 }
                 Intent.ACTION_POWER_CONNECTED -> if (Prefs.bool(ctx, Prefs.CHARGE_ALERT)) {
                     val level = currentLevel()
-                    alert(AlertKind.CHARGING, "Charging", if (level >= 0) "$level%" else "", IslandView.GREEN)
+                    alert(AlertKind.CHARGING, "Charging", if (level >= 0) "$level%" else "", IslandView.GREEN, Prefs.CHARGE_ALERT)
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> if (Prefs.bool(ctx, Prefs.UNPLUG_ALERT)) {
                     val level = currentLevel()
-                    alert(AlertKind.UNPLUGGED, "Unplugged", if (level >= 0) "$level%" else "", 0xFFB0B0B8.toInt())
+                    alert(AlertKind.UNPLUGGED, "Unplugged", if (level >= 0) "$level%" else "", 0xFFB0B0B8.toInt(), Prefs.UNPLUG_ALERT)
                 }
                 AudioManager.RINGER_MODE_CHANGED_ACTION -> {
                     if (isInitialStickyBroadcast || !Prefs.bool(ctx, Prefs.RINGER_ALERT)) return
                     when (intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)) {
-                        AudioManager.RINGER_MODE_SILENT -> alert(AlertKind.RINGER, "Silent", "On", IslandView.ORANGE)
-                        AudioManager.RINGER_MODE_VIBRATE -> alert(AlertKind.RINGER, "Vibrate", "On", 0xFFBF5AF2.toInt())
-                        AudioManager.RINGER_MODE_NORMAL -> alert(AlertKind.RINGER, "Ring", "On", Color.WHITE)
+                        AudioManager.RINGER_MODE_SILENT -> alert(AlertKind.RINGER, "Silent", "On", IslandView.ORANGE, Prefs.RINGER_ALERT)
+                        AudioManager.RINGER_MODE_VIBRATE -> alert(AlertKind.RINGER, "Vibrate", "On", 0xFFBF5AF2.toInt(), Prefs.RINGER_ALERT)
+                        AudioManager.RINGER_MODE_NORMAL -> alert(AlertKind.RINGER, "Ring", "On", Color.WHITE, Prefs.RINGER_ALERT)
                     }
                 }
                 NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> {
@@ -496,7 +554,8 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     if (Prefs.bool(ctx, if (on) Prefs.EV_DND_ON else Prefs.EV_DND_OFF)) {
                         view?.showAlert(
                             AlertInfo(AlertKind.DND, "Do Not Disturb", if (on) "On" else "Off",
-                                if (on) 0xFF7D7AFF.toInt() else 0xFFB0B0B8.toInt(), off = !on)
+                                if (on) 0xFF7D7AFF.toInt() else 0xFFB0B0B8.toInt(), off = !on,
+                                item = if (on) Prefs.EV_DND_ON else Prefs.EV_DND_OFF)
                         )
                     }
                 }
@@ -508,7 +567,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     main.postDelayed({
                         if (events?.headphonesJustShown() != true) {
                             alert(AlertKind.BLUETOOTH, name, if (on) "Connected" else "Disconnected",
-                                if (on) IslandView.BLUE else 0xFFB0B0B8.toInt())
+                                if (on) IslandView.BLUE else 0xFFB0B0B8.toInt(), Prefs.BT_ALERT)
                         }
                     }, 1500L)
                 }
@@ -554,7 +613,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             if (!changed || SystemClock.uptimeMillis() - torchRegisteredAt < 1500) return
             // The live pill already shows it's on, so only alert when the pill is off.
             if (Prefs.bool(this@IslandService, Prefs.TORCH_ALERT) && !Prefs.bool(this@IslandService, Prefs.LIVE_TORCH)) {
-                alert(AlertKind.TORCH, "Flashlight", if (enabled) "On" else "Off", if (enabled) 0xFFFFD60A.toInt() else 0xFFB0B0B8.toInt())
+                alert(AlertKind.TORCH, "Flashlight", if (enabled) "On" else "Off", if (enabled) 0xFFFFD60A.toInt() else 0xFFB0B0B8.toInt(), Prefs.TORCH_ALERT)
             }
         }
     }
@@ -564,7 +623,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             val cm = getSystemService(ConnectivityManager::class.java)
             if (cm?.activeNetwork == null) {
                 wasOffline = true
-                if (Prefs.bool(this@IslandService, Prefs.NET_ALERT)) alert(AlertKind.NETWORK, "No connection", "Offline", IslandView.RED)
+                if (Prefs.bool(this@IslandService, Prefs.NET_ALERT)) alert(AlertKind.NETWORK, "No connection", "Offline", IslandView.RED, Prefs.NET_ALERT)
             }
         }
 
@@ -582,7 +641,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                         caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> "Mobile data"
                         else -> "Connected"
                     }
-                    alert(AlertKind.NETWORK, label, "Online", IslandView.GREEN)
+                    alert(AlertKind.NETWORK, label, "Online", IslandView.GREEN, Prefs.NET_ALERT)
                 }
             }
         }
@@ -883,11 +942,11 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     fun demoCharging() {
         val level = currentLevel().takeIf { it >= 0 } ?: 80
-        view?.showAlert(AlertInfo(AlertKind.CHARGING, "Charging", "$level%", IslandView.GREEN))
+        view?.showAlert(AlertInfo(AlertKind.CHARGING, "Charging", "$level%", IslandView.GREEN, item = Prefs.CHARGE_ALERT))
     }
 
     fun demoSilent() {
-        view?.showAlert(AlertInfo(AlertKind.RINGER, "Silent", "On", IslandView.ORANGE))
+        view?.showAlert(AlertInfo(AlertKind.RINGER, "Silent", "On", IslandView.ORANGE, item = Prefs.RINGER_ALERT))
     }
 
     fun demoTimer() {

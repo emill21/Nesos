@@ -150,6 +150,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         if (id > 0) resources.getDimensionPixelSize(id) else dp(36f).toInt()
     }
     private var animStyle = "smooth"
+    /** The morph and content styles in play right now (an item can override the global ones). */
+    private var curAnim = "smooth"
+    private var curContent = "fade"
+    /** True while the quick note box is open: it takes the island's place. */
+    private var suppressed = false
     private var speed = 1f
     private var contentAnim = "fade"
     private var tapRipple = true
@@ -422,6 +427,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         animStyle = Prefs.str(c, Prefs.ANIM_STYLE)
         speed = Prefs.float(c, Prefs.ANIM_SPEED).coerceIn(0.3f, 3f)
         contentAnim = Prefs.str(c, Prefs.CONTENT_ANIM)
+        if (!animating) {
+            curAnim = animStyle
+            curContent = contentAnim
+        }
         tapRipple = Prefs.bool(c, Prefs.TAP_RIPPLE)
         pressSquish = Prefs.bool(c, Prefs.PRESS_SQUISH)
         arrivalWiggle = Prefs.bool(c, Prefs.ARRIVAL_WIGGLE)
@@ -510,25 +519,33 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         if (isLocked == locked) return
         locked = isLocked
         if (!isLocked && unlockAnim && enabled && transient == null) {
-            showTransient(AlertInfo(AlertKind.UNLOCK, "", "", Color.WHITE), 1300L, vibrate = false)
+            val st = ItemStyles.get(context, Prefs.UNLOCK_ANIM)
+            showTransient(
+                AlertInfo(
+                    AlertKind.UNLOCK, st.label ?: "", "", st.color ?: Color.WHITE,
+                    item = Prefs.UNLOCK_ANIM, glyph = st.glyph ?: "",
+                ),
+                st.secs?.let { (it * 1000).toLong() } ?: 1300L, vibrate = st.haptic ?: false,
+            )
             return
         }
         evaluate()
     }
 
-    fun putLive(a: LiveActivity) {
+    fun putLive(raw: LiveActivity) {
+        val a = styled(raw)
         live.remove(a.key)
         live[a.key] = a // newest last
         evaluate()
     }
 
     /** Changes a pill that's already showing without moving it to the front (for values that tick, like speed). */
-    fun updateLive(a: LiveActivity) {
-        if (!live.containsKey(a.key)) {
-            putLive(a)
+    fun updateLive(raw: LiveActivity) {
+        if (!live.containsKey(raw.key)) {
+            putLive(raw)
             return
         }
-        live[a.key] = a
+        live[raw.key] = styled(raw)
         evaluate()
     }
 
@@ -603,8 +620,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     fun showAlert(a: AlertInfo) {
         if (!enabled || (hideLocked && locked)) return
         if (transient is NotifInfo) return // don't cover a notification that's still up
-        if (a.kind == AlertKind.CHARGING && chargeSweep) sweepAt = now() + 250
-        showTransient(a, alertMs)
+        val st = ItemStyles.get(context, a.item)
+        val al = if (st.isDefault) a else a.copy(
+            color = st.color ?: a.color,
+            label = st.label ?: a.label,
+            glyph = st.glyph ?: a.glyph,
+        )
+        if (al.kind == AlertKind.CHARGING && chargeSweep) sweepAt = now() + 250
+        showTransient(al, st.secs?.let { (it * 1000).toLong() } ?: alertMs, vibrate = st.haptic ?: true)
     }
 
     private fun showTransient(tr: Any, ms: Long, vibrate: Boolean = true) {
@@ -801,7 +824,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             return Shape(Kind.NOTIF, fullWidth(), h, cardR(h), 1f, tr, y = cy)
         }
         if (tr is AlertInfo) {
-            val w = if (tr.kind == AlertKind.UNLOCK) pill(idleW + dp(36f)) else alertWidth()
+            val w = if (tr.kind == AlertKind.UNLOCK && tr.label.isEmpty()) pill(idleW + dp(36f)) else alertWidthFor(tr)
             return Shape(Kind.ALERT, w, barH, barH / 2, 1f, tr)
         }
         val list = persistentList()
@@ -812,8 +835,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             // One on each side of the camera; music goes on the left.
             val (l, rgt) = if (second.first == Kind.MEDIA) second to prim else prim to second
             val minSplit = holeW + 2 * max(barH + dp(8f), dp(44f))
-            val w = min(max(pill(idleW + 2 * dp(34f)), minSplit), fullWidth())
-            return Shape(Kind.SPLIT, w, barH, barH / 2, 1f, l to rgt)
+            // Two halves need room on both sides; if the status bar icons are too close, show one.
+            if (minSplit <= safeWidth()) {
+                val w = min(max(pill(idleW + 2 * dp(34f)), minSplit), fullWidth())
+                return Shape(Kind.SPLIT, w, barH, barH / 2, 1f, l to rgt)
+            }
         }
         var w = widthFor(prim.first)
         val sec = if (bubbleOn && twoMode == "bubble") list.getOrNull(1) else null
@@ -843,10 +869,98 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
     }
 
+    /** The per-item style for what a shape shows, or null when it has none. */
+    private fun styleOf(s: Shape): ItemStyle? {
+        val id = when (s.kind) {
+            Kind.ALERT -> (s.payload as? AlertInfo)?.item
+            Kind.LIVE -> (s.payload as? LiveActivity)?.item
+            Kind.MEDIA, Kind.PLAYER -> Prefs.MEDIA
+            Kind.BATTERY -> Prefs.CHARGE_PILL
+            else -> null
+        }
+        if (id.isNullOrEmpty()) return null
+        return ItemStyles.get(context, id).takeIf { !it.isDefault }
+    }
+
+    /** Applies an item's chosen colour and icon to a live pill. */
+    private fun styled(a: LiveActivity): LiveActivity {
+        if (a.item.isEmpty()) return a
+        val st = ItemStyles.get(context, a.item)
+        if (st.isDefault) return a
+        return a.copy(
+            color = st.color ?: a.color,
+            glyph = st.glyph ?: a.glyph,
+            icon = if (st.glyph != null) null else a.icon,
+        )
+    }
+
+    /** Wide enough for the alert's words on each side of the camera, but never over status bar icons. */
+    private fun alertWidthFor(al: AlertInfo): Float {
+        val icon = dp(16f) * 1.3f
+        text.typeface = medium
+        text.textSize = sp(13f)
+        val lw = if (al.label.isNotEmpty()) text.measureText(al.label) else 0f
+        text.typeface = bold
+        val vw = if (al.value.isNotEmpty()) text.measureText(al.value) else 0f
+        val pad = pillPad(barH)
+        val gapCam = max(holeW / 2 + dp(8f), dp(10f))
+        val leftNeed = pad + icon + dp(6f) + lw + gapCam
+        val rightNeed = gapCam + vw + pad
+        return pill(max(idleW + dp(112f), 2 * max(leftNeed, rightNeed)))
+    }
+
+    /** Shrinks the text size (down to a floor) until [str] fits [room]. */
+    private fun fitText(str: String, room: Float, start: Float) {
+        var size = start
+        text.textSize = size
+        val floor = sp(10f)
+        while (size > floor && text.measureText(str) > room) {
+            size -= sp(0.5f)
+            text.textSize = size
+        }
+    }
+
+    /** Hides the island while the quick note box stands in for it. */
+    fun setSuppressed(on: Boolean) {
+        if (on == suppressed) return
+        suppressed = on
+        visibility = if (on) View.INVISIBLE else View.VISIBLE
+        updateTouch(to)
+        if (!on) invalidate()
+    }
+
+    /**
+     * Where the quick note box should grow from and to, in screen pixels:
+     * [left, top, right, bottom, radius] of the island now, then [left, top, width, radius] of the card.
+     */
+    fun noteGeometry(): FloatArray {
+        getLocationOnScreen(loc)
+        val shown = to.alpha > 0f && to.kind != Kind.HIDDEN && island.width() > 1f && island.height() > 1f
+        val sl: Float
+        val st: Float
+        val sr: Float
+        val sb: Float
+        if (shown) {
+            sl = island.left + loc[0]
+            st = island.top + loc[1]
+            sr = island.right + loc[0]
+            sb = island.bottom + loc[1]
+        } else {
+            val w = pill(idleW)
+            sl = centerX - w / 2
+            st = topY
+            sr = centerX + w / 2
+            sb = topY + barH
+        }
+        val ew = fullWidth()
+        val et = if (dropCards) cardTop() else topY
+        return floatArrayOf(sl, st, sr, sb, min((sb - st) / 2, cardRadius), centerX - ew / 2, et, ew, cardRadius)
+    }
+
     private fun sameShape(a: Shape, b: Shape) =
         a.kind == b.kind && a.w == b.w && a.h == b.h && a.r == b.r && a.alpha == b.alpha && a.y == b.y
 
-    private fun durations(): Pair<Long, Long> = when (animStyle) {
+    private fun durations(): Pair<Long, Long> = when (curAnim) {
         "bouncy" -> 560L to 460L
         "jelly" -> 760L to 600L
         "snappy" -> 330L to 290L
@@ -866,6 +980,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             invalidate()
             return
         }
+
+        // An item's own animation wins: the one arriving, or else the one leaving.
+        val st = styleOf(target) ?: styleOf(to)
+        curAnim = st?.anim ?: animStyle
+        curContent = st?.content ?: contentAnim
 
         if (animating) t = timeT()
         val cur = Shape(
@@ -904,7 +1023,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun ease(x: Float): Float {
         val c = x.coerceIn(0f, 1f)
-        return when (animStyle) {
+        return when (curAnim) {
             "bouncy" -> bouncyEase.getInterpolation(c)
             "jelly" -> if (c >= 1f) 1f else 1f - exp(-6.5f * c) * cos(12f * c)
             "snappy" -> snappyEase.getInterpolation(c)
@@ -951,7 +1070,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun effectMargin() = if (glow || tapRipple) dp(14f) else dp(6f)
 
     private fun updateTouch(b: Shape) {
-        val touchable = b.alpha > 0f && b.kind != Kind.HIDDEN
+        // A hidden idle island still answers a long-press (quick note) or double-tap over the camera.
+        val hiddenIdleGesture = b.kind == Kind.IDLE && (longPress != "none" || doubleTap != "none")
+        val touchable = !suppressed && ((b.alpha > 0f && b.kind != Kind.HIDDEN) || hiddenIdleGesture)
         val pad = dp(8f)
         val top = yOf(b)
         var left = centerX - b.w / 2 - pad
@@ -1121,7 +1242,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 val outP = smooth(0f, 0.28f, tc)
                 val oldA = (1f - outP) * a
                 if (oldA > 0.01f) {
-                    val (s, dy) = when (contentAnim) {
+                    val (s, dy) = when (curContent) {
                         "slide" -> 1f to dp(10f) * outP
                         "pop" -> (1f - 0.2f * outP) to 0f
                         else -> (1f - 0.05f * outP) to 0f
@@ -1130,7 +1251,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 }
                 val inP = smooth(0.3f, 0.85f, tc)
                 if (inP > 0.01f) {
-                    val (s, dy) = when (contentAnim) {
+                    val (s, dy) = when (curContent) {
                         "slide" -> 1f to -dp(14f) * (1f - inP)
                         "pop" -> (0.6f + 0.4f * popEase.getInterpolation(inP)) to 0f
                         else -> (0.94f + 0.06f * inP) to 0f
@@ -2037,13 +2158,16 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         var x = r.left + pad
         val icon = min(h - dp(14f), dp(16f))
         val iconX = x
-        val iconW = drawAlertIcon(c, al.kind, x, r.centerY(), icon, al.color, a, transientAt)
+        val iconW = if (al.glyph.isNotEmpty()) {
+            Glyphs.draw(c, al.glyph, x, r.centerY(), icon, alphaOf(al.color, a))
+            icon
+        } else drawAlertIcon(c, al.kind, x, r.centerY(), icon, al.color, a, transientAt)
         if (al.off) Glyphs.slash(c, iconX, r.centerY(), max(icon, iconW), alphaOf(al.color, a), alphaOf(islandColor, a))
         x += iconW + dp(6f)
 
         if (al.label.isNotEmpty() && leftZoneEnd - x > dp(26f)) {
             text.typeface = medium
-            text.textSize = sp(13f)
+            fitText(al.label, leftZoneEnd - x, sp(13f))
             text.color = alphaOf(Color.WHITE, a)
             text.textAlign = Paint.Align.LEFT
             val label = TextUtils.ellipsize(al.label, text, max(0f, leftZoneEnd - x), TextUtils.TruncateAt.END)
@@ -2051,10 +2175,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
         if (al.value.isNotEmpty()) {
             text.typeface = bold
-            text.textSize = sp(13f)
+            val rightZoneStart = r.centerX() + max(holeW / 2 + dp(8f), dp(10f))
+            fitText(al.value, r.right - pad - rightZoneStart, sp(13f))
             text.color = alphaOf(al.color, a)
             text.textAlign = Paint.Align.RIGHT
-            val rightZoneStart = r.centerX() + max(holeW / 2 + dp(8f), dp(10f))
             val v = TextUtils.ellipsize(al.value, text, max(0f, r.right - pad - rightZoneStart), TextUtils.TruncateAt.END)
             c.drawText(v, 0, v.length, r.right - pad, r.centerY() - (text.ascent() + text.descent()) / 2, text)
             text.textAlign = Paint.Align.LEFT

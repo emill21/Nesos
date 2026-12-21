@@ -52,8 +52,8 @@ class EventWatcher(
 
     private fun on(key: String) = Prefs.bool(ctx, key)
 
-    private fun say(kind: AlertKind, label: String, turnedOn: Boolean, color: Int, value: String? = null) {
-        alert(AlertInfo(kind, label, value ?: if (turnedOn) "On" else "Off", if (turnedOn) color else GREY, off = !turnedOn))
+    private fun say(key: String, kind: AlertKind, label: String, turnedOn: Boolean, color: Int, value: String? = null) {
+        alert(AlertInfo(kind, label, value ?: if (turnedOn) "On" else "Off", if (turnedOn) color else GREY, off = !turnedOn, item = key))
     }
 
     // ---------------------------------------------------------------- broadcasts
@@ -68,8 +68,9 @@ class EventWatcher(
         if (lastUsbState == attached && now - lastUsbAt < 4000) return
         lastUsbState = attached
         lastUsbAt = now
-        if (on(if (attached) Prefs.EV_USB_ON else Prefs.EV_USB_OFF)) {
-            say(AlertKind.USB, "USB device", attached, TEAL, if (attached) "Connected" else "Removed")
+        val key = if (attached) Prefs.EV_USB_ON else Prefs.EV_USB_OFF
+        if (on(key)) {
+            say(key, AlertKind.USB, "USB device", attached, TEAL, if (attached) "Connected" else "Removed")
         }
     }
 
@@ -79,25 +80,28 @@ class EventWatcher(
             when (i.action) {
                 PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
                     val now = ctx.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
-                    if (on(if (now) Prefs.EV_SAVER_ON else Prefs.EV_SAVER_OFF)) say(AlertKind.SAVER, "Battery Saver", now, AMBER)
+                    val key = if (now) Prefs.EV_SAVER_ON else Prefs.EV_SAVER_OFF
+                    if (on(key)) say(key, AlertKind.SAVER, "Battery Saver", now, AMBER)
                 }
                 ACTION_AP -> when (i.getIntExtra("wifi_state", -1)) {
-                    AP_ENABLED -> if (on(Prefs.EV_HOTSPOT_ON)) say(AlertKind.HOTSPOT, "Hotspot", true, PINK)
-                    AP_DISABLED -> if (on(Prefs.EV_HOTSPOT_OFF)) say(AlertKind.HOTSPOT, "Hotspot", false, PINK)
+                    AP_ENABLED -> if (on(Prefs.EV_HOTSPOT_ON)) say(Prefs.EV_HOTSPOT_ON, AlertKind.HOTSPOT, "Hotspot", true, PINK)
+                    AP_DISABLED -> if (on(Prefs.EV_HOTSPOT_OFF)) say(Prefs.EV_HOTSPOT_OFF, AlertKind.HOTSPOT, "Hotspot", false, PINK)
                 }
                 BluetoothAdapter.ACTION_STATE_CHANGED -> when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
-                    BluetoothAdapter.STATE_ON -> if (on(Prefs.EV_BT_ON)) say(AlertKind.BLUETOOTH, "Bluetooth", true, SKY)
-                    BluetoothAdapter.STATE_OFF -> if (on(Prefs.EV_BT_OFF)) say(AlertKind.BLUETOOTH, "Bluetooth", false, SKY)
+                    BluetoothAdapter.STATE_ON -> if (on(Prefs.EV_BT_ON)) say(Prefs.EV_BT_ON, AlertKind.BLUETOOTH, "Bluetooth", true, SKY)
+                    BluetoothAdapter.STATE_OFF -> if (on(Prefs.EV_BT_OFF)) say(Prefs.EV_BT_OFF, AlertKind.BLUETOOTH, "Bluetooth", false, SKY)
                 }
                 Intent.ACTION_AIRPLANE_MODE_CHANGED -> {
                     val now = i.getBooleanExtra("state", false)
-                    if (on(if (now) Prefs.EV_AIR_ON else Prefs.EV_AIR_OFF)) say(AlertKind.AIRPLANE, "Airplane mode", now, SKY)
+                    val key = if (now) Prefs.EV_AIR_ON else Prefs.EV_AIR_OFF
+                    if (on(key)) say(key, AlertKind.AIRPLANE, "Airplane mode", now, SKY)
                 }
                 LocationManager.MODE_CHANGED_ACTION -> {
                     val now = ctx.getSystemService(LocationManager::class.java)?.isLocationEnabled == true
                     if (now == lastLocation) return
                     lastLocation = now
-                    if (on(if (now) Prefs.EV_LOC_ON else Prefs.EV_LOC_OFF)) say(AlertKind.LOCATION, "Location", now, TEAL)
+                    val key = if (now) Prefs.EV_LOC_ON else Prefs.EV_LOC_OFF
+                    if (on(key)) say(key, AlertKind.LOCATION, "Location", now, TEAL)
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED, Intent.ACTION_MEDIA_MOUNTED -> usb(true)
                 UsbManager.ACTION_USB_DEVICE_DETACHED, Intent.ACTION_MEDIA_UNMOUNTED, Intent.ACTION_MEDIA_EJECT -> usb(false)
@@ -140,10 +144,10 @@ class EventWatcher(
     }
 
     private val wifi = Tracker(Prefs.EV_WIFI_ON, Prefs.EV_WIFI_OFF) { now ->
-        say(AlertKind.WIFI, "Wi-Fi", now, PINK, if (now) "Connected" else "Disconnected")
+        say(if (now) Prefs.EV_WIFI_ON else Prefs.EV_WIFI_OFF, AlertKind.WIFI, "Wi-Fi", now, PINK, if (now) "Connected" else "Disconnected")
     }
     private val vpn = Tracker(Prefs.EV_VPN_ON, Prefs.EV_VPN_OFF) { now ->
-        say(AlertKind.VPN, "VPN", now, PINK, if (now) "Connected" else "Disconnected")
+        say(if (now) Prefs.EV_VPN_ON else Prefs.EV_VPN_OFF, AlertKind.VPN, "VPN", now, PINK, if (now) "Connected" else "Disconnected")
     }
 
     // ---------------------------------------------------------------- headphones
@@ -164,7 +168,7 @@ class EventWatcher(
         if (!settled() || !on(if (added) Prefs.EV_PHONES_ON else Prefs.EV_PHONES_OFF)) return
         lastHeadphonesAt = SystemClock.uptimeMillis()
         val name = d.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() && it != android.os.Build.MODEL } ?: "Headphones"
-        say(AlertKind.HEADSET, name, added, 0xFFFFFFFF.toInt(), if (added) "Connected" else "Disconnected")
+        say(if (added) Prefs.EV_PHONES_ON else Prefs.EV_PHONES_OFF, AlertKind.HEADSET, name, added, 0xFFFFFFFF.toInt(), if (added) "Connected" else "Disconnected")
     }
 
     private val audioCallback = object : AudioDeviceCallback() {
@@ -188,12 +192,13 @@ class EventWatcher(
             val b = system(Settings.System.SCREEN_BRIGHTNESS_MODE)
             if (b != brightnessMode && b >= 0) {
                 brightnessMode = b
-                if (on(Prefs.EV_BRIGHTNESS)) say(AlertKind.BRIGHTNESS, "Adaptive brightness", b == 1, AMBER)
+                if (on(Prefs.EV_BRIGHTNESS)) say(Prefs.EV_BRIGHTNESS, AlertKind.BRIGHTNESS, "Adaptive brightness", b == 1, AMBER)
             }
             val r = system(Settings.System.ACCELEROMETER_ROTATION)
             if (r != rotation && r >= 0) {
                 rotation = r
-                if (on(if (r == 1) Prefs.EV_ROTATE_ON else Prefs.EV_ROTATE_OFF)) say(AlertKind.ROTATE, "Auto-rotate", r == 1, 0xFFE0E0E6.toInt())
+                val key = if (r == 1) Prefs.EV_ROTATE_ON else Prefs.EV_ROTATE_OFF
+                if (on(key)) say(key, AlertKind.ROTATE, "Auto-rotate", r == 1, 0xFFE0E0E6.toInt())
             }
         }
     }
@@ -207,7 +212,7 @@ class EventWatcher(
         night = n
         if (!on(Prefs.EV_THEME)) return
         val dark = n == Configuration.UI_MODE_NIGHT_YES
-        alert(AlertInfo(AlertKind.THEME, if (dark) "Dark theme" else "Light theme", "On", if (dark) VIOLET else AMBER))
+        alert(AlertInfo(AlertKind.THEME, if (dark) "Dark theme" else "Light theme", "On", if (dark) VIOLET else AMBER, item = Prefs.EV_THEME))
     }
 
     // ---------------------------------------------------------------- start / stop
