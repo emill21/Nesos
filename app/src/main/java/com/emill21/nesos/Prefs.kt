@@ -161,6 +161,7 @@ object Prefs {
     const val HAPTICS = "haptics"
     const val HAPTIC_STRENGTH = "haptic_strength" // light | medium | strong
     const val LONG_PRESS = "long_press"           // note | settings | none
+    const val MEDIA_LONG_PRESS = "media_long_press" // app | note
     const val DOUBLE_TAP = "double_tap"           // none | playpause | torch | note
 
     val boolDefaults = mapOf(
@@ -205,7 +206,7 @@ object Prefs {
         ANIM_STYLE to "smooth", CONTENT_ANIM to "fade",
         WAVE_STYLE to "bars", TAP_MUSIC to "player",
         TEMP_UNIT to "f",
-        HAPTIC_STRENGTH to "light", LONG_PRESS to "note", DOUBLE_TAP to "none",
+        HAPTIC_STRENGTH to "light", LONG_PRESS to "note", MEDIA_LONG_PRESS to "app", DOUBLE_TAP to "none",
     )
 
     fun sp(c: Context): SharedPreferences = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)

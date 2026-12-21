@@ -47,7 +47,7 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:launchMode="singleInstance"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:theme="@style/Nesos.Note"
             android:windowSoftInputMode="adjustResize|stateVisible" />
 
         <activity
@@ -56,7 +56,7 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:launchMode="singleInstance"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:theme="@style/Nesos.Note"
             android:windowSoftInputMode="adjustNothing|stateHidden" />
 
         <service

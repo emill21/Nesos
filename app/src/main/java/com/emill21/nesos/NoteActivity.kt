@@ -95,8 +95,11 @@ class NoteActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.TRANSPARENT
         window.navigationBarColor = android.graphics.Color.TRANSPARENT
 
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
         val geo = IslandService.instance?.noteGeometry()
-        IslandService.instance?.setNoteOpen(true)
+        // The island stays put until the card's first frame is on screen, then hands over,
+        // so there's no blank moment between the two.
         setContent {
             NesosTheme {
                 NoteCard(geo) { finish() }
@@ -177,7 +180,10 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
-        launch { progress.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 320f)) }
+        androidx.compose.runtime.withFrameNanos { }
+        androidx.compose.runtime.withFrameNanos { }
+        IslandService.instance?.setNoteOpen(true)
+        launch { progress.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 260f)) }
         delay(320)
         if (VoiceNoteService.recordingSince() == 0L) {
             runCatching { focus.requestFocus() }

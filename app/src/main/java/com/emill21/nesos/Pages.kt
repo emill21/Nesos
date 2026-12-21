@@ -866,7 +866,12 @@ private fun GesturesPage() {
         PrefChoice(
             "Long-press", Prefs.LONG_PRESS,
             listOf("note" to "Quick note", "settings" to "Open Nesos", "none" to "Nothing"),
-            desc = "On the music pill it always opens the music app",
+            desc = "On the idle island and other pills",
+        )
+        RowDivider()
+        PrefChoice(
+            "Long-press the music pill", Prefs.MEDIA_LONG_PRESS,
+            listOf("app" to "Open music app", "note" to "Quick note"),
         )
         RowDivider()
         PrefChoice(

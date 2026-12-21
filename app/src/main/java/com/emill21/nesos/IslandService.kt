@@ -307,7 +307,10 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
         override fun openNote() {
             try {
-                startActivity(Intent(this@IslandService, NoteActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                startActivity(
+                    Intent(this@IslandService, NoteActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                )
             } catch (_: Exception) {
             }
         }

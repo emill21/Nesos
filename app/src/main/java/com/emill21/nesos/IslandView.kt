@@ -316,6 +316,17 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var privateOnLock = true
     private var showAppName = true
     private var longPress = "settings"
+    private var mediaLongPress = "app"
+    private val coverOut = SideSpec()
+
+    /** The music item's left-side shape and effect, used for album covers. */
+    private fun coverSpec(): SideSpec {
+        val st = styleFor(Prefs.MEDIA).left
+        coverOut.shape = st.shape ?: "squircle"
+        coverOut.effect = st.effect ?: "none"
+        coverOut.color = media?.let { waveColor(it) } ?: Color.WHITE
+        return coverOut
+    }
     private var doubleTap = "none"
     private var notifMs = 4000L
     private var alertMs = 2600L
@@ -514,10 +525,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         getLocationOnScreen(loc)
         pivotX = (centerX - loc[0]).toFloat()
         pivotY = (topY - loc[1]).toFloat()
-        val s = 1f - 0.6f * t
+        // Shrinks a little while the shade comes down and settles back when it's open,
+        // so it never pops. It only fades away if "Hide with notification shade" is on.
+        val s = if (hideShade) 1f - 0.6f * t else 1f - 0.14f * kotlin.math.sin(t * Math.PI).toFloat()
         animate()
             .scaleX(s).scaleY(s)
-            .alpha((1f - t * 1.35f).coerceIn(0f, 1f))
+            .alpha(if (hideShade) (1f - t * 1.35f).coerceIn(0f, 1f) else 1f)
             .setDuration(160L)
             .setInterpolator(android.view.animation.DecelerateInterpolator())
             .start()
@@ -618,6 +631,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         privateOnLock = Prefs.bool(c, Prefs.PRIVATE_LOCK)
         showAppName = Prefs.bool(c, Prefs.NOTIF_APPNAME)
         longPress = Prefs.str(c, Prefs.LONG_PRESS)
+        mediaLongPress = Prefs.str(c, Prefs.MEDIA_LONG_PRESS)
         doubleTap = Prefs.str(c, Prefs.DOUBLE_TAP)
         gestures.setOnDoubleTapListener(if (doubleTap == "none") null else doubleTapListener)
 
@@ -2167,14 +2181,16 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun drawMusicIcon(c: Canvas, m: MediaInfo, dst: RectF, radius: Float, a: Float, allowSpin: Boolean) {
         val bmp = if (artInPill) (m.art ?: m.appIcon) else (m.appIcon ?: m.art)
         if (bmp != null) {
+            val cover = coverSpec()
             if (allowSpin && spinArt && artInPill && m.art != null) {
                 val angle = if (m.playing) (SystemClock.uptimeMillis() % 8000L) / 8000f * 360f else 0f
-                drawBitmapRounded(c, bmp, dst, dst.width() / 2, a, angle)
+                SideArt.drawCover(c, cover, bmp, dst, a, now(), dp(1f), angle)
                 fill.color = alphaOf(Color.BLACK, a)
                 c.drawCircle(dst.centerX(), dst.centerY(), dst.width() * 0.12f, fill)
             } else {
-                drawBitmapRounded(c, bmp, dst, radius, a)
+                SideArt.drawCover(c, cover, bmp, dst, a, now(), dp(1f))
             }
+            if (SideArt.animates(cover)) frameAgain = true
         } else {
             fill.color = alphaOf(m.accent, a * 0.9f)
             c.drawRoundRect(dst, radius, radius, fill)
@@ -2880,7 +2896,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun drawArtBox(c: Canvas, m: MediaInfo, rect: RectF, radius: Float, a: Float) {
         val art = m.art
-        if (art != null) drawBitmapRounded(c, art, rect, radius, a)
+        val st = styleFor(Prefs.MEDIA).left
+        if (art != null && (st.shape != null || (st.effect ?: "none") != "none")) {
+            val cover = coverSpec()
+            SideArt.drawCover(c, cover, art, rect, a, now(), dp(1f))
+            if (SideArt.animates(cover)) frameAgain = true
+        } else if (art != null) drawBitmapRounded(c, art, rect, radius, a)
         else {
             fill.color = alphaOf(m.accent, a * 0.9f)
             c.drawRoundRect(rect, radius, radius, fill)
@@ -3801,7 +3822,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         override fun onLongPress(e: MotionEvent) {
             pressTarget = 1f
             when (to.kind) {
-                Kind.MEDIA, Kind.PLAYER -> {
+                Kind.MEDIA, Kind.SPLIT -> {
+                    if (mediaLongPress == "note") host.openNote() else host.media()?.openApp()
+                }
+                Kind.PLAYER -> {
                     host.media()?.openApp()
                     closeCard()
                 }

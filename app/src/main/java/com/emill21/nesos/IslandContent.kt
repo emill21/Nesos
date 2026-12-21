@@ -304,8 +304,8 @@ object SideArt {
             val w = maxOf(tp.measureText(lines.first), tp.measureText(lines.second))
             val lh = (tp.descent() - tp.ascent()) * 0.9f
             val mid = -(tp.ascent() + tp.descent()) / 2
-            val tx = if (s.alignEnd) x + w else x
-            tp.textAlign = if (s.alignEnd) Paint.Align.RIGHT else Paint.Align.LEFT
+            val tx = x + w / 2
+            tp.textAlign = Paint.Align.CENTER
             c.drawText(lines.first, tx, cy - lh / 2 + mid, tp)
             c.drawText(lines.second, tx, cy + lh / 2 + mid, tp)
         }
@@ -347,6 +347,34 @@ object SideArt {
         val fh = (box2.height() - inset * 2) * lv.coerceIn(0f, 1f)
         fill.color = color
         c.drawRoundRect(box2.left + inset, box2.bottom - inset - fh, box2.right - inset, box2.bottom - inset, w * 0.2f, w * 0.2f, fill)
+    }
+
+    private val src = Rect()
+    private val bmpPaintF = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+    /**
+     * An album cover cut to the side's icon shape, with its effect on top.
+     * [angle] spins it (for the record look).
+     */
+    fun drawCover(c: Canvas, s: SideSpec, bmp: android.graphics.Bitmap, dst: RectF, a: Float, now: Long, d: Float, angle: Float = 0f) {
+        box.set(dst)
+        Shapes.path(s.shape, box, path)
+        if (s.effect == "particles") drawEffect(c, s, s.color, a, now, d)
+        c.save()
+        c.clipPath(path)
+        // Centre-crop to a square so covers never stretch.
+        val side = minOf(bmp.width, bmp.height)
+        src.set((bmp.width - side) / 2, (bmp.height - side) / 2, (bmp.width + side) / 2, (bmp.height + side) / 2)
+        if (angle != 0f) c.rotate(angle, box.centerX(), box.centerY())
+        bmpPaintF.alpha = (a.coerceIn(0f, 1f) * 255).toInt()
+        c.drawBitmap(bmp, src, box, bmpPaintF)
+        if (s.effect == "colorshift") {
+            fill.shader = null
+            fill.color = withAlpha(shifted(s.color, now), a * 0.28f)
+            c.drawRect(box, fill)
+        }
+        c.restore()
+        if (s.effect != "particles") drawEffect(c, s, s.color, a, now, d)
     }
 
     /** Glass, hologram and particles over the tile in [box] (its path is in [path]). */
