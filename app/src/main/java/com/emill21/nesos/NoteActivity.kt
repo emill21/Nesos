@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
@@ -170,6 +171,7 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
     var saved by remember { mutableStateOf(false) }
 
     var text by remember { mutableStateOf("") }
+    var listMode by remember { mutableStateOf(false) }
     var since by remember { mutableLongStateOf(VoiceNoteService.recordingSince()) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var problem by remember { mutableStateOf("") }
@@ -237,9 +239,11 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
             // The recording keeps whatever was typed.
             VoiceNoteService.pendingText = text
             VoiceNoteService.stopNow()
-        } else if (text.isNotBlank()) {
+        } else if (text.isNotBlank() && text.lines().any { it.removePrefix(Checklist.OPEN).isNotBlank() }) {
             val t = System.currentTimeMillis()
-            NotesStore.add(ctx, Note(id = t, created = t, text = text.trim()))
+            // Drop empty checklist items before saving.
+            val clean = text.lines().filter { it.removePrefix(Checklist.OPEN).isNotBlank() }.joinToString("\n").trim()
+            NotesStore.add(ctx, Note(id = t, created = t, text = clean))
             saved = true
         }
         close()
@@ -304,8 +308,12 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
                         }
                         OutlinedTextField(
                             value = text,
-                            onValueChange = { text = it },
-                            placeholder = { Text("Write something…") },
+                            onValueChange = { new ->
+                                // In checklist mode every new line starts as a new item.
+                                text = if (listMode && new.length == text.length + 1 && new.endsWith("\n")) new + Checklist.OPEN
+                                else new
+                            },
+                            placeholder = { Text(if (listMode) "Add items…" else "Write something…") },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 96.dp)
@@ -355,6 +363,20 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
                                     if (recording) Icons.Rounded.Stop else Icons.Rounded.Mic,
                                     contentDescription = if (recording) "Stop and save recording" else "Record a voice note",
                                 )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            FilledTonalIconButton(
+                                onClick = {
+                                    listMode = !listMode
+                                    text = Checklist.convert(text, listMode)
+                                },
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = if (listMode) Color(0xFFFFD60A) else Color(0xFF2A2A30),
+                                    contentColor = if (listMode) Color.Black else Color.White,
+                                ),
+                                modifier = Modifier.size(52.dp),
+                            ) {
+                                Icon(Icons.Rounded.Checklist, contentDescription = if (listMode) "Turn off checklist" else "Make a checklist")
                             }
                             Spacer(Modifier.weight(1f))
                             TextButton(onClick = { close() }) { Text(if (recording) "Hide" else "Cancel") }

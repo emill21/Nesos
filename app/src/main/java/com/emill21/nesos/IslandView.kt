@@ -69,6 +69,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         fun micInUse(): Boolean
         fun openReply(n: NotifInfo, action: NotifAction)
         fun openNote()
+        fun openToggles()
     }
 
     private enum class Kind { HIDDEN, IDLE, BATTERY, MEDIA, LIVE, SPLIT, ALERT, NOTIF, PLAYER, BATTERY_INFO, CALL }
@@ -317,6 +318,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var showAppName = true
     private var longPress = "settings"
     private var mediaLongPress = "app"
+    private var swipeSkip = true
+    private var togglesDrawer = true
+    private var skipNudgeAt = 0L
+    private var skipNudgeDir = 0f
     private val coverOut = SideSpec()
 
     /** The music item's left-side shape and effect, used for album covers. */
@@ -406,6 +411,86 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var rippleAt = 0L
     private var wiggleAt = 0L
     private var sweepAt = 0L
+    private var chargeAnimAt = 0L
+    private var chargeAnim = "sweep"
+    private var appGlow = true
+
+    private fun startChargeAnim(delay: Long) {
+        if (chargeAnim == "sweep") sweepAt = now() + delay else chargeAnimAt = now() + delay
+        postInvalidateOnAnimation()
+    }
+
+    /**
+     * Charging animations that reach outside the island: a glow along the top of the screen,
+     * rings spreading out, or sparks. ("sweep" and "fill" happen inside the island.)
+     * Returns true while it's still playing.
+     */
+    private fun drawChargeAnim(c: Canvas, nowMs: Long, a: Float): Boolean {
+        if (chargeAnimAt == 0L) return false
+        val dur = when (chargeAnim) { "glow" -> 1700f; "rings" -> 1500f; "fill" -> 1600f; else -> 1300f }
+        val p = (nowMs - chargeAnimAt) / dur
+        if (p < 0f) return true
+        if (p > 1f) {
+            chargeAnimAt = 0L
+            return false
+        }
+        val env = sin(p * PI.toFloat())
+        when (chargeAnim) {
+            "glow" -> {
+                // Light spreads from the camera out to both edges of the screen, then fades.
+                val spread = smoothEase.getInterpolation((p * 1.6f).coerceAtMost(1f))
+                val half = screenW / 2f * spread
+                val cx = island.centerX()
+                val depth = dp(46f)
+                sweepPaint.shader = LinearGradient(
+                    0f, 0f, 0f, depth,
+                    alphaOf(GREEN, 0.55f * env * a), Color.TRANSPARENT, Shader.TileMode.CLAMP,
+                )
+                c.drawRect(cx - half, 0f, cx + half, depth, sweepPaint)
+                sweepPaint.shader = LinearGradient(
+                    cx - half, 0f, cx + half, 0f,
+                    intArrayOf(Color.TRANSPARENT, alphaOf(GREEN, env * a), alphaOf(Color.WHITE, env * a), alphaOf(GREEN, env * a), Color.TRANSPARENT),
+                    null, Shader.TileMode.CLAMP,
+                )
+                c.drawRect(cx - half, 0f, cx + half, dp(2.5f), sweepPaint)
+                sweepPaint.shader = null
+            }
+            "rings" -> for (k in 0..2) {
+                val q = ((p - k * 0.18f) / 0.64f).coerceIn(0f, 1f)
+                if (q <= 0f || q >= 1f) continue
+                val grow = dp(22f) * (1f - (1f - q) * (1f - q))
+                tmp.set(island)
+                tmp.inset(-grow, -grow)
+                strokePaint.strokeWidth = dp(2.2f) * (1f - q) + dp(0.6f)
+                strokePaint.color = alphaOf(GREEN, (1f - q) * 0.9f * a)
+                val rr = island.height() / 2 + grow
+                c.drawRoundRect(tmp, rr, rr, strokePaint)
+            }
+            "sparks" -> {
+                val cx = island.centerX()
+                val cy = island.centerY()
+                for (i in 0 until 16) {
+                    val seed = (i * 2654435761L).toInt()
+                    val ang = (i / 16f) * 2 * PI.toFloat() + ((seed and 0xFF) / 255f - 0.5f) * 0.5f
+                    val speed = dp(38f) + dp(30f) * (((seed shr 8) and 0xFF) / 255f)
+                    val t = smoothEase.getInterpolation(p)
+                    val px = cx + cos(ang) * (island.width() / 2 + speed * t)
+                    val py = cy + sin(ang) * (island.height() / 2 + speed * 0.6f * t) + dp(26f) * p * p
+                    if (py < 0f) continue
+                    fill.color = alphaOf(if (i % 3 == 0) Color.WHITE else GREEN, (1f - p) * a)
+                    c.drawCircle(px, py, dp(1.8f) * (1f - p * 0.6f), fill)
+                }
+                // A quick flash on the island's edge as the power arrives.
+                if (p < 0.25f) {
+                    strokePaint.strokeWidth = dp(1.6f)
+                    strokePaint.color = alphaOf(GREEN, (1f - p / 0.25f) * a)
+                    val rr = island.height() / 2
+                    c.drawRoundRect(island, rr, rr, strokePaint)
+                }
+            }
+        }
+        return true
+    }
     private var pressScale = 1f
     private var pressTarget = 1f
 
@@ -603,6 +688,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         pressSquish = Prefs.bool(c, Prefs.PRESS_SQUISH)
         arrivalWiggle = Prefs.bool(c, Prefs.ARRIVAL_WIGGLE)
         chargeSweep = Prefs.bool(c, Prefs.CHARGE_SWEEP)
+        chargeAnim = Prefs.str(c, Prefs.CHARGE_ANIM)
+        appGlow = Prefs.bool(c, Prefs.APP_GLOW)
         unlockAnim = Prefs.bool(c, Prefs.UNLOCK_ANIM)
 
         showMedia = Prefs.bool(c, Prefs.MEDIA)
@@ -632,6 +719,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         showAppName = Prefs.bool(c, Prefs.NOTIF_APPNAME)
         longPress = Prefs.str(c, Prefs.LONG_PRESS)
         mediaLongPress = Prefs.str(c, Prefs.MEDIA_LONG_PRESS)
+        swipeSkip = Prefs.bool(c, Prefs.SWIPE_SKIP)
+        togglesDrawer = Prefs.bool(c, Prefs.TOGGLES_DRAWER)
         doubleTap = Prefs.str(c, Prefs.DOUBLE_TAP)
         gestures.setOnDoubleTapListener(if (doubleTap == "none") null else doubleTapListener)
 
@@ -680,7 +769,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val startedCharging = isCharging && !charging
         charging = isCharging
         batteryLevel = level
-        if (startedCharging && chargeSweep) sweepAt = now() + 200
+        if (startedCharging && chargeSweep) startChargeAnim(200)
         evaluate()
     }
 
@@ -790,7 +879,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     fun showAlert(a: AlertInfo) {
         if (!enabled || (hideLocked && locked)) return
         if (transient is NotifInfo) return // don't cover a notification that's still up
-        if (a.kind == AlertKind.CHARGING && chargeSweep) sweepAt = now() + 250
+        if (a.kind == AlertKind.CHARGING && chargeSweep) startChargeAnim(250)
         showTransient(a, alertMs)
     }
 
@@ -1456,6 +1545,21 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 needFrames = true
             }
 
+            // Notifications glow in their own app's color (picked from the app's icon).
+            val notifColor = if (appGlow && to.kind == Kind.NOTIF) (to.payload as? NotifInfo)?.accent?.takeIf { it != Color.WHITE } else null
+            if (notifColor != null) {
+                val blur = dp(10f)
+                if (glowBlur != blur) {
+                    glowBlur = blur
+                    glowPaint.maskFilter = BlurMaskFilter(blur, BlurMaskFilter.Blur.NORMAL)
+                }
+                val since = (nowMs - transientAt) / 600f
+                val pulse = 0.55f + 0.25f * sin(nowMs / 1000f * 3.2f)
+                glowPaint.color = alphaOf(notifColor, a * pulse * since.coerceIn(0f, 1f))
+                c.drawRoundRect(island, r, r, glowPaint)
+                needFrames = true
+            }
+
             bgPaint.color = islandColor
             bgPaint.alpha = (255 * a).toInt()
 
@@ -1545,7 +1649,25 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 } else if (p > 1f) sweepAt = 0
                 else needFrames = true
             }
+            // "Fill": green rises through the island like a battery filling up, then drains.
+            if (chargeAnimAt > 0 && chargeAnim == "fill") {
+                val p = (nowMs - chargeAnimAt) / 1600f
+                if (p in 0f..1f) {
+                    val up = smoothEase.getInterpolation((p / 0.55f).coerceAtMost(1f))
+                    val fade = if (p < 0.6f) 1f else 1f - (p - 0.6f) / 0.4f
+                    val lvl = if (batteryLevel in 1..100) batteryLevel / 100f else 1f
+                    sweepPaint.shader = LinearGradient(
+                        island.left, 0f, island.right, 0f,
+                        alphaOf(GREEN, 0.55f * fade * a), alphaOf(0xFF7CF29A.toInt(), 0.35f * fade * a), Shader.TileMode.CLAMP,
+                    )
+                    c.drawRect(island.left, island.top, island.left + island.width() * lvl * up, island.bottom, sweepPaint)
+                    sweepPaint.shader = null
+                    needFrames = true
+                } else if (p > 1f) chargeAnimAt = 0
+                else needFrames = true
+            }
             c.restore()
+            if (chargeAnim != "fill" && drawChargeAnim(c, nowMs, a)) needFrames = true
 
             // Camera / microphone in use: little dots like the iPhone's.
             if (privacyDots && to.kind in setOf(Kind.IDLE, Kind.MEDIA, Kind.LIVE, Kind.SPLIT, Kind.BATTERY) && !animating) {
@@ -1570,7 +1692,13 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 needFrames = drawSkin(c, island, r, a) || needFrames
             }
 
-            if (outline != "none") {
+            if (notifColor != null) {
+                strokePaint.strokeWidth = dp(1.4f)
+                strokePaint.color = alphaOf(notifColor, a * 0.85f)
+                tmp.set(island)
+                tmp.inset(dp(0.7f), dp(0.7f))
+                c.drawRoundRect(tmp, r, r, strokePaint)
+            } else if (outline != "none") {
                 val oc = if (outline == "album") accentNow() else Color.WHITE
                 strokePaint.strokeWidth = dp(1.2f)
                 strokePaint.color = alphaOf(oc, a * if (outline == "album") 0.75f else 0.16f)
@@ -1821,8 +1949,79 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     /** Island skins: neon edge, frosted glass, rainbow. Returns true when it animates. */
+    /** Which seasonal skin "auto" means today. */
+    private fun seasonNow(): String = when (java.util.Calendar.getInstance().get(java.util.Calendar.MONTH)) {
+        java.util.Calendar.DECEMBER, java.util.Calendar.JANUARY, java.util.Calendar.FEBRUARY -> "snow"
+        java.util.Calendar.MARCH, java.util.Calendar.APRIL, java.util.Calendar.MAY -> "petals"
+        java.util.Calendar.JUNE, java.util.Calendar.JULY, java.util.Calendar.AUGUST -> "fireflies"
+        else -> "leaves"
+    }
+
+    /** Snow, autumn leaves, spring petals or summer fireflies drifting off the island. */
+    private fun drawSeason(c: Canvas, isl: RectF, r: Float, a: Float, kind: String) {
+        val now = SystemClock.uptimeMillis()
+        val count = if (kind == "fireflies") 7 else 11
+        for (i in 0 until count) {
+            val period = 2600L + (i * 397L) % 1700L
+            val ph = ((now + i * 733L) % period) / period.toFloat()
+            val spot = ((i * 0.6180339f) % 1f)
+            val fade = (if (ph < 0.15f) ph / 0.15f else if (ph > 0.7f) (1f - ph) / 0.3f else 1f) * a
+            when (kind) {
+                "fireflies" -> {
+                    val ang = ph * 2 * PI.toFloat() + i
+                    val px = isl.left + isl.width() * spot + cos(ang) * dp(6f)
+                    val py = isl.bottom + dp(6f) + sin(ang * 1.3f) * dp(5f) + dp(10f) * spot
+                    val tw = 0.4f + 0.6f * sin(now / 220f + i * 1.7f).coerceAtLeast(0f)
+                    glowPaint.color = alphaOf(0xFFFFE066.toInt(), a * tw * 0.6f)
+                    c.drawCircle(px, py, dp(3.2f), glowPaint)
+                    fill.color = alphaOf(0xFFFFF3B0.toInt(), a * tw)
+                    c.drawCircle(px, py, dp(1.3f), fill)
+                }
+                else -> {
+                    val fall = dp(if (kind == "snow") 44f else 50f) * ph
+                    val sway = sin(ph * 2 * PI.toFloat() * 1.3f + i) * dp(if (kind == "snow") 3f else 7f)
+                    val px = isl.left + dp(6f) + (isl.width() - dp(12f)) * spot + sway
+                    val py = isl.bottom - dp(3f) + fall
+                    when (kind) {
+                        "snow" -> {
+                            fill.color = alphaOf(Color.WHITE, fade * 0.95f)
+                            c.drawCircle(px, py, dp(1.1f + (i % 3) * 0.45f), fill)
+                        }
+                        else -> {
+                            val col = if (kind == "leaves") intArrayOf(0xFFFF8A3D.toInt(), 0xFFE8553B.toInt(), 0xFFFFC23D.toInt(), 0xFFB5652B.toInt())[i % 4]
+                            else intArrayOf(0xFFFFB7D5.toInt(), 0xFFFF8FB8.toInt(), 0xFFFFE1EC.toInt())[i % 3]
+                            fill.color = alphaOf(col, fade)
+                            val s = if (kind == "leaves") dp(3.4f) else dp(2.8f)
+                            c.save()
+                            c.rotate(ph * 360f * (if (i % 2 == 0) 1f else -1f) + i * 40f, px, py)
+                            tmp2.set(px - s, py - s * 0.55f, px + s, py + s * 0.55f)
+                            c.drawOval(tmp2, fill)
+                            c.restore()
+                        }
+                    }
+                }
+            }
+        }
+        // A frosty rim for snow.
+        if (kind == "snow") {
+            strokePaint.strokeWidth = dp(1f)
+            strokePaint.color = alphaOf(0xFFDDEEFF.toInt(), a * 0.35f)
+            tmp.set(isl)
+            tmp.inset(dp(0.5f), dp(0.5f))
+            c.drawRoundRect(tmp, r, r, strokePaint)
+        }
+    }
+
     private fun drawSkin(c: Canvas, isl: RectF, r: Float, a: Float): Boolean {
         when (skin) {
+            "snow", "leaves", "petals", "fireflies" -> {
+                drawSeason(c, isl, r, a, skin)
+                return true
+            }
+            "season" -> {
+                drawSeason(c, isl, r, a, seasonNow())
+                return true
+            }
             "glass" -> {
                 fill.color = Color.argb((40 * a).toInt(), 255, 255, 255)
                 c.drawRoundRect(isl, r, r, fill)
@@ -2205,6 +2404,19 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     private fun drawMediaPill(c: Canvas, r: RectF, m: MediaInfo, a: Float) {
+        // A little sideways nudge after a swipe to skip, so you can tell it worked.
+        val k = (now() - skipNudgeAt) / 380f
+        if (k in 0f..1f) {
+            frameAgain = true
+            c.save()
+            c.clipRect(r)
+            c.translate(skipNudgeDir * dp(9f) * sin(k * PI.toFloat()), 0f)
+            drawMediaPillInner(c, r, m, a)
+            c.restore()
+        } else drawMediaPillInner(c, r, m, a)
+    }
+
+    private fun drawMediaPillInner(c: Canvas, r: RectF, m: MediaInfo, a: Float) {
         val h = r.height()
         val s = h - dp(8f)
         val inset = (h - s) / 2
@@ -2421,7 +2633,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 dp(8f)
             }
             AlertKind.SAVER, AlertKind.WIFI, AlertKind.HOTSPOT, AlertKind.VPN, AlertKind.AIRPLANE, AlertKind.LOCATION,
-            AlertKind.BRIGHTNESS, AlertKind.THEME, AlertKind.ROTATE, AlertKind.USB, AlertKind.NOTE -> {
+            AlertKind.BRIGHTNESS, AlertKind.THEME, AlertKind.ROTATE, AlertKind.USB, AlertKind.NOTE, AlertKind.SCREEN_TIME -> {
                 Glyphs.draw(c, glyphFor(kind), x, cy, size, col)
                 size
             }
@@ -2440,6 +2652,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         AlertKind.ROTATE -> "rotate"
         AlertKind.USB -> "usb"
         AlertKind.NOTE -> "note"
+        AlertKind.SCREEN_TIME -> "timer"
         else -> ""
     }
 
@@ -3849,7 +4062,20 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
 
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
-            if (abs(velocityY) < abs(velocityX)) return false
+            if (abs(velocityY) < abs(velocityX)) {
+                // Swipe sideways on the music pill: next / previous track.
+                val onMusic = to.kind == Kind.MEDIA || to.kind == Kind.SPLIT && media != null
+                if (swipeSkip && onMusic && abs(velocityX) > dp(250f)) {
+                    val m = host.media() ?: return false
+                    if (velocityX < 0) m.next() else m.previous()
+                    skipNudgeAt = now()
+                    skipNudgeDir = if (velocityX < 0) -1f else 1f
+                    buzz()
+                    invalidate()
+                    return true
+                }
+                return false
+            }
             if (velocityY < 0) {
                 when (to.kind) {
                     Kind.NOTIF, Kind.ALERT -> dismissTransient()
@@ -3864,6 +4090,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 openCard(Kind.PLAYER)
             } else if ((to.kind == Kind.BATTERY || isChargeAlert()) && batteryDetailsOn) {
                 openCard(Kind.BATTERY_INFO)
+            } else if (to.kind == Kind.IDLE && togglesDrawer) {
+                buzz()
+                host.openToggles()
             }
             return true
         }

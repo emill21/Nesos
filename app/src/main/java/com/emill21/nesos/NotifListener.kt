@@ -17,6 +17,10 @@ class NotifListener : NotificationListenerService() {
         @Volatile
         var chipStatus: String = "Start a timer to try it"
 
+        /** The running listener, for Do Not Disturb from the toggles drawer. */
+        @Volatile
+        var instance: NotifListener? = null
+
         val CLOCK_APPS = setOf(
             "com.google.android.deskclock", "com.android.deskclock", "com.sec.android.app.clockpackage",
             "com.oneplus.deskclock", "com.coloros.alarmclock", "com.android.alarmclock", "com.miui.clock",
@@ -26,7 +30,13 @@ class NotifListener : NotificationListenerService() {
     private val alerted = HashSet<String>()
     private val liveKeys = HashSet<String>()
 
+    override fun onListenerDisconnected() {
+        instance = null
+        super.onListenerDisconnected()
+    }
+
     override fun onListenerConnected() {
+        instance = this
         IslandBus.listenerConnected()
         // Pick up timers / calls / downloads that were already running.
         try {

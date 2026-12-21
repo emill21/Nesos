@@ -183,8 +183,12 @@ private fun AppearancePage(onReset: () -> Unit) {
     Section("Skin") {
         PrefChoice(
             "Island skin", Prefs.SKIN,
-            listOf("classic" to "Classic", "neon" to "Neon edge", "glass" to "Frosted glass", "rainbow" to "Rainbow"),
-            desc = "Neon and rainbow edges move gently, so they use a little more battery",
+            listOf(
+                "classic" to "Classic", "neon" to "Neon edge", "glass" to "Frosted glass", "rainbow" to "Rainbow",
+                "season" to "Season (changes by itself)", "snow" to "Snow", "leaves" to "Autumn leaves",
+                "petals" to "Spring petals", "fireflies" to "Summer fireflies",
+            ),
+            desc = "Moving skins use a little more battery. Season picks snow, petals, fireflies or leaves for the time of year",
         )
     }
     Section("When it's resting") {
@@ -323,7 +327,13 @@ private fun AnimationPage(onReset: () -> Unit) {
         RowDivider()
         PrefSwitch("Wiggle on arrival", "A quick shake when a notification or alert lands", Prefs.ARRIVAL_WIGGLE)
         RowDivider()
-        PrefSwitch("Charging sweep", "A green light sweeps across when you plug in", Prefs.CHARGE_SWEEP)
+        PrefSwitch("Charging animation", "Plays when you plug in", Prefs.CHARGE_SWEEP)
+        RowDivider()
+        PrefChoice(
+            "Charging style", Prefs.CHARGE_ANIM,
+            listOf("sweep" to "Sweep", "glow" to "Edge glow", "rings" to "Rings", "sparks" to "Sparks", "fill" to "Fill up"),
+            desc = "Edge glow lights up the top of the screen",
+        )
         RowDivider()
         PrefSwitch("Unlock animation", "A padlock pops open when you unlock", Prefs.UNLOCK_ANIM)
     }
@@ -331,7 +341,7 @@ private fun AnimationPage(onReset: () -> Unit) {
     ResetButton(
         "Reset animations",
         listOf(Prefs.ANIM_STYLE, Prefs.ANIM_SPEED, Prefs.CONTENT_ANIM, Prefs.TAP_RIPPLE, Prefs.PRESS_SQUISH,
-            Prefs.ARRIVAL_WIGGLE, Prefs.CHARGE_SWEEP, Prefs.UNLOCK_ANIM),
+            Prefs.ARRIVAL_WIGGLE, Prefs.CHARGE_SWEEP, Prefs.CHARGE_ANIM, Prefs.UNLOCK_ANIM),
         onReset,
     )
 }
@@ -470,6 +480,8 @@ private fun NotificationsPage() {
         RowDivider()
         PrefSwitch("Show app name", "Small app name beside the camera", Prefs.NOTIF_APPNAME)
         RowDivider()
+        PrefSwitch("App colors", "The island glows in each app's own color when its notification drops in", Prefs.APP_GLOW)
+        RowDivider()
         PrefSwitch("Contact photos", "Show the sender's picture when there is one", Prefs.NOTIF_AVATARS)
         RowDivider()
         PrefSwitch("Include silent notifications", "Also pop up ones that don't make a sound", Prefs.NOTIF_SILENT)
@@ -607,10 +619,30 @@ private fun WeatherPage() {
         PrefSwitch("Rain alerts", "A heads-up on the island when rain is due within 45 minutes", Prefs.RAIN_ALERT)
         RowDivider()
         PrefChoice("Temperature", Prefs.TEMP_UNIT, listOf("f" to "°F", "c" to "°C"))
-        Hint(
-            "To see the temperature on the resting island, pick Weather under Appearance → Idle island shows.",
-            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
-        )
+        RowDivider()
+        var onIdle by remember { mutableStateOf(Prefs.str(ctx, Prefs.IDLE_SHOWS) == "weather") }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable {
+                    onIdle = !onIdle
+                    Prefs.setStr(ctx, Prefs.IDLE_SHOWS, if (onIdle) "weather" else "nothing")
+                    if (onIdle) Prefs.setBool(ctx, Prefs.WEATHER_ON, true)
+                }
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("On the resting island", style = MaterialTheme.typography.bodyLarge)
+                Hint("The weather icon and temperature beside the camera", Modifier.padding(top = 2.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            CheckSwitch(checked = onIdle, onCheckedChange = {
+                onIdle = it
+                Prefs.setStr(ctx, Prefs.IDLE_SHOWS, if (it) "weather" else "nothing")
+                if (it) Prefs.setBool(ctx, Prefs.WEATHER_ON, true)
+            })
+        }
     }
     Section("Where") {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
@@ -826,6 +858,15 @@ private fun AlertsPage() {
 private fun BehaviourPage() {
     val ctx = LocalContext.current
     var pick by remember { mutableStateOf(false) }
+    Section("Screen time") {
+        PrefSwitch("Screen time nudge", "A gentle pill when you've been in one app for a while", Prefs.SCREEN_TIME)
+        RowDivider()
+        PrefChoice(
+            "Nudge after", Prefs.SCREEN_TIME_MIN,
+            listOf("15" to "15 min", "30" to "30 min", "45" to "45 min", "60" to "1 hour", "90" to "1.5 hours", "120" to "2 hours"),
+            desc = "Then again each time that much more time goes by. Your home screen doesn't count",
+        )
+    }
     Section("When to hide") {
         PrefSwitch("When idle", "Only appear when something's happening", Prefs.HIDE_IDLE)
         RowDivider()
@@ -873,6 +914,10 @@ private fun GesturesPage() {
             "Long-press the music pill", Prefs.MEDIA_LONG_PRESS,
             listOf("app" to "Open music app", "note" to "Quick note"),
         )
+        RowDivider()
+        PrefSwitch("Swipe to skip", "Swipe the music pill left for the next song, right for the last one", Prefs.SWIPE_SKIP)
+        RowDivider()
+        PrefSwitch("Quick toggles", "Swipe down on the resting island for flashlight, Wi-Fi, Do Not Disturb and more", Prefs.TOGGLES_DRAWER)
         RowDivider()
         PrefChoice(
             "Tap the music pill", Prefs.TAP_MUSIC,

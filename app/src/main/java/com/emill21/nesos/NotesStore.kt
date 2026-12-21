@@ -15,6 +15,32 @@ data class Note(
     val durationMs: Long = 0L,
 )
 
+/** Checklist lines start with ☐ (to do) or ☑ (done). */
+object Checklist {
+    const val OPEN = "☐ "
+    const val DONE = "☑ "
+
+    fun isItem(line: String) = line.startsWith(OPEN) || line.startsWith(DONE)
+    fun isChecklist(text: String) = text.lines().any { isItem(it) }
+
+    /** Flips line [index] between to do and done. */
+    fun toggle(text: String, index: Int): String = text.lines().mapIndexed { i, l ->
+        when {
+            i != index -> l
+            l.startsWith(OPEN) -> DONE + l.removePrefix(OPEN)
+            l.startsWith(DONE) -> OPEN + l.removePrefix(DONE)
+            else -> l
+        }
+    }.joinToString("\n")
+
+    /** Turns every line into a checklist item (or back into plain lines). */
+    fun convert(text: String, on: Boolean): String {
+        if (!on) return text.lines().joinToString("\n") { it.removePrefix(OPEN).removePrefix(DONE) }
+        if (text.isBlank()) return OPEN
+        return text.lines().joinToString("\n") { if (isItem(it) || it.isBlank()) it else OPEN + it }
+    }
+}
+
 /** Notes are kept in a small file inside the app. Nothing leaves the phone. */
 object NotesStore {
     /** Goes up every time the notes change, so open screens know to reload. */

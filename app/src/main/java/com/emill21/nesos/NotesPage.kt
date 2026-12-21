@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +24,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Mic
@@ -188,6 +193,10 @@ fun NotesTab(pad: PaddingValues, resumeTick: Int) {
                     progress = if (playingId == n.id) playPos else 0f,
                     onPlay = { play(n) },
                     onDelete = { confirmDelete = n },
+                    onToggle = { line ->
+                        NotesStore.update(ctx, n.copy(text = Checklist.toggle(n.text, line)))
+                        notes = NotesStore.all(ctx)
+                    },
                 )
             }
         }
@@ -214,7 +223,8 @@ fun NotesTab(pad: PaddingValues, resumeTick: Int) {
 }
 
 @Composable
-private fun NoteCard(n: Note, playing: Boolean, progress: Float, onPlay: () -> Unit, onDelete: () -> Unit) {
+private fun NoteCard(n: Note, playing: Boolean, progress: Float, onPlay: () -> Unit, onDelete: () -> Unit, onToggle: (Int) -> Unit) {
+    val isList = Checklist.isChecklist(n.text)
     val fmt = remember { java.text.SimpleDateFormat("EEE, MMM d · h:mm a", java.util.Locale.getDefault()) }
     val scheme = MaterialTheme.colorScheme
     Surface(shape = RoundedCornerShape(26.dp), color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
@@ -227,7 +237,7 @@ private fun NoteCard(n: Note, playing: Boolean, progress: Float, onPlay: () -> U
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        if (n.audio.isNotEmpty()) Icons.Rounded.Mic else Icons.Rounded.Edit,
+                        if (n.audio.isNotEmpty()) Icons.Rounded.Mic else if (isList) Icons.Rounded.Checklist else Icons.Rounded.Edit,
                         contentDescription = null,
                         tint = Color(0xFF1C1B22),
                         modifier = Modifier.size(20.dp),
@@ -236,7 +246,11 @@ private fun NoteCard(n: Note, playing: Boolean, progress: Float, onPlay: () -> U
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (n.audio.isNotEmpty()) "Voice note · ${formatTime(n.durationMs)}" else "Note",
+                        if (n.audio.isNotEmpty()) "Voice note · ${formatTime(n.durationMs)}"
+                        else if (isList) {
+                            val items = n.text.lines().filter { Checklist.isItem(it) }
+                            "Checklist · ${items.count { it.startsWith(Checklist.DONE) }} of ${items.size} done"
+                        } else "Note",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -254,7 +268,39 @@ private fun NoteCard(n: Note, playing: Boolean, progress: Float, onPlay: () -> U
                     Icon(Icons.Rounded.Delete, contentDescription = "Delete note", tint = scheme.onSurfaceVariant)
                 }
             }
-            if (n.text.isNotEmpty()) {
+            if (n.text.isNotEmpty() && isList) {
+                Column(Modifier.padding(top = 6.dp, end = 10.dp)) {
+                    n.text.lines().forEachIndexed { i, line ->
+                        if (Checklist.isItem(line)) {
+                            val done = line.startsWith(Checklist.DONE)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { onToggle(i) }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    if (done) Icons.Rounded.CheckBox else Icons.Rounded.CheckBoxOutlineBlank,
+                                    contentDescription = if (done) "Done" else "To do",
+                                    tint = if (done) scheme.primary else scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    line.drop(2),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (done) scheme.onSurfaceVariant else scheme.onSurface,
+                                    textDecoration = if (done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                                )
+                            }
+                        } else if (line.isNotBlank()) {
+                            Text(line, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 4.dp))
+                        }
+                    }
+                }
+            } else if (n.text.isNotEmpty()) {
                 Text(
                     n.text,
                     style = MaterialTheme.typography.bodyLarge,

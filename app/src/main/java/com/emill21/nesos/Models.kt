@@ -75,7 +75,7 @@ data class NotifAction(val title: String, val intent: PendingIntent, val remoteI
 
 enum class AlertKind {
     CHARGING, UNPLUGGED, LOW_BATTERY, FULL, RINGER, DND, TORCH, NETWORK, HEADSET, BLUETOOTH, UNLOCK, RAIN,
-    SAVER, WIFI, HOTSPOT, VPN, AIRPLANE, LOCATION, BRIGHTNESS, THEME, ROTATE, USB, NOTE,
+    SAVER, WIFI, HOTSPOT, VPN, AIRPLANE, LOCATION, BRIGHTNESS, THEME, ROTATE, USB, NOTE, SCREEN_TIME,
 }
 
 /** Everything the charging card shows. Null fields mean the phone didn't report them. */

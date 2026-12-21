@@ -305,6 +305,16 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
         override fun toggleTorch() = this@IslandService.toggleTorch()
 
+        override fun openToggles() {
+            try {
+                startActivity(
+                    Intent(this@IslandService, TogglesActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                )
+            } catch (_: Exception) {
+            }
+        }
+
         override fun openNote() {
             try {
                 startActivity(
@@ -314,6 +324,70 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             } catch (_: Exception) {
             }
         }
+    }
+
+    val isTorchOn: Boolean get() = torchOn
+
+    // ---------------------------------------------------------------- screen time nudge
+
+    private var fgPkg = ""
+    private var fgSince = 0L
+    private var nudges = 0
+    private var homePkg: String? = null
+
+    private fun onForegroundApp(pkg: String) {
+        if (pkg == SYSTEM_UI) return
+        if (pkg != fgPkg) {
+            fgPkg = pkg
+            fgSince = SystemClock.uptimeMillis()
+            nudges = 0
+        }
+    }
+
+    /** The screen came back on: the clock starts again for whatever app is open. */
+    private fun restartScreenTime() {
+        fgSince = SystemClock.uptimeMillis()
+        nudges = 0
+    }
+
+    private val screenTimeLoop = object : Runnable {
+        override fun run() {
+            checkScreenTime()
+            main.postDelayed(this, 30_000L)
+        }
+    }
+
+    private fun checkScreenTime() {
+        if (!Prefs.bool(this, Prefs.SCREEN_TIME) || fgSince == 0L || fgPkg.isEmpty() || locked) return
+        if (homePkg == null) {
+            homePkg = try {
+                packageManager.resolveActivity(
+                    Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0,
+                )?.activityInfo?.packageName ?: ""
+            } catch (_: Exception) {
+                ""
+            }
+        }
+        if (fgPkg == homePkg) return
+        val limitMin = Prefs.str(this, Prefs.SCREEN_TIME_MIN).toIntOrNull() ?: 30
+        val mins = ((SystemClock.uptimeMillis() - fgSince) / 60_000L).toInt()
+        // First nudge at the limit, then again each time another stretch of that length goes by.
+        if (mins >= limitMin * (nudges + 1)) {
+            nudges++
+            val label = try {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(fgPkg, 0)).toString()
+            } catch (_: Exception) {
+                "This app"
+            }
+            val shown = limitMin * nudges
+            val time = if (shown >= 60) "${shown / 60} h${if (shown % 60 > 0) " ${shown % 60} min" else ""}" else "$shown min"
+            view?.showAlert(AlertInfo(AlertKind.SCREEN_TIME, label, time, 0xFF64D2FF.toInt()))
+        }
+    }
+
+    /** Screenshot, lock screen, quick settings… (accessibility global actions). */
+    fun globalAction(action: Int, delayMs: Long = 0L) {
+        main.postDelayed({ runCatching { performGlobalAction(action) } }, delayMs)
     }
 
     fun toggleTorch() {
@@ -571,10 +645,12 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     }
                 }
                 Intent.ACTION_SCREEN_OFF -> {
+                    fgSince = 0L
                     stopSpeed()
                     updateLock()
                 }
                 Intent.ACTION_SCREEN_ON -> {
+                    restartScreenTime()
                     startSpeed()
                     updateLock()
                 }
@@ -719,6 +795,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         }
         if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (pkg == packageName || pkg == "android" || pkg in imePackages) return
+            onForegroundApp(pkg)
             view?.setForegroundHidden(pkg in Prefs.set(this, Prefs.HIDDEN_IN_APPS))
             requestScan()
         } else if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
@@ -859,6 +936,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         updateGeometry()
         updateLock()
         main.postDelayed(periodicScan, 500L)
+        main.postDelayed(screenTimeLoop, 30_000L)
     }
 
     private fun currentLevel(): Int {
