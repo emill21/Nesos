@@ -512,8 +512,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         if (kotlin.math.abs(t - shadeFraction) < 0.01f) return
         shadeFraction = t
         getLocationOnScreen(loc)
-        pivotX = centerX - loc[0]
-        pivotY = topY - loc[1]
+        pivotX = (centerX - loc[0]).toFloat()
+        pivotY = (topY - loc[1]).toFloat()
         val s = 1f - 0.6f * t
         animate()
             .scaleX(s).scaleY(s)
