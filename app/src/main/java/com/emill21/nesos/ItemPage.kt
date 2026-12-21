@@ -14,10 +14,17 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TopAppBar
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,7 +45,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,7 +52,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -67,7 +72,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -96,7 +100,13 @@ private val progressStyles = listOf(null to "Ring", "bar" to "Bar", "percent" to
 /** Items whose pill shows progress (so the progress style applies). */
 private val progressItems = setOf(Prefs.LIVE_PROGRESS, Prefs.LIVE_VOLUME)
 
-/** One item's own settings: colors, icon, layout, words, island look, animation and timing. */
+/** One page of an item's settings, swiped through sideways under the preview. */
+private class ItemTab(val title: String, val content: @Composable () -> Unit)
+
+/**
+ * One item's own settings. The preview stays pinned at the top; the sections sit in tabs
+ * you swipe through sideways, and each row of choices scrolls sideways too.
+ */
 @Composable
 fun ItemScreen(key: String, onBack: () -> Unit) {
     val item = Items.byKey(key)
@@ -105,6 +115,7 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
         return
     }
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var tick by remember { mutableIntStateOf(0) }
     val style = remember(tick) { ItemStyles.get(ctx, key) }
     val set: (String, String?) -> Unit = { field, value ->
@@ -114,179 +125,201 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
     val colorString: (Int) -> String = { c -> (c.toLong() and 0xFFFFFFFFL).toString() }
     val accent = style.color ?: item.color
     val glyph = style.glyph ?: item.glyph
-    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var copyAsk by remember { mutableStateOf(false) }
     val siblings = (if (item.alert) Items.events else Items.live).flatMap { it.items }.map { it.key }
 
+    val tabs = buildList {
+        add(ItemTab("Colors") {
+            SwatchRow("Accent", "The value, timer, progress and edge", item.color, style.color) {
+                set("color", it?.let(colorString))
+            }
+            RowDivider()
+            SwatchRow("Icon", "Defaults to the accent", accent, style.iconColor) {
+                set("iconColor", it?.let(colorString))
+            }
+            if (item.alert) {
+                RowDivider()
+                SwatchRow("Words", "Defaults to white", 0xFFFFFFFF.toInt(), style.textColor) {
+                    set("textColor", it?.let(colorString))
+                }
+            }
+        })
+        add(ItemTab("Icon") {
+            ToggleRow("Show icon", style.showIcon != false) { set("showIcon", if (it) null else "false") }
+            RowDivider()
+            Text("Icon", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 20.dp, top = 10.dp))
+            val iconCol = Color(style.iconColor ?: accent)
+            Row(
+                Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                GlyphTile(item.glyph, iconCol, style.glyph == null, label = "Auto") { set("glyph", null) }
+                Glyphs.all.forEach { (name, label) ->
+                    GlyphTile(name, iconCol, style.glyph == name, label = label) { set("glyph", name) }
+                }
+            }
+            if (!item.alert) {
+                Hint(
+                    "Pills from other apps show the app's own icon unless you pick one here.",
+                    Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp),
+                )
+            }
+            RowDivider()
+            ChoiceRow("Size", sizes, style.iconSize) { set("iconSize", it) }
+            RowDivider()
+            ChoiceRow("Background", iconBgs, style.iconBg) { set("iconBg", it) }
+        })
+        add(ItemTab("Layout") {
+            ChoiceRow("Icon side", sides, if (style.swap == true) "true" else null) { set("swap", it) }
+            RowDivider()
+            if (item.alert) {
+                ToggleRow("Show words", style.showLabel != false) { set("showLabel", if (it) null else "false") }
+                RowDivider()
+            }
+            ToggleRow(if (item.alert) "Show value" else "Show time or progress", style.showValue != false) {
+                set("showValue", if (it) null else "false")
+            }
+            RowDivider()
+            ChoiceRow("Text size", sizes, style.textSize) { set("textSize", it) }
+            RowDivider()
+            ChoiceRow("Text weight", weights, if (style.bold == false) "false" else null) { set("bold", it) }
+            if (key in progressItems) {
+                RowDivider()
+                ChoiceRow("Progress", progressStyles, style.progress) { set("progress", it) }
+            }
+        })
+        if (item.alert) add(ItemTab("Words") {
+            var label by remember(tick) { mutableStateOf(style.label ?: "") }
+            var value by remember(tick) { mutableStateOf(style.value ?: "") }
+            OutlinedTextField(
+                value = label,
+                onValueChange = {
+                    label = it.take(28)
+                    ItemStyles.set(ctx, key, "label", label.trim().ifEmpty { null })
+                },
+                label = { Text("Words beside the icon") },
+                placeholder = { Text(item.label) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            )
+            OutlinedTextField(
+                value = value,
+                onValueChange = {
+                    value = it.take(16)
+                    ItemStyles.set(ctx, key, "value", value.trim().ifEmpty { null })
+                },
+                label = { Text("Value on the other side") },
+                placeholder = { Text(item.value.ifEmpty { "Nothing" }) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+            Hint(
+                "Leave a box empty to keep what Nesos would normally show (like the battery %).",
+                Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+            )
+        })
+        add(ItemTab("Island") {
+            ChoiceRow("Edge", edges, style.edge) { set("edge", it) }
+            RowDivider()
+            ToggleRow("Tint the island", style.tint == true, "A soft wash of the accent color") {
+                set("tint", if (it) "true" else null)
+            }
+        })
+        add(ItemTab("Animation") {
+            ChoiceRow("Opening and closing", morphs, style.anim) { set("anim", it) }
+            RowDivider()
+            ChoiceRow("Content appears", contents, style.content) { set("content", it) }
+            RowDivider()
+            ChoiceRow("Speed", speeds, style.speed?.let { s -> speeds.firstOrNull { it.first?.toFloatOrNull() == s }?.first }) { set("speed", it) }
+            RowDivider()
+            ChoiceRow("When it arrives", effects, style.effect) { set("effect", it) }
+            Hint(
+                "Default follows Customize → Animations. Tap the preview to replay.",
+                Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+            )
+        })
+        if (item.alert) add(ItemTab("Timing") {
+            ChoiceRow("Stays for", times, style.secs?.let { s -> times.firstOrNull { it.first?.toFloatOrNull() == s }?.first }) { set("secs", it) }
+            RowDivider()
+            ChoiceRow("Vibrate", buzzes, style.haptic?.toString()) { set("haptic", it) }
+        })
+    }
+    val pager = rememberPagerState(pageCount = { tabs.size })
+
     Scaffold(
-        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
-            LargeTopAppBar(
-                title = { Text(item.title, fontWeight = FontWeight.Bold) },
+            TopAppBar(
+                title = { Text(item.title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back") }
                 },
-                scrollBehavior = scroll,
             )
         },
     ) { pad ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(pad)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Hint(item.desc, Modifier.padding(horizontal = 8.dp))
-            PillPreview(item, style, accent, glyph, tick)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FilledTonalButton(
-                    enabled = IslandService.instance != null,
-                    onClick = { IslandService.instance?.previewItem(key) },
-                    modifier = Modifier.weight(1f),
-                ) { Text("Show on island") }
-                OutlinedButton(
-                    enabled = !style.isDefault,
-                    onClick = {
-                        ItemStyles.reset(ctx, key)
-                        tick++
-                    },
-                    modifier = Modifier.weight(1f),
-                ) { Text("Reset") }
-            }
-
-            Section("Colors") {
-                SwatchRow("Accent", "The value, timer, progress and edge", item.color, style.color) {
-                    set("color", it?.let(colorString))
-                }
-                RowDivider()
-                SwatchRow("Icon", "Defaults to the accent", accent, style.iconColor) {
-                    set("iconColor", it?.let(colorString))
-                }
-                if (item.alert) {
-                    RowDivider()
-                    SwatchRow("Words", "Defaults to white", 0xFFFFFFFF.toInt(), style.textColor) {
-                        set("textColor", it?.let(colorString))
-                    }
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            // Pinned: always in view while you change things below.
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillPreview(item, style, accent, glyph, tick)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        enabled = IslandService.instance != null,
+                        onClick = { IslandService.instance?.previewItem(key) },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("Try it", maxLines = 1) }
+                    OutlinedButton(
+                        enabled = !style.isDefault,
+                        onClick = {
+                            ItemStyles.reset(ctx, key)
+                            tick++
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("Reset", maxLines = 1) }
+                    OutlinedButton(
+                        enabled = !style.isDefault,
+                        onClick = { copyAsk = true },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) { Text("Copy to all", maxLines = 1) }
                 }
             }
-
-            Section("Icon") {
-                ToggleRow("Show icon", style.showIcon != false) { set("showIcon", if (it) null else "false") }
-                RowDivider()
-                FlowRow(
-                    Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+            Spacer(Modifier.height(6.dp))
+            @Suppress("DEPRECATION")
+            ScrollableTabRow(
+                selectedTabIndex = pager.currentPage,
+                edgePadding = 12.dp,
+                containerColor = MaterialTheme.colorScheme.surface,
+                divider = {},
+            ) {
+                tabs.forEachIndexed { i, t ->
+                    Tab(
+                        selected = pager.currentPage == i,
+                        onClick = { scope.launch { pager.animateScrollToPage(i) } },
+                        text = { Text(t.title) },
+                    )
+                }
+            }
+            HorizontalPager(
+                state = pager,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                verticalAlignment = Alignment.Top,
+                beyondViewportPageCount = 1,
+            ) { page ->
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
                 ) {
-                    val iconCol = Color(style.iconColor ?: accent)
-                    GlyphTile(item.glyph, iconCol, style.glyph == null, label = "Auto") { set("glyph", null) }
-                    Glyphs.all.forEach { (name, label) ->
-                        GlyphTile(name, iconCol, style.glyph == name, label = label) { set("glyph", name) }
+                    Section { tabs[page].content() }
+                    if (page == 0) {
+                        Hint(item.desc, Modifier.padding(start = 8.dp, end = 8.dp, top = 12.dp))
                     }
                 }
-                if (!item.alert) {
-                    Hint(
-                        "Pills from other apps show the app's own icon unless you pick one here.",
-                        Modifier.padding(start = 20.dp, end = 20.dp, bottom = 6.dp),
-                    )
-                }
-                RowDivider()
-                ChoiceRow("Size", sizes, style.iconSize) { set("iconSize", it) }
-                RowDivider()
-                ChoiceRow("Background", iconBgs, style.iconBg) { set("iconBg", it) }
             }
-
-            Section("Layout") {
-                ChoiceRow("Icon side", sides, if (style.swap == true) "true" else null) { set("swap", it) }
-                RowDivider()
-                if (item.alert) {
-                    ToggleRow("Show words", style.showLabel != false) { set("showLabel", if (it) null else "false") }
-                    RowDivider()
-                }
-                ToggleRow(if (item.alert) "Show value" else "Show time or progress", style.showValue != false) {
-                    set("showValue", if (it) null else "false")
-                }
-                RowDivider()
-                ChoiceRow("Text size", sizes, style.textSize) { set("textSize", it) }
-                RowDivider()
-                ChoiceRow("Text weight", weights, if (style.bold == false) "false" else null) { set("bold", it) }
-                if (key in progressItems) {
-                    RowDivider()
-                    ChoiceRow("Progress", progressStyles, style.progress) { set("progress", it) }
-                }
-            }
-
-            if (item.alert) {
-                Section("Words") {
-                    var label by remember(tick) { mutableStateOf(style.label ?: "") }
-                    var value by remember(tick) { mutableStateOf(style.value ?: "") }
-                    OutlinedTextField(
-                        value = label,
-                        onValueChange = {
-                            label = it.take(28)
-                            ItemStyles.set(ctx, key, "label", label.trim().ifEmpty { null })
-                        },
-                        label = { Text("Words beside the icon") },
-                        placeholder = { Text(item.label) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 10.dp),
-                    )
-                    OutlinedTextField(
-                        value = value,
-                        onValueChange = {
-                            value = it.take(16)
-                            ItemStyles.set(ctx, key, "value", value.trim().ifEmpty { null })
-                        },
-                        label = { Text("Value on the other side") },
-                        placeholder = { Text(item.value.ifEmpty { "Nothing" }) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                    )
-                    Hint(
-                        "Leave a box empty to keep what Nesos would normally show (like the battery %).",
-                        Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
-                    )
-                }
-            }
-
-            Section("Island") {
-                ChoiceRow("Edge", edges, style.edge) { set("edge", it) }
-                RowDivider()
-                ToggleRow("Tint the island", style.tint == true, "A soft wash of the accent color") {
-                    set("tint", if (it) "true" else null)
-                }
-            }
-
-            Section("Animation") {
-                ChoiceRow("Opening and closing", morphs, style.anim) { set("anim", it) }
-                RowDivider()
-                ChoiceRow("Content appears", contents, style.content) { set("content", it) }
-                RowDivider()
-                ChoiceRow("Speed", speeds, style.speed?.let { s -> speeds.firstOrNull { it.first?.toFloatOrNull() == s }?.first }) { set("speed", it) }
-                RowDivider()
-                ChoiceRow("When it arrives", effects, style.effect) { set("effect", it) }
-                Hint(
-                    "Default follows Customize → Animations. Tap the preview to replay.",
-                    Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
-                )
-            }
-
-            if (item.alert) {
-                Section("Timing") {
-                    ChoiceRow("Stays for", times, style.secs?.let { s -> times.firstOrNull { it.first?.toFloatOrNull() == s }?.first }) { set("secs", it) }
-                    RowDivider()
-                    ChoiceRow("Vibrate", buzzes, style.haptic?.toString()) { set("haptic", it) }
-                }
-            }
-
-            OutlinedButton(
-                onClick = { copyAsk = true },
-                enabled = !style.isDefault,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (item.alert) "Use this look for every event" else "Use this look for every live activity") }
-            Spacer(Modifier.height(28.dp))
         }
     }
 
@@ -329,12 +362,18 @@ private fun ToggleRow(title: String, on: Boolean, desc: String? = null, onChange
     }
 }
 
+/** A titled row of choices that scrolls sideways. */
 @Composable
 private fun ChoiceRow(title: String, options: List<Pair<String?, String>>, selected: String?, onPick: (String?) -> Unit) {
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
+    Column(Modifier.padding(vertical = 10.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 20.dp))
         Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             options.forEach { (v, name) ->
                 FilterChip(
                     selected = v == selected,
@@ -347,13 +386,19 @@ private fun ChoiceRow(title: String, options: List<Pair<String?, String>>, selec
     }
 }
 
+/** A titled row of colour swatches that scrolls sideways. */
 @Composable
 private fun SwatchRow(title: String, desc: String, auto: Int, chosen: Int?, onPick: (Int?) -> Unit) {
-    Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
-        Text(title, style = MaterialTheme.typography.bodyLarge)
-        Hint(desc, Modifier.padding(top = 2.dp))
+    Column(Modifier.padding(vertical = 10.dp)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 20.dp))
+        Hint(desc, Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp))
         Spacer(Modifier.height(10.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Swatch(Color(auto), chosen == null, auto = true) { onPick(null) }
             swatches.forEach { c -> Swatch(Color(c), chosen == c) { onPick(c) } }
         }
