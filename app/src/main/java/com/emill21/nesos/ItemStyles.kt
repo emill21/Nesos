@@ -25,6 +25,8 @@ data class SideStyle(
     val caps: Boolean? = null,
     /** Your own words, shown instead of the item's words or value. */
     val text: String? = null,
+    /** Two or more words go on two lines, one over the other. */
+    val stack: Boolean? = null,
 ) {
     val isDefault get() = this == SideStyle()
 }
@@ -47,7 +49,7 @@ object ItemStyles {
     private const val PREFIX = "item_"
     private val sideFields = listOf(
         "variant", "motion", "speed", "iconStyle", "shape", "effect", "colorDay", "colorNight",
-        "font", "textSize", "weight", "caps", "text",
+        "font", "textSize", "weight", "caps", "text", "stack",
     )
     val fields: List<String> = sideFields.map { "L_$it" } + sideFields.map { "R_$it" } + listOf("entry")
 
@@ -71,6 +73,7 @@ object ItemStyles {
             weight = s("${p}_weight"),
             caps = s("${p}_caps")?.let { it == "true" },
             text = s("${p}_text"),
+            stack = s("${p}_stack")?.let { it == "true" },
         )
         return ItemStyle(left = side("L"), right = side("R"), entry = s("entry"))
     }

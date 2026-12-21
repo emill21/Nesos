@@ -190,6 +190,8 @@ private fun previewSpec(item: IslandItem, st: SideStyle, right: Boolean, night: 
         else -> 1f
     }
     out.weight = st.weight ?: ""
+    out.stack = st.stack == true
+    out.alignEnd = right
     if (out.kind == "label" || out.kind == "text" || out.kind == "iconlabel") {
         st.text?.let { out.text = it }
         if (st.caps == true) out.text = out.text.uppercase()
@@ -940,6 +942,20 @@ private fun TextOptions(item: IslandItem, side: SideStyle, right: Boolean, curre
             ) {
                 Text("All caps", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 CheckSwitch(checked = side.caps == true, onCheckedChange = { set("${p}_caps", if (it) "true" else null) })
+            }
+            Row(
+                Modifier.fillMaxWidth().clickable { set("${p}_stack", if (side.stack == true) null else "true") }.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Stack words", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "Two or more words go one over the other",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                CheckSwitch(checked = side.stack == true, onCheckedChange = { set("${p}_stack", if (it) "true" else null) })
             }
             val ctx = LocalContext.current
             var custom by remember(side.text) { mutableStateOf(side.text ?: "") }

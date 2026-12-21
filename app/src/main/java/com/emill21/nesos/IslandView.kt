@@ -240,6 +240,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             else -> 1f
         }
         out.weight = st.weight ?: ""
+        out.stack = st.stack == true
+        out.alignEnd = right
         if (out.kind == "label" || out.kind == "text" || out.kind == "iconlabel" || out.kind == "time") {
             st.text?.let { out.text = it }
             if (st.caps == true) out.text = out.text.uppercase()
@@ -497,6 +499,28 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         scanStatusVisible = visible
         shadeOpen = shade
         if (changed) evaluate()
+    }
+
+    private var shadeFraction = 0f
+
+    /**
+     * How far the notification shade is pulled down (0 = closed, 1 = open). The island shrinks
+     * and fades with it, smoothly, so it moves with your finger instead of popping away.
+     */
+    fun setShadeFraction(f: Float) {
+        val t = if (locked) 0f else f.coerceIn(0f, 1f)
+        if (kotlin.math.abs(t - shadeFraction) < 0.01f) return
+        shadeFraction = t
+        getLocationOnScreen(loc)
+        pivotX = centerX - loc[0]
+        pivotY = topY - loc[1]
+        val s = 1f - 0.6f * t
+        animate()
+            .scaleX(s).scaleY(s)
+            .alpha((1f - t * 1.35f).coerceIn(0f, 1f))
+            .setDuration(160L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .start()
     }
 
     fun setForegroundHidden(hidden: Boolean) {

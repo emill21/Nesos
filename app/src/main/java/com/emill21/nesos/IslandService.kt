@@ -675,6 +675,12 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         }
         // No icons found means the status bar couldn't be read: let the island use its safe fallback.
         v.setStatusBar(result.left, if (result.icons == 0) Int.MAX_VALUE else result.right, result.statusBarVisible, result.shadeOpen)
+        v.setShadeFraction(result.shadeFraction)
+        // While the shade is part-way down, keep checking quickly so the island follows it.
+        if (result.shadeFraction > 0.01f && result.shadeFraction < 0.99f) {
+            main.removeCallbacks(scanRunnable)
+            main.postDelayed(scanRunnable, 70L)
+        }
         val d = resources.displayMetrics.density
         val cx = v.cameraCenterX()
         scanInfo = if (!result.statusBarVisible) "Status bar hidden right now"

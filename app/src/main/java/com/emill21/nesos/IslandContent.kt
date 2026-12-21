@@ -99,6 +99,10 @@ class SideSpec {
     var textScale = 1f
     /** regular | medium | bold, or "" for the kind's own weight. */
     var weight = ""
+    /** Put the words on two lines, one over the other. */
+    var stack = false
+    /** Right side: line up stacked words on the outer (right) edge. */
+    var alignEnd = false
 }
 
 /** Text faces for side content. */
@@ -151,14 +155,8 @@ object SideArt {
             "native", "glyph", "ring", "disc", "app", "battery" -> ts
             "battery_o" -> ts * 1.05f
             "battery_v", "battery_vo" -> ts * 0.62f
-            "label", "text" -> {
-                setText(tp, s, textSize, s.kind == "text")
-                tp.measureText(s.text)
-            }
-            "iconlabel" -> {
-                setText(tp, s, textSize, false)
-                ts + 6f * d + tp.measureText(s.text)
-            }
+            "label", "text" -> textWidth(tp, s, s.text, textSize, h, d, s.kind == "text")
+            "iconlabel" -> ts + 6f * d + textWidth(tp, s, s.text, textSize, h, d, false)
             else -> 0f
         }
     }
@@ -211,7 +209,7 @@ object SideArt {
             "glyph" -> Glyphs.draw(c, s.glyph, ix, cy, iconSize, iconCol)
             "iconlabel" -> {
                 Glyphs.draw(c, s.glyph, ix, cy, iconSize, iconCol)
-                drawText(c, s, x + ts + 6f * d, cy, tp, textSize, withAlpha(Color.WHITE, a), false)
+                drawText(c, s, x + ts + 6f * d, cy, tp, textSize, withAlpha(Color.WHITE, a), false, h, d)
             }
             "app" -> {
                 val bmp = s.app
@@ -246,12 +244,44 @@ object SideArt {
             "battery_o" -> drawBattery(c, x + ts * 0.5f, cy, ts * 0.9f, ts * 0.46f, s.level, withAlpha(color, a), a, outline = true, d = d)
             "battery_v" -> drawBatteryV(c, x + ts * 0.31f, cy, ts * 0.5f, ts * 0.86f, s.level, withAlpha(color, a), outline = false, d = d)
             "battery_vo" -> drawBatteryV(c, x + ts * 0.31f, cy, ts * 0.5f, ts * 0.86f, s.level, withAlpha(color, a), outline = true, d = d)
-            "label", "text" -> drawText(c, s, x, cy, tp, textSize, withAlpha(if (s.kind == "label") Color.WHITE else color, a), s.kind == "text")
+            "label", "text" -> drawText(c, s, x, cy, tp, textSize, withAlpha(if (s.kind == "label") Color.WHITE else color, a), s.kind == "text", h, d)
             "dot" -> {
                 fill.color = withAlpha(color, a)
                 c.drawCircle(x + 4f * d, cy, 4f * d, fill)
             }
         }
+    }
+
+    /** Splits words into two lines as evenly as it can, or null if there's only one word. */
+    fun twoLines(t: String): Pair<String, String>? {
+        val words = t.trim().split(Regex("\\s+"))
+        if (words.size < 2) return null
+        var best = 1
+        var bestDiff = Int.MAX_VALUE
+        for (i in 1 until words.size) {
+            val a = words.subList(0, i).joinToString(" ").length
+            val b = words.subList(i, words.size).joinToString(" ").length
+            val diff = kotlin.math.abs(a - b)
+            if (diff < bestDiff) {
+                bestDiff = diff
+                best = i
+            }
+        }
+        return words.subList(0, best).joinToString(" ") to words.subList(best, words.size).joinToString(" ")
+    }
+
+    /** The text size for stacked lines: smaller, so two lines fit the island's height. */
+    private fun stackedSize(tp: TextPaint, base: Float, h: Float, d: Float): Float {
+        val fit = (h - 5f * d) / 2f / 1.12f
+        return minOf(base * 0.82f, fit)
+    }
+
+    private fun textWidth(tp: TextPaint, s: SideSpec, t: String, size: Float, h: Float, d: Float, bold: Boolean): Float {
+        setText(tp, s, size, bold)
+        val lines = if (s.stack) twoLines(t) else null
+        if (lines == null) return tp.measureText(t)
+        tp.textSize = stackedSize(tp, tp.textSize, h, d)
+        return maxOf(tp.measureText(lines.first), tp.measureText(lines.second))
     }
 
     private fun setText(tp: TextPaint, s: SideSpec, size: Float, bold: Boolean) {
@@ -261,12 +291,24 @@ object SideArt {
         tp.typeface = Faces.get(s.font, s.weight.ifEmpty { if (bold) "bold" else "medium" })
     }
 
-    private fun drawText(c: Canvas, s: SideSpec, x: Float, cy: Float, tp: TextPaint, size: Float, color: Int, bold: Boolean) {
+    private fun drawText(c: Canvas, s: SideSpec, x: Float, cy: Float, tp: TextPaint, size: Float, color: Int, bold: Boolean, h: Float = 0f, d: Float = 1f) {
         setText(tp, s, size, bold)
         tp.color = color
         val old = tp.textAlign
         tp.textAlign = Paint.Align.LEFT
-        c.drawText(s.text, x, cy - (tp.ascent() + tp.descent()) / 2, tp)
+        val lines = if (s.stack && h > 0f) twoLines(s.text) else null
+        if (lines == null) {
+            c.drawText(s.text, x, cy - (tp.ascent() + tp.descent()) / 2, tp)
+        } else {
+            tp.textSize = stackedSize(tp, tp.textSize, h, d)
+            val w = maxOf(tp.measureText(lines.first), tp.measureText(lines.second))
+            val lh = (tp.descent() - tp.ascent()) * 0.9f
+            val mid = -(tp.ascent() + tp.descent()) / 2
+            val tx = if (s.alignEnd) x + w else x
+            tp.textAlign = if (s.alignEnd) Paint.Align.RIGHT else Paint.Align.LEFT
+            c.drawText(lines.first, tx, cy - lh / 2 + mid, tp)
+            c.drawText(lines.second, tx, cy + lh / 2 + mid, tp)
+        }
         tp.textAlign = old
     }
 

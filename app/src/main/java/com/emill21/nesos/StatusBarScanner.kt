@@ -19,6 +19,8 @@ class StatusBarScanner(private val svc: AccessibilityService) {
         val statusBarVisible: Boolean,
         val shadeOpen: Boolean,
         val icons: Int,
+        /** How far the notification shade is pulled down, 0 to 1. */
+        val shadeFraction: Float = 0f,
     )
 
     private val statusBarHeight: Int by lazy {
@@ -41,6 +43,7 @@ class StatusBarScanner(private val svc: AccessibilityService) {
         var statusBar = false
         var shade = false
         var icons = 0
+        var shadeBottom = 0
         val wr = Rect()
         val br = Rect()
         val sbH = statusBarHeight
@@ -71,7 +74,10 @@ class StatusBarScanner(private val svc: AccessibilityService) {
                 node.getBoundsInScreen(br)
                 if (br.top > sbH * 3) {
                     // Content well below the status bar: the shade is pulled down.
-                    if (br.width() > 0 && br.height() > 0) below++
+                    if (br.width() > 0 && br.height() > 0) {
+                        below++
+                        if (tall) shadeBottom = maxOf(shadeBottom, br.bottom)
+                    }
                     continue
                 }
                 val count = node.childCount
@@ -114,9 +120,12 @@ class StatusBarScanner(private val svc: AccessibilityService) {
             }
             icons += found
             if (!tall || found > 0 || below == 0) statusBar = true
-            if (tall && below > 6 && !locked) shade = true
+            // Only call the shade open once it's mostly down; until then the island just shrinks with it.
+            if (tall && below > 6 && !locked && shadeBottom > screenH * 0.75f) shade = true
         }
         if (!sawSystemUi) return null
-        return Result(left, right, statusBar, shade, icons)
+        val fraction = if (locked || shadeBottom <= statusBarHeight * 3) 0f
+        else ((shadeBottom - statusBarHeight * 3).toFloat() / (screenH * 0.75f - statusBarHeight * 3)).coerceIn(0f, 1f)
+        return Result(left, right, statusBar, shade, icons, fraction)
     }
 }
