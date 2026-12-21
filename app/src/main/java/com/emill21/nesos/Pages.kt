@@ -511,7 +511,7 @@ private fun LivePage() {
     EventRow(Icons.Rounded.Speed, Tiles.mint, "Network speed", "When data moves faster than the speed below", Prefs.LIVE_SPEED)
     Section {
         PrefSlider("Show network speed above", Prefs.SPEED_THRESHOLD, 100f..5000f, steps = 48) {
-            if (it >= 1000f) "%.1f MB/s".format(it / 1024f) else "${it.roundToInt()} KB/s"
+            if (it >= 1024f) "%.1f MB/s".format(it / 1024f) else "${it.roundToInt()} KB/s"
         }
     }
     EventRow(Icons.Rounded.Mic, Tiles.coral, "Capsule voice note", "While a voice note is being recorded", Prefs.LIVE_VOICE)
