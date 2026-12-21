@@ -52,7 +52,16 @@ class EventWatcher(
 
     private fun on(key: String) = Prefs.bool(ctx, key)
 
+    /** The last on/off state we announced for each kind, so repeats of the same state stay quiet. */
+    private val lastState = HashMap<AlertKind, Boolean>()
+
     private fun say(key: String, kind: AlertKind, label: String, turnedOn: Boolean, color: Int, value: String? = null) {
+        // Switches (Battery Saver, airplane mode, location…) only speak when they really flip.
+        // Connections like Wi-Fi or headphones can change device without turning off, so they always speak.
+        if (kind != AlertKind.WIFI && kind != AlertKind.USB && kind.name !in setOf("HEADPHONES", "BLUETOOTH")) {
+            if (lastState[kind] == turnedOn) return
+            lastState[kind] = turnedOn
+        }
         alert(AlertInfo(kind, label, value ?: if (turnedOn) "On" else "Off", if (turnedOn) color else GREY, off = !turnedOn, item = key))
     }
 
@@ -229,6 +238,8 @@ class EventWatcher(
         }
         val f = IntentFilter().apply {
             addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            // Start from Battery Saver's current state, so only a real switch shows a pill.
+            lastState[AlertKind.SAVER] = ctx.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
             addAction(ACTION_AP)
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
             addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)

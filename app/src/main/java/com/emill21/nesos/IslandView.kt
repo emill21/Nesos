@@ -1163,6 +1163,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     fun setSuppressed(on: Boolean) {
         if (on == suppressed) return
         suppressed = on
+        if (!on) {
+            // Come back exactly as the note card left it: no morph replay.
+            from = to
+            t = 1f
+            animating = false
+        }
         visibility = if (on) View.INVISIBLE else View.VISIBLE
         updateTouch(to)
         if (!on) invalidate()
@@ -4038,9 +4044,18 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     bubDown = true
                     return true
                 }
-                tmp.set(island)
-                tmp.inset(-dp(6f), -dp(6f))
-                if (!tmp.contains(e.x, e.y) || to.alpha <= 0f) {
+                // A hidden idle island still listens over the camera (long-press for a quick note).
+                val hiddenIdle = to.kind == Kind.IDLE && to.alpha <= 0f && (longPress != "none" || doubleTap != "none")
+                if (hiddenIdle) {
+                    getLocationOnScreen(loc)
+                    val w = pill(idleW)
+                    tmp.set(centerX - w / 2 - loc[0], topY - loc[1], centerX + w / 2 - loc[0], topY + barH - loc[1])
+                    tmp.inset(-dp(10f), -dp(10f))
+                } else {
+                    tmp.set(island)
+                    tmp.inset(-dp(6f), -dp(6f))
+                }
+                if (!tmp.contains(e.x, e.y) || (to.alpha <= 0f && !hiddenIdle)) {
                     if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO) closeCard()
                     return false
                 }

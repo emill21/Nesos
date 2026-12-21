@@ -221,8 +221,8 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
             VoiceNoteService.stopNow()
         } else if (text.isNotBlank()) {
             val t = System.currentTimeMillis()
+            // The card shrinking back into the island is the "saved" cue; no extra pill afterwards.
             NotesStore.add(ctx, Note(id = t, created = t, text = text.trim()))
-            IslandService.instance?.noteSaved()
         }
         close()
     }
