@@ -128,8 +128,8 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
     var copyAsk by remember { mutableStateOf(false) }
     val siblings = (if (item.alert) Items.events else Items.live).flatMap { it.items }.map { it.key }
 
-    val tabs = buildList {
-        add(ItemTab("Colors") {
+    val tabs = ArrayList<ItemTab>()
+    tabs.add(ItemTab("Colors") {
             SwatchRow("Accent", "The value, timer, progress and edge", item.color, style.color) {
                 set("color", it?.let(colorString))
             }
@@ -144,7 +144,7 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
                 }
             }
         })
-        add(ItemTab("Icon") {
+    tabs.add(ItemTab("Icon") {
             ToggleRow("Show icon", style.showIcon != false) { set("showIcon", if (it) null else "false") }
             RowDivider()
             Text("Icon", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 20.dp, top = 10.dp))
@@ -171,7 +171,7 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
             RowDivider()
             ChoiceRow("Background", iconBgs, style.iconBg) { set("iconBg", it) }
         })
-        add(ItemTab("Layout") {
+    tabs.add(ItemTab("Layout") {
             ChoiceRow("Icon side", sides, if (style.swap == true) "true" else null) { set("swap", it) }
             RowDivider()
             if (item.alert) {
@@ -190,7 +190,7 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
                 ChoiceRow("Progress", progressStyles, style.progress) { set("progress", it) }
             }
         })
-        if (item.alert) add(ItemTab("Words") {
+    if (item.alert) tabs.add(ItemTab("Words") {
             var label by remember(tick) { mutableStateOf(style.label ?: "") }
             var value by remember(tick) { mutableStateOf(style.value ?: "") }
             OutlinedTextField(
@@ -220,14 +220,14 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
                 Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
             )
         })
-        add(ItemTab("Island") {
+    tabs.add(ItemTab("Island") {
             ChoiceRow("Edge", edges, style.edge) { set("edge", it) }
             RowDivider()
             ToggleRow("Tint the island", style.tint == true, "A soft wash of the accent color") {
                 set("tint", if (it) "true" else null)
             }
         })
-        add(ItemTab("Animation") {
+    tabs.add(ItemTab("Animation") {
             ChoiceRow("Opening and closing", morphs, style.anim) { set("anim", it) }
             RowDivider()
             ChoiceRow("Content appears", contents, style.content) { set("content", it) }
@@ -240,12 +240,11 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
                 Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
             )
         })
-        if (item.alert) add(ItemTab("Timing") {
+    if (item.alert) tabs.add(ItemTab("Timing") {
             ChoiceRow("Stays for", times, style.secs?.let { s -> times.firstOrNull { it.first?.toFloatOrNull() == s }?.first }) { set("secs", it) }
             RowDivider()
             ChoiceRow("Vibrate", buzzes, style.haptic?.toString()) { set("haptic", it) }
         })
-    }
     val pager = rememberPagerState(pageCount = { tabs.size })
 
     Scaffold(
