@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, redesign]
   workflow_dispatch:
 
 permissions:
@@ -32,6 +32,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" Nesos.apk \
-            --title "Nesos build ${{ github.run_number }}" \
-            --notes "Automatic build from ${{ github.sha }}. Download Nesos.apk below and install it on your phone."
+          if [ "${{ github.ref_name }}" = "main" ]; then
+            gh release create "v1.0.${{ github.run_number }}" Nesos.apk \
+              --title "Nesos build ${{ github.run_number }}" \
+              --notes "Automatic build from ${{ github.sha }}. Download Nesos.apk below and install it on your phone."
+          else
+            gh release create "${{ github.ref_name }}-${{ github.run_number }}" Nesos.apk --prerelease \
+              --target "${{ github.sha }}" \
+              --title "Nesos ${{ github.ref_name }} test build ${{ github.run_number }}" \
+              --notes "Test build from the ${{ github.ref_name }} branch (${{ github.sha }}). Download Nesos.apk below and install it over your current Nesos."
+          fi

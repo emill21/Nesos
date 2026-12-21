@@ -68,6 +68,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         fun cameraInUse(): Boolean
         fun micInUse(): Boolean
         fun openReply(n: NotifInfo, action: NotifAction)
+        fun openNote()
     }
 
     private enum class Kind { HIDDEN, IDLE, BATTERY, MEDIA, LIVE, SPLIT, ALERT, NOTIF, PLAYER, BATTERY_INFO, CALL }
@@ -518,6 +519,16 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     fun putLive(a: LiveActivity) {
         live.remove(a.key)
         live[a.key] = a // newest last
+        evaluate()
+    }
+
+    /** Changes a pill that's already showing without moving it to the front (for values that tick, like speed). */
+    fun updateLive(a: LiveActivity) {
+        if (!live.containsKey(a.key)) {
+            putLive(a)
+            return
+        }
+        live[a.key] = a
         evaluate()
     }
 
@@ -1347,6 +1358,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                             val ix = if (left) r.left + inset else r.right - inset - s
                             val icon = l.icon
                             if (icon != null) drawBitmapRounded(c, icon, RectF(ix, r.centerY() - s / 2, ix + s, r.centerY() + s / 2), s * 0.25f, a)
+                            else if (l.glyph.isNotEmpty()) Glyphs.draw(c, l.glyph, ix + s * 0.1f, r.centerY(), s * 0.8f, alphaOf(col, a))
                         }
                         return
                     }
@@ -1399,6 +1411,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun itemTap(item: Pair<Kind, Any>) {
         val l = item.second as? LiveActivity
+        val own = l?.onTap
+        if (item.first == Kind.LIVE && own != null) {
+            own()
+            buzz()
+            return
+        }
         if (item.first == Kind.LIVE && l != null && l.isCall) {
             callKey = l.key
             openCard(Kind.CALL)
@@ -1611,6 +1629,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     val l = bubPayload as? LiveActivity
                     val icon = l?.icon
                     if (icon != null) drawBitmapRounded(c, icon, RectF(bx - inner * 0.72f, by - inner * 0.72f, bx + inner * 0.72f, by + inner * 0.72f), inner, ca)
+                    else if (l != null && l.glyph.isNotEmpty()) Glyphs.draw(c, l.glyph, bx - inner * 0.6f, by, inner * 1.2f, alphaOf(liveColor(l), ca))
                     strokePaint.strokeWidth = dp(2f)
                     strokePaint.color = alphaOf(liveColor(l), ca)
                     val ring = rad - dp(2.2f)
@@ -1645,7 +1664,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 "app" -> host.media()?.openApp()
                 else -> openCard(Kind.PLAYER)
             }
-            Kind.LIVE -> (bubPayload as? LiveActivity)?.intent?.let { sendPendingIntent(context, it) }
+            Kind.LIVE -> {
+                val l = bubPayload as? LiveActivity
+                val own = l?.onTap
+                if (own != null) own() else l?.intent?.let { sendPendingIntent(context, it) }
+            }
             Kind.BATTERY -> if (batteryDetailsOn) openCard(Kind.BATTERY_INFO)
             else -> Unit
         }
@@ -1833,6 +1856,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun liveColor(l: LiveActivity?): Int = when {
         l == null -> Color.WHITE
+        l.color != 0 -> l.color
         l.isRecord -> RED
         l.isNav -> BLUE
         l.isCall -> GREEN
@@ -1852,7 +1876,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val icon = RectF(r.left + inset + dp(1f), r.centerY() - s / 2, r.left + inset + dp(1f) + s, r.centerY() + s / 2)
         val bmp = l.icon
         if (bmp != null) drawBitmapRounded(c, bmp, icon, s / 2, a)
-        else {
+        else if (l.glyph.isNotEmpty()) {
+            val gs = s * 0.78f
+            Glyphs.draw(c, l.glyph, icon.centerX() - gs / 2, icon.centerY(), gs, alphaOf(liveColor(l), a))
+        } else {
             fill.color = alphaOf(liveColor(l), a)
             c.drawCircle(icon.centerX(), icon.centerY(), s / 2, fill)
         }
@@ -1980,7 +2007,27 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 c.drawCircle(x + dp(4f), cy, dp(4f), fill)
                 dp(8f)
             }
+            AlertKind.SAVER, AlertKind.WIFI, AlertKind.HOTSPOT, AlertKind.VPN, AlertKind.AIRPLANE, AlertKind.LOCATION,
+            AlertKind.BRIGHTNESS, AlertKind.THEME, AlertKind.ROTATE, AlertKind.USB, AlertKind.NOTE -> {
+                Glyphs.draw(c, glyphFor(kind), x, cy, size, col)
+                size
+            }
         }
+    }
+
+    private fun glyphFor(kind: AlertKind): String = when (kind) {
+        AlertKind.SAVER -> "saver"
+        AlertKind.WIFI -> "wifi"
+        AlertKind.HOTSPOT -> "hotspot"
+        AlertKind.VPN -> "vpn"
+        AlertKind.AIRPLANE -> "plane"
+        AlertKind.LOCATION -> "location"
+        AlertKind.BRIGHTNESS -> "sun"
+        AlertKind.THEME -> "theme"
+        AlertKind.ROTATE -> "rotate"
+        AlertKind.USB -> "usb"
+        AlertKind.NOTE -> "note"
+        else -> ""
     }
 
     private fun drawAlert(c: Canvas, r: RectF, al: AlertInfo, a: Float) {
@@ -1989,7 +2036,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val leftZoneEnd = r.centerX() - max(holeW / 2 + dp(8f), dp(10f))
         var x = r.left + pad
         val icon = min(h - dp(14f), dp(16f))
-        x += drawAlertIcon(c, al.kind, x, r.centerY(), icon, al.color, a, transientAt) + dp(6f)
+        val iconX = x
+        val iconW = drawAlertIcon(c, al.kind, x, r.centerY(), icon, al.color, a, transientAt)
+        if (al.off) Glyphs.slash(c, iconX, r.centerY(), max(icon, iconW), alphaOf(al.color, a), alphaOf(islandColor, a))
+        x += iconW + dp(6f)
 
         if (al.label.isNotEmpty() && leftZoneEnd - x > dp(26f)) {
             text.typeface = medium
@@ -3342,6 +3392,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             when (doubleTap) {
                 "playpause" -> host.media()?.playPause()
                 "torch" -> host.toggleTorch()
+                "note" -> host.openNote()
             }
             ripple()
             buzz()
@@ -3370,7 +3421,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     (to.payload as? LiveActivity)?.let { dismissedLive.add(it.key) }
                     evaluate()
                 }
-                else -> if (longPress == "settings") host.openSettings() else return
+                else -> when (longPress) {
+                    "settings" -> host.openSettings()
+                    "note" -> host.openNote()
+                    else -> return
+                }
             }
             buzz()
         }
@@ -3464,7 +3519,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             Kind.ALERT -> if (isChargeAlert() && batteryDetailsOn) openCard(Kind.BATTERY_INFO) else dismissTransient()
             Kind.LIVE -> {
                 val l = to.payload as? LiveActivity
-                if (l != null && l.isCall) {
+                val own = l?.onTap
+                if (own != null) {
+                    own()
+                    buzz()
+                } else if (l != null && l.isCall) {
                     callKey = l.key
                     openCard(Kind.CALL)
                 } else l?.intent?.let { sendPendingIntent(context, it) }

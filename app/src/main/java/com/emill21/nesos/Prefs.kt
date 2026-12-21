@@ -118,6 +118,39 @@ object Prefs {
     const val BT_ALERT = "bt_alert"
     const val ALERT_SECONDS = "alert_seconds"
 
+    // ---- Events (each on/off is its own switch) ----
+    const val EV_SAVER_ON = "ev_saver_on"
+    const val EV_SAVER_OFF = "ev_saver_off"
+    const val EV_WIFI_ON = "ev_wifi_on"
+    const val EV_WIFI_OFF = "ev_wifi_off"
+    const val EV_HOTSPOT_ON = "ev_hotspot_on"
+    const val EV_HOTSPOT_OFF = "ev_hotspot_off"
+    const val EV_VPN_ON = "ev_vpn_on"
+    const val EV_VPN_OFF = "ev_vpn_off"
+    const val EV_PHONES_ON = "ev_phones_on"
+    const val EV_PHONES_OFF = "ev_phones_off"
+    const val EV_BT_ON = "ev_bt_on"
+    const val EV_BT_OFF = "ev_bt_off"
+    const val EV_AIR_ON = "ev_air_on"
+    const val EV_AIR_OFF = "ev_air_off"
+    const val EV_LOC_ON = "ev_loc_on"
+    const val EV_LOC_OFF = "ev_loc_off"
+    const val EV_DND_ON = "ev_dnd_on"
+    const val EV_DND_OFF = "ev_dnd_off"
+    const val EV_BRIGHTNESS = "ev_brightness"
+    const val EV_THEME = "ev_theme"
+    const val EV_ROTATE_ON = "ev_rotate_on"
+    const val EV_ROTATE_OFF = "ev_rotate_off"
+    const val EV_USB_ON = "ev_usb_on"
+    const val EV_USB_OFF = "ev_usb_off"
+
+    // ---- More live activities ----
+    const val LIVE_TORCH = "live_torch"
+    const val LIVE_VOLUME = "live_volume"
+    const val LIVE_SPEED = "live_speed"
+    const val SPEED_THRESHOLD = "speed_threshold" // KB/s
+    const val LIVE_VOICE = "live_voice"
+
     // ---- Behaviour ----
     const val HIDE_IDLE = "hide_idle"
     const val HIDE_LANDSCAPE = "hide_landscape"
@@ -127,8 +160,8 @@ object Prefs {
     const val HIDDEN_IN_APPS = "hidden_in_apps"
     const val HAPTICS = "haptics"
     const val HAPTIC_STRENGTH = "haptic_strength" // light | medium | strong
-    const val LONG_PRESS = "long_press"           // settings | none
-    const val DOUBLE_TAP = "double_tap"           // none | playpause | torch
+    const val LONG_PRESS = "long_press"           // note | settings | none
+    const val DOUBLE_TAP = "double_tap"           // none | playpause | torch | note
 
     val boolDefaults = mapOf(
         ENABLED to true, GLOW to false, BUBBLE to true, DROP_CARDS to true, GOO to true, CARD_SHADOW to true,
@@ -146,6 +179,13 @@ object Prefs {
         RINGER_ALERT to true, DND_ALERT to true, TORCH_ALERT to true, NET_ALERT to false, HEADSET_ALERT to true, BT_ALERT to false,
         HIDE_IDLE to false, HIDE_LANDSCAPE to true, HIDE_FULLSCREEN to true, HIDE_LOCKED to false, HIDE_SHADE to false,
         HAPTICS to true,
+        EV_SAVER_ON to false, EV_SAVER_OFF to false, EV_WIFI_ON to true, EV_WIFI_OFF to true,
+        EV_HOTSPOT_ON to true, EV_HOTSPOT_OFF to true, EV_VPN_ON to true, EV_VPN_OFF to true,
+        EV_PHONES_ON to true, EV_PHONES_OFF to true, EV_BT_ON to true, EV_BT_OFF to true,
+        EV_AIR_ON to true, EV_AIR_OFF to true, EV_LOC_ON to false, EV_LOC_OFF to false,
+        EV_DND_ON to true, EV_DND_OFF to true, EV_BRIGHTNESS to true, EV_THEME to true,
+        EV_ROTATE_ON to true, EV_ROTATE_OFF to true, EV_USB_ON to true, EV_USB_OFF to true,
+        LIVE_TORCH to true, LIVE_VOLUME to true, LIVE_SPEED to true, LIVE_VOICE to true,
     )
 
     val floatDefaults = mapOf(
@@ -156,6 +196,7 @@ object Prefs {
         NOTIF_SECONDS to 4f,
         LOW_LEVEL to 20f,
         ALERT_SECONDS to 2.6f,
+        SPEED_THRESHOLD to 500f,
     )
 
     val stringDefaults = mapOf(
@@ -164,7 +205,7 @@ object Prefs {
         ANIM_STYLE to "smooth", CONTENT_ANIM to "fade",
         WAVE_STYLE to "bars", TAP_MUSIC to "player",
         TEMP_UNIT to "f",
-        HAPTIC_STRENGTH to "light", LONG_PRESS to "settings", DOUBLE_TAP to "none",
+        HAPTIC_STRENGTH to "light", LONG_PRESS to "note", DOUBLE_TAP to "none",
     )
 
     fun sp(c: Context): SharedPreferences = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)

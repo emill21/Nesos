@@ -48,6 +48,9 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         var instance: IslandService? = null
             private set
         private const val SYSTEM_UI = "com.android.systemui"
+        private const val VOLUME_CHANGED = "android.media.VOLUME_CHANGED_ACTION"
+        private const val EXTRA_STREAM = "android.media.EXTRA_VOLUME_STREAM_TYPE"
+        private const val EXTRA_VOLUME = "android.media.EXTRA_VOLUME_STREAM_VALUE"
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -198,6 +201,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private var plugged = false
     private var fullShown = false
 
+    private var dndOn: Boolean? = null
     private var torchId: String? = null
     private var torchOn = false
     private var torchRegisteredAt = 0L
@@ -298,13 +302,145 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         override fun micInUse(): Boolean = micOn
 
 
-        override fun toggleTorch() {
-            val id = torchId ?: return
+        override fun toggleTorch() = this@IslandService.toggleTorch()
+
+        override fun openNote() {
             try {
-                getSystemService(CameraManager::class.java)?.setTorchMode(id, !torchOn)
+                startActivity(Intent(this@IslandService, NoteActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: Exception) {
             }
         }
+    }
+
+    fun toggleTorch() {
+        val id = torchId ?: return
+        try {
+            getSystemService(CameraManager::class.java)?.setTorchMode(id, !torchOn)
+        } catch (_: Exception) {
+        }
+    }
+
+    // ---------------------------------------------------------------- Nesos's own pills
+
+    private var events: EventWatcher? = null
+    private var torchSince = 0L
+
+    private fun updateTorchPill() {
+        if (torchOn && Prefs.bool(this, Prefs.LIVE_TORCH)) {
+            if (torchSince == 0L) torchSince = System.currentTimeMillis()
+            view?.updateLive(
+                LiveActivity(
+                    key = "nesos-torch", pkg = packageName, appName = "Flashlight", title = "Flashlight", icon = null,
+                    base = torchSince, countDown = false, isTimer = true, isCall = false,
+                    progress = 0, progressMax = 0, indeterminate = false, intent = null,
+                    color = 0xFFFFD60A.toInt(), glyph = "torch", onTap = { toggleTorch() },
+                )
+            )
+        } else {
+            torchSince = 0L
+            view?.removeLive("nesos-torch")
+        }
+    }
+
+    private val hideVolume = Runnable { view?.removeLive("nesos-volume") }
+
+    private fun volumeChanged(value: Int) {
+        if (!Prefs.bool(this, Prefs.LIVE_VOLUME) || lastMedia?.playing != true) return
+        val am = getSystemService(AudioManager::class.java) ?: return
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        view?.updateLive(
+            LiveActivity(
+                key = "nesos-volume", pkg = packageName, appName = "Volume", title = "Volume", icon = null,
+                base = 0L, countDown = false, isTimer = false, isCall = false,
+                progress = value.coerceIn(0, max), progressMax = max, indeterminate = false, intent = null,
+                color = 0xFFB99CFF.toInt(), glyph = "speaker",
+            )
+        )
+        main.removeCallbacks(hideVolume)
+        main.postDelayed(hideVolume, 2200L)
+    }
+
+    // Network speed: how fast data is moving, checked once a second while the screen is on.
+    private var lastBytes = -1L
+    private var lastBytesAt = 0L
+    private var slowTicks = 0
+    private var speedShowing = false
+    private val speedLoop = object : Runnable {
+        override fun run() {
+            tickSpeed()
+            main.postDelayed(this, 1000L)
+        }
+    }
+
+    private fun startSpeed() {
+        main.removeCallbacks(speedLoop)
+        lastBytes = -1L
+        if (Prefs.bool(this, Prefs.LIVE_SPEED)) main.post(speedLoop) else hideSpeed()
+    }
+
+    private fun stopSpeed() {
+        main.removeCallbacks(speedLoop)
+        hideSpeed()
+    }
+
+    private fun hideSpeed() {
+        if (speedShowing) view?.removeLive("nesos-speed")
+        speedShowing = false
+        slowTicks = 0
+    }
+
+    private fun tickSpeed() {
+        val rx = android.net.TrafficStats.getTotalRxBytes()
+        val tx = android.net.TrafficStats.getTotalTxBytes()
+        if (rx < 0 || tx < 0) return
+        val total = rx + tx
+        val t = SystemClock.elapsedRealtime()
+        val prev = lastBytes
+        val prevAt = lastBytesAt
+        lastBytes = total
+        lastBytesAt = t
+        if (prev < 0 || t <= prevAt) return
+        val perSec = (total - prev) * 1000L / (t - prevAt)
+        val kb = perSec / 1024f
+        val threshold = Prefs.float(this, Prefs.SPEED_THRESHOLD)
+        if (kb >= threshold) {
+            slowTicks = 0
+            speedShowing = true
+            val label = if (kb >= 1024f) "%.1f MB/s".format(kb / 1024f) else "${kb.toInt()} KB/s"
+            view?.updateLive(
+                LiveActivity(
+                    key = "nesos-speed", pkg = packageName, appName = "Network speed", title = label, icon = null,
+                    base = 0L, countDown = false, isTimer = true, isCall = false,
+                    progress = 0, progressMax = 0, indeterminate = false, intent = null,
+                    timeUnknown = true, color = 0xFF5EEAD4.toInt(), glyph = "speed",
+                )
+            )
+        } else if (speedShowing && ++slowTicks >= 3) {
+            hideSpeed()
+        }
+    }
+
+    /** Called by the voice note recorder. */
+    fun voiceStarted(since: Long) {
+        if (!Prefs.bool(this, Prefs.LIVE_VOICE)) return
+        view?.putLive(
+            LiveActivity(
+                key = "nesos-voice", pkg = packageName, appName = "Voice note", title = "Voice note", icon = null,
+                base = since, countDown = false, isTimer = true, isCall = false,
+                progress = 0, progressMax = 0, indeterminate = false, intent = null,
+                isRecord = true, color = IslandView.RED, glyph = "mic",
+                onTap = { VoiceNoteService.stopNow() },
+            )
+        )
+    }
+
+    fun voiceStopped(saved: Boolean) {
+        view?.removeLive("nesos-voice")
+        if (saved) view?.showAlert(AlertInfo(AlertKind.NOTE, "Voice note", "Saved", 0xFFFF8A65.toInt()))
+    }
+
+    fun noteSaved() {
+        view?.showAlert(AlertInfo(AlertKind.NOTE, "Note", "Saved", 0xFFFF8A65.toInt()))
     }
 
     private fun alert(kind: AlertKind, label: String, value: String, color: Int) {
@@ -351,24 +487,45 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                         AudioManager.RINGER_MODE_NORMAL -> alert(AlertKind.RINGER, "Ring", "On", Color.WHITE)
                     }
                 }
-                NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> if (Prefs.bool(ctx, Prefs.DND_ALERT)) {
+                NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> {
                     val nm = getSystemService(NotificationManager::class.java)
                     val on = (nm?.currentInterruptionFilter ?: NotificationManager.INTERRUPTION_FILTER_ALL) >
                         NotificationManager.INTERRUPTION_FILTER_ALL
-                    alert(AlertKind.DND, "Do Not Disturb", if (on) "On" else "Off", if (on) 0xFF7D7AFF.toInt() else 0xFFB0B0B8.toInt())
-                }
-                Intent.ACTION_HEADSET_PLUG -> {
-                    if (isInitialStickyBroadcast || !Prefs.bool(ctx, Prefs.HEADSET_ALERT)) return
-                    val on = intent.getIntExtra("state", 0) == 1
-                    alert(AlertKind.HEADSET, "Headphones", if (on) "Connected" else "Removed", if (on) Color.WHITE else 0xFFB0B0B8.toInt())
+                    if (on == dndOn) return
+                    dndOn = on
+                    if (Prefs.bool(ctx, if (on) Prefs.EV_DND_ON else Prefs.EV_DND_OFF)) {
+                        view?.showAlert(
+                            AlertInfo(AlertKind.DND, "Do Not Disturb", if (on) "On" else "Off",
+                                if (on) 0xFF7D7AFF.toInt() else 0xFFB0B0B8.toInt(), off = !on)
+                        )
+                    }
                 }
                 BluetoothDevice.ACTION_ACL_CONNECTED, BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                     if (!Prefs.bool(ctx, Prefs.BT_ALERT)) return
                     val on = intent.action == BluetoothDevice.ACTION_ACL_CONNECTED
-                    alert(AlertKind.BLUETOOTH, bluetoothName(intent), if (on) "Connected" else "Disconnected",
-                        if (on) IslandView.BLUE else 0xFFB0B0B8.toInt())
+                    val name = bluetoothName(intent)
+                    // Headphones already get their own alert; wait a moment so this doesn't repeat it.
+                    main.postDelayed({
+                        if (events?.headphonesJustShown() != true) {
+                            alert(AlertKind.BLUETOOTH, name, if (on) "Connected" else "Disconnected",
+                                if (on) IslandView.BLUE else 0xFFB0B0B8.toInt())
+                        }
+                    }, 1500L)
                 }
-                Intent.ACTION_SCREEN_OFF, Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> updateLock()
+                VOLUME_CHANGED -> {
+                    if (intent.getIntExtra(EXTRA_STREAM, -1) == AudioManager.STREAM_MUSIC) {
+                        volumeChanged(intent.getIntExtra(EXTRA_VOLUME, 0))
+                    }
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    stopSpeed()
+                    updateLock()
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    startSpeed()
+                    updateLock()
+                }
+                Intent.ACTION_USER_PRESENT -> updateLock()
             }
         }
     }
@@ -393,8 +550,10 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             if (cameraId != torchId) return
             val changed = enabled != torchOn
             torchOn = enabled
+            updateTorchPill()
             if (!changed || SystemClock.uptimeMillis() - torchRegisteredAt < 1500) return
-            if (Prefs.bool(this@IslandService, Prefs.TORCH_ALERT)) {
+            // The live pill already shows it's on, so only alert when the pill is off.
+            if (Prefs.bool(this@IslandService, Prefs.TORCH_ALERT) && !Prefs.bool(this@IslandService, Prefs.LIVE_TORCH)) {
                 alert(AlertKind.TORCH, "Flashlight", if (enabled) "On" else "Off", if (enabled) 0xFFFFD60A.toInt() else 0xFFB0B0B8.toInt())
             }
         }
@@ -591,7 +750,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
             addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
-            addAction(Intent.ACTION_HEADSET_PLUG)
+            addAction(VOLUME_CHANGED)
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -628,6 +787,12 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         }
         main.postDelayed(weatherLoop, 1500L)
         updateCountdown()
+        events = EventWatcher(this, main) { a -> view?.showAlert(a) }.also { it.start() }
+        dndOn = getSystemService(NotificationManager::class.java)?.let {
+            it.currentInterruptionFilter > NotificationManager.INTERRUPTION_FILTER_ALL
+        }
+        if (getSystemService(PowerManager::class.java)?.isInteractive != false) startSpeed()
+        VoiceNoteService.recordingSince().takeIf { it > 0 }?.let { voiceStarted(it) }
 
         Prefs.sp(this).registerOnSharedPreferenceChangeListener(this)
         updateGeometry()
@@ -660,6 +825,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        events?.configChanged(newConfig)
         updateGeometry()
     }
 
@@ -669,6 +835,11 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         when (key) {
             Prefs.COUNTDOWN_ON, Prefs.COUNTDOWN_AT, Prefs.COUNTDOWN_LABEL -> updateCountdown()
             Prefs.WEATHER_ON, Prefs.WEATHER_LAT, Prefs.WEATHER_LON, Prefs.TEMP_UNIT -> refreshWeather()
+            Prefs.LIVE_SPEED -> startSpeed()
+            Prefs.LIVE_TORCH -> updateTorchPill()
+            Prefs.LIVE_VOLUME -> if (!Prefs.bool(this, Prefs.LIVE_VOLUME)) view?.removeLive("nesos-volume")
+            Prefs.LIVE_VOICE -> if (!Prefs.bool(this, Prefs.LIVE_VOICE)) view?.removeLive("nesos-voice")
+                else VoiceNoteService.recordingSince().takeIf { it > 0 }?.let { voiceStarted(it) }
         }
         requestScan()
     }
@@ -745,6 +916,8 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private fun cleanup() {
         if (instance === this) instance = null
         main.removeCallbacksAndMessages(null)
+        events?.stop()
+        events = null
         Prefs.sp(this).unregisterOnSharedPreferenceChangeListener(this)
         if (receiverRegistered) {
             runCatching { unregisterReceiver(receiver) }

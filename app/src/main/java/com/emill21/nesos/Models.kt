@@ -73,7 +73,10 @@ data class NotifInfo(
 
 data class NotifAction(val title: String, val intent: PendingIntent, val remoteInput: android.app.RemoteInput?)
 
-enum class AlertKind { CHARGING, UNPLUGGED, LOW_BATTERY, FULL, RINGER, DND, TORCH, NETWORK, HEADSET, BLUETOOTH, UNLOCK, RAIN }
+enum class AlertKind {
+    CHARGING, UNPLUGGED, LOW_BATTERY, FULL, RINGER, DND, TORCH, NETWORK, HEADSET, BLUETOOTH, UNLOCK, RAIN,
+    SAVER, WIFI, HOTSPOT, VPN, AIRPLANE, LOCATION, BRIGHTNESS, THEME, ROTATE, USB, NOTE,
+}
 
 /** Everything the charging card shows. Null fields mean the phone didn't report them. */
 data class BatteryDetails(
@@ -120,6 +123,12 @@ data class LiveActivity(
     val actions: List<LiveAction> = emptyList(),
     /** Countdowns longer than a day show days and hours. */
     val longCountdown: Boolean = false,
+    /** Overrides the pill's colour (0 = pick from the kind). */
+    val color: Int = 0,
+    /** A drawn icon (see [Glyphs]) used when there's no app icon. */
+    val glyph: String = "",
+    /** What tapping the pill does, for Nesos's own pills (flashlight, voice note…). */
+    val onTap: (() -> Unit)? = null,
 ) {
     /** What the timer reads right now, or null when unknown. */
     fun timerText(): String? {
@@ -141,6 +150,8 @@ data class AlertInfo(
     val label: String,
     val value: String,
     val color: Int,
+    /** Something turned off: the icon gets a slash through it. */
+    val off: Boolean = false,
 )
 
 /** Hands events from the notification listener to the island (both run in the same process). */
