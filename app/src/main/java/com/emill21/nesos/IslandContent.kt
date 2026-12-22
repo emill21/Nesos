@@ -101,6 +101,8 @@ class SideSpec {
     var weight = ""
     /** Put the words on two lines, one over the other. */
     var stack = false
+    /** Tonal picked for a text option: a flat color behind the words. */
+    var textBg = false
     /** Right side: line up stacked words on the outer (right) edge. */
     var alignEnd = false
 }
@@ -155,11 +157,14 @@ object SideArt {
             "native", "glyph", "ring", "disc", "app", "battery" -> ts
             "battery_o" -> ts * 1.05f
             "battery_v", "battery_vo" -> ts * 0.62f
-            "label", "text" -> textWidth(tp, s, s.text, textSize, h, d, s.kind == "text")
-            "iconlabel" -> ts + 6f * d + textWidth(tp, s, s.text, textSize, h, d, false)
+            "label", "text" -> textWidth(tp, s, s.text, textSize, h, d, s.kind == "text") + if (s.textBg) 2 * bgPad(d) else 0f
+            "iconlabel" -> ts + 6f * d + textWidth(tp, s, s.text, textSize, h, d, false) + if (s.textBg) bgPad(d) + 3f * d else 0f
             else -> 0f
         }
     }
+
+    private fun bgPad(d: Float) = 7f * d
+    private fun hasTextBg(s: SideSpec) = s.textBg && (s.kind == "label" || s.kind == "text" || s.kind == "iconlabel")
 
     /** True if this side keeps moving (effects that animate), so the caller keeps drawing frames. */
     fun animates(s: SideSpec) = s.effect == "colorshift" || s.effect == "hologram" || s.effect == "particles"
@@ -185,9 +190,20 @@ object SideArt {
         if (s.kind == "none" || a <= 0f) return
         val color = if (s.effect == "colorshift") shifted(s.color, now) else s.color
         val ts = tileSize(h, d)
-        val tile = hasTile(s.kind)
+        val textBg = hasTextBg(s)
+        val tile = hasTile(s.kind) && !textBg
         val styled = tile && s.iconStyle != "plain"
         if (tile) box.set(x, cy - ts / 2, x + ts, cy + ts / 2)
+
+        // Tonal text: one flat, rounded color block behind the words (and icon).
+        if (textBg) {
+            val w = width(s, h, d, tp, textSize)
+            val bh = ts
+            box2.set(x, cy - bh / 2, x + w, cy + bh / 2)
+            fill.shader = null
+            fill.color = withAlpha(color, a * 0.26f)
+            c.drawRoundRect(box2, bh / 2, bh / 2, fill)
+        }
 
         // The tile behind the icon.
         if (styled) {
@@ -207,7 +223,11 @@ object SideArt {
         when (s.kind) {
             "native" -> if (native != null) native(c, ix, cy, iconSize, iconCol) else Glyphs.draw(c, s.glyph, ix, cy, iconSize, iconCol)
             "glyph" -> Glyphs.draw(c, s.glyph, ix, cy, iconSize, iconCol)
-            "iconlabel" -> {
+            "iconlabel" -> if (textBg) {
+                val g = ts * 0.6f
+                Glyphs.draw(c, s.glyph, x + bgPad(d) * 0.6f + (ts - g) / 2, cy, g, withAlpha(color, a))
+                drawText(c, s, x + ts + 6f * d + bgPad(d) * 0.6f, cy, tp, textSize, withAlpha(Color.WHITE, a), false, h, d)
+            } else {
                 Glyphs.draw(c, s.glyph, ix, cy, iconSize, iconCol)
                 drawText(c, s, x + ts + 6f * d, cy, tp, textSize, withAlpha(Color.WHITE, a), false, h, d)
             }
@@ -244,7 +264,10 @@ object SideArt {
             "battery_o" -> drawBattery(c, x + ts * 0.5f, cy, ts * 0.9f, ts * 0.46f, s.level, withAlpha(color, a), a, outline = true, d = d)
             "battery_v" -> drawBatteryV(c, x + ts * 0.31f, cy, ts * 0.5f, ts * 0.86f, s.level, withAlpha(color, a), outline = false, d = d)
             "battery_vo" -> drawBatteryV(c, x + ts * 0.31f, cy, ts * 0.5f, ts * 0.86f, s.level, withAlpha(color, a), outline = true, d = d)
-            "label", "text" -> drawText(c, s, x, cy, tp, textSize, withAlpha(if (s.kind == "label") Color.WHITE else color, a), s.kind == "text", h, d)
+            "label", "text" -> drawText(
+                c, s, x + if (textBg) bgPad(d) else 0f, cy, tp, textSize,
+                withAlpha(if (s.kind == "label") Color.WHITE else color, a), s.kind == "text", h, d,
+            )
             "dot" -> {
                 fill.color = withAlpha(color, a)
                 c.drawCircle(x + 4f * d, cy, 4f * d, fill)

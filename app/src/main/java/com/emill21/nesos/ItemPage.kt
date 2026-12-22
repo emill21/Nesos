@@ -192,6 +192,7 @@ private fun previewSpec(item: IslandItem, st: SideStyle, right: Boolean, night: 
     out.weight = st.weight ?: ""
     out.stack = st.stack == true
     out.alignEnd = right
+    out.textBg = st.iconStyle == "tonal"
     if (out.kind == "label" || out.kind == "text" || out.kind == "iconlabel") {
         st.text?.let { out.text = it }
         if (st.caps == true) out.text = out.text.uppercase()
