@@ -106,18 +106,11 @@ import kotlin.math.sin
 // ================================================================ Home tab
 
 @Composable
-fun HomeTab(pad: PaddingValues, resumeTick: Int, open: (Page) -> Unit, goTab: (Tab) -> Unit) {
+fun HomeTab(pad: PaddingValues, resumeTick: Int, refresh: Int, open: (Page) -> Unit) {
     val ctx = LocalContext.current
     val a11y = remember(resumeTick) { accessibilityOn(ctx) }
     val notif = remember(resumeTick) { notificationsOn(ctx) }
-    val greeting = remember {
-        when (java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)) {
-            in 5..11 -> "Good morning"
-            in 12..16 -> "Good afternoon"
-            in 17..21 -> "Good evening"
-            else -> "Hello, night owl"
-        }
-    }
+    var islandOn by remember(resumeTick, refresh) { mutableStateOf(Prefs.bool(ctx, Prefs.ENABLED)) }
     Column(
         Modifier
             .fillMaxSize()
@@ -130,186 +123,23 @@ fun HomeTab(pad: PaddingValues, resumeTick: Int, open: (Page) -> Unit, goTab: (T
     ) {
         Row(Modifier.fillMaxWidth().padding(top = 14.dp, start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(greeting, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Nesos", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                Text(
+                    if (islandOn) "Island is on" else "Island is off",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-            Surface(onClick = { goTab(Tab.SETTINGS) }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.size(48.dp)) {
-                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Search, contentDescription = "Search settings") }
-            }
+            CheckSwitch(checked = islandOn, onCheckedChange = {
+                islandOn = it
+                Prefs.setBool(ctx, Prefs.ENABLED, it)
+            })
         }
 
         if (!a11y || !notif) SetupBanner(a11y, notif) { open(Page.ABOUT) }
 
-        NowCard()
-
-        ShowsList(open)
-
-        TabLabel("Try it")
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TryChip("Notification", Icons.Rounded.Notifications, a11y) { IslandService.instance?.demoNotification() }
-            TryChip("Charging", Icons.Rounded.BatteryChargingFull, a11y) { IslandService.instance?.demoCharging() }
-            TryChip("Timer", Icons.Rounded.Timer, a11y) { IslandService.instance?.demoTimer() }
-            TryChip("Silent", Icons.Rounded.NotificationsOff, a11y) { IslandService.instance?.demoSilent() }
-            TryChip("Quick note", Icons.Rounded.Edit, true) {
-                try {
-                    ctx.startActivity(android.content.Intent(ctx, NoteActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                } catch (_: Exception) {
-                }
-            }
-        }
+        androidx.compose.runtime.key(resumeTick, refresh) { PickAndChange(a11y, open) }
 
         Spacer(Modifier.height(16.dp))
-    }
-}
-
-/** What's on the island right now: the song with its controls, or whatever else is showing, plus the main switch. */
-@Composable
-private fun NowCard() {
-    val ctx = LocalContext.current
-    val scheme = MaterialTheme.colorScheme
-    var on by remember { mutableStateOf(Prefs.bool(ctx, Prefs.ENABLED)) }
-    var media by remember { mutableStateOf(IslandService.instance?.currentMedia()) }
-    var snap by remember { mutableStateOf(IslandService.instance?.snapshot()) }
-    var pos by remember { mutableStateOf(0L) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            media = IslandService.instance?.currentMedia()
-            snap = IslandService.instance?.snapshot()
-            pos = media?.currentPosition() ?: 0L
-            delay(500)
-        }
-    }
-    Surface(shape = RoundedCornerShape(34.dp), color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            val m = media
-            if (m != null) {
-                val ctl = IslandService.instance?.mediaControls()
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    val cookie = remember { GlyphShape("cookie") }
-                    Box(Modifier.size(78.dp).background(scheme.primary, cookie), contentAlignment = Alignment.Center) {
-                        val art = m.art ?: m.appIcon
-                        if (art != null) {
-                            androidx.compose.foundation.Image(
-                                art.asImageBitmap(), contentDescription = null,
-                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                modifier = Modifier.size(70.dp).clip(cookie),
-                            )
-                        } else {
-                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(34.dp))
-                        }
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(if (m.playing) "On your island now" else "Paused", style = MaterialTheme.typography.labelLarge, color = scheme.onPrimaryContainer.copy(alpha = 0.8f))
-                        Text(m.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (m.artist.isNotBlank()) Text(m.artist, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                if (m.duration > 0) {
-                    WavyProgress(
-                        pos.toFloat() / m.duration, m.playing, scheme.primary, scheme.primary.copy(alpha = 0.3f),
-                        onSeek = { f ->
-                            pos = (m.duration * f).toLong()
-                            ctl?.seekTo(pos)
-                        },
-                    )
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CardButton(Icons.Rounded.SkipPrevious, "Previous", false, Modifier.weight(1f)) { ctl?.previous() }
-                    CardButton(if (m.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (m.playing) "Pause" else "Play", true, Modifier.weight(1.7f), m.playing) { ctl?.playPause() }
-                    CardButton(Icons.Rounded.SkipNext, "Next", false, Modifier.weight(1f)) { ctl?.next() }
-                }
-            }
-            // Anything else that's live, then the island's main switch.
-            val s = snap
-            val also = ArrayList<String>()
-            s?.live?.let { also.addAll(it) }
-            if (s != null && s.battery >= 0) also.add("Battery ${s.battery}%" + if (s.charging) ", charging" else "")
-            s?.weather?.let { also.add(it) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(if (on) "Island is on" else "Island is off", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        when {
-                            !on -> "Turn it on to bring it back"
-                            s == null -> "It still needs its accessibility service"
-                            also.isEmpty() -> "Nothing else is showing"
-                            else -> also.joinToString(" · ")
-                        },
-                        style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                CheckSwitch(checked = on, onCheckedChange = {
-                    on = it
-                    Prefs.setBool(ctx, Prefs.ENABLED, it)
-                })
-            }
-        }
-    }
-}
-
-/** A chunky player button. The main one squares off while music plays and rounds out when paused. */
-@Composable
-private fun CardButton(icon: ImageVector, label: String, main: Boolean, modifier: Modifier, square: Boolean = false, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val r by animateFloatAsState(if (square) 18f else 29f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "corner")
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(r.dp),
-        color = if (main) scheme.primary else scheme.primary.copy(alpha = 0.18f),
-        contentColor = if (main) scheme.onPrimary else scheme.onPrimaryContainer,
-        modifier = modifier.height(58.dp),
-    ) {
-        Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = label, modifier = Modifier.size(if (main) 28.dp else 24.dp)) }
-    }
-}
-
-private class ShowsItem(val title: String, val subtitle: String, val icon: ImageVector, val keys: List<String>, val page: Page)
-
-/** The main things the island can show, each with its switch. Tap a row for its settings. */
-@Composable
-private fun ShowsList(open: (Page) -> Unit) {
-    val ctx = LocalContext.current
-    val rows = remember {
-        val charge = when (Prefs.str(ctx, Prefs.CHARGE_ANIM)) {
-            "glow" -> "edge glow animation"
-            "rings" -> "rings animation"
-            "sparks" -> "sparks animation"
-            "fill" -> "fill up animation"
-            else -> "sweep animation"
-        }
-        listOf(
-            ShowsItem("Notifications", if (Prefs.bool(ctx, Prefs.APP_GLOW)) "Glow in app colors" else "Drop down from the camera", Icons.Rounded.Notifications, listOf(Prefs.NOTIFICATIONS), Page.NOTIFICATIONS),
-            ShowsItem("Music", "Pill and player", Icons.Rounded.MusicNote, listOf(Prefs.MEDIA), Page.MUSIC),
-            ShowsItem(Page.LIVE.title, Page.LIVE.subtitle, Page.LIVE.icon, emptyList(), Page.LIVE),
-            ShowsItem(Page.ALERTS.title, Page.ALERTS.subtitle, Page.ALERTS.icon, emptyList(), Page.ALERTS),
-            ShowsItem(Page.BATTERY.title, if (Prefs.bool(ctx, Prefs.CHARGE_SWEEP)) "Charging pill, $charge" else "Charging pill", Page.BATTERY.icon, listOf(Prefs.CHARGE_PILL), Page.BATTERY),
-            ShowsItem(Page.WEATHER.title, Page.WEATHER.subtitle, Page.WEATHER.icon, listOf(Prefs.WEATHER_ON), Page.WEATHER),
-        )
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(
-            "What it shows", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp, bottom = 5.dp),
-        )
-        rows.forEachIndexed { i, r ->
-            SegRow(i, rows.size, r.icon, r.title, r.subtitle, i, { open(r.page) }) {
-                if (r.keys.isNotEmpty()) {
-                    var checked by remember { mutableStateOf(r.keys.any { Prefs.bool(ctx, it) }) }
-                    CheckSwitch(checked = checked, onCheckedChange = { v ->
-                        checked = v
-                        r.keys.forEach { Prefs.setBool(ctx, it, v) }
-                    })
-                } else {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -559,17 +389,6 @@ private inline fun DrawScope.rotateBrush(angle: Float, block: (Brush) -> Unit) {
     val shift = angle / 360f
     val rolled = colors.indices.map { colors[(it + (shift * 5).toInt()) % colors.size] }
     block(Brush.sweepGradient(rolled, Offset(size.width / 2, size.height / 2)))
-}
-
-@Composable
-private fun TryChip(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
-    AssistChip(
-        onClick = onClick,
-        enabled = enabled,
-        label = { Text(label) },
-        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
-        shape = RoundedCornerShape(14.dp),
-    )
 }
 
 // ================================================================ Group tabs with search

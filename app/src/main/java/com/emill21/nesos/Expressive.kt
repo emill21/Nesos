@@ -215,7 +215,7 @@ private fun RowScope.ConnectedButton(name: String, icon: ImageVector?, on: Boole
         modifier = Modifier.weight(1f).heightIn(min = height).semantics { this.selected = on },
     ) {
         Row(
-            Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {

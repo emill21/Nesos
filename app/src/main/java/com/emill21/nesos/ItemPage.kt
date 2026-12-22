@@ -441,10 +441,28 @@ private fun ThemeDot(icon: ImageVector, desc: String, selected: Boolean, onClick
     }
 }
 
+/** A still preview of an item's pill in its current styling. Moving effects keep moving. */
+@Composable
+fun ItemPillPreview(item: IslandItem, night: Boolean, art: android.graphics.Bitmap? = null) {
+    val ctx = LocalContext.current
+    val style = remember(rememberStyleTick(), item.key) { ItemStyles.get(ctx, item.key) }
+    val moves = listOf(style.left.effect, style.right.effect).any { it != null && it != "none" }
+    var frame by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(moves) {
+        while (moves) withFrameMillis { frame = it }
+    }
+    IslandPreview(item, style, night, 1f, 1f, 1f, 1f, frame, art)
+}
+
 /** The island as it will look, with both sides, opening and playing its entry animation. */
 @Composable
-private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, slideL: Float, slideR: Float, open: Float, entry: Float, frame: Long) {
+private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, slideL: Float, slideR: Float, open: Float, entry: Float, frame: Long, art: android.graphics.Bitmap? = null) {
     val l = previewSpec(item, style.left, false, night)
+    // With a real song on, its cover stands in for the sample icon.
+    if (art != null && (style.left.variant ?: "native") == "native") {
+        l.kind = "app"
+        l.app = art
+    }
     val r = previewSpec(item, style.right, true, night)
     Canvas(Modifier.fillMaxWidth().height(124.dp)) {
         @Suppress("UNUSED_EXPRESSION") frame // redraw every frame so effects move
