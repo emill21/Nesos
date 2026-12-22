@@ -243,7 +243,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         out.weight = st.weight ?: ""
         out.stack = st.stack == true
         out.alignEnd = right
-        out.textBg = st.iconStyle == "tonal" || st.iconStyle == "filled"
+        out.textBg = st.iconStyle != "plain"
         out.textBgFilled = st.iconStyle == "filled"
         if (out.kind == "label" || out.kind == "text" || out.kind == "iconlabel" || out.kind == "time") {
             st.text?.let { out.text = it }

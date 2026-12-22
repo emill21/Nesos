@@ -193,7 +193,7 @@ private fun previewSpec(item: IslandItem, st: SideStyle, right: Boolean, night: 
     out.weight = st.weight ?: ""
     out.stack = st.stack == true
     out.alignEnd = right
-    out.textBg = st.iconStyle == "tonal" || st.iconStyle == "filled"
+    out.textBg = st.iconStyle != "plain"
     out.textBgFilled = st.iconStyle == "filled"
     if (out.kind == "label" || out.kind == "text" || out.kind == "iconlabel") {
         st.text?.let { out.text = it }
@@ -267,31 +267,20 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
         }
         val durL = (520 / (style.left.speed ?: 1f).coerceIn(0.2f, 4f)).toInt()
         val durR = (520 / (style.right.speed ?: 1f).coerceIn(0.2f, 4f)).toInt()
-        while (true) {
-            slideL.snapTo(0f)
-            slideR.snapTo(0f)
+        // The preview opens once and then stays open. Each change replays just the content
+        // (its slide-in and the entry animation), so it never pops in and out.
+        slideL.snapTo(0f)
+        slideR.snapTo(0f)
+        entry.snapTo(0f)
+        if (open.value < 1f || tick == 0) {
             open.snapTo(0f)
-            entry.snapTo(0f)
-            kotlinx.coroutines.delay(250)
-            val opening = launch { open.animateTo(1f, spring(dampingRatio = damping, stiffness = stiffness)) }
-            val entering = launch { entry.animateTo(1f, tween(1100)) }
-            kotlinx.coroutines.delay(220)
-            val l = launch { slideL.animateTo(1f, tween(durL)) }
-            val r = launch { slideR.animateTo(1f, tween(durR)) }
-            opening.join()
-            entering.join()
-            l.join()
-            r.join()
-            // Hold, so the content and any effect can be seen.
-            kotlinx.coroutines.delay(2200)
-            // Close: content out, then the island shrinks back.
-            val lo = launch { slideL.animateTo(0f, tween(220)) }
-            val ro = launch { slideR.animateTo(0f, tween(220)) }
-            lo.join()
-            ro.join()
-            open.animateTo(0f, spring(dampingRatio = 1f, stiffness = 380f))
-            kotlinx.coroutines.delay(650)
+            kotlinx.coroutines.delay(150)
+            launch { open.animateTo(1f, spring(dampingRatio = damping, stiffness = stiffness)) }
+            kotlinx.coroutines.delay(200)
         }
+        launch { entry.animateTo(1f, tween(1100)) }
+        launch { slideL.animateTo(1f, tween(durL)) }
+        launch { slideR.animateTo(1f, tween(durR)) }
     }
     val pickSide: (Boolean) -> Unit = { r ->
         right = r
@@ -777,7 +766,7 @@ private fun IconStyleTab(item: IslandItem, side: SideStyle, ownPill: Boolean, se
         ),
         side.iconStyle ?: "tonal",
     ) { set("${p}_iconStyle", it) }
-    Hint("On text options, Tonal adds a soft color background behind the words, and Filled a solid one with black words (white on dark colors).", Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+    Hint("On text options, Tonal gives the words a soft color background and Filled a solid one with black words (white on dark colors). Plain shows just the words.", Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
     if (ownPill) {
         Hint("The ${item.title.lowercase()} pill keeps its own icon. Its text, colors and entry animation can change.", Modifier.padding(8.dp))
         return
