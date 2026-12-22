@@ -226,6 +226,8 @@ fun NesosApp(resumeTick: Int) {
     item?.let { lastItem = it }
     // Goes up when the customizer closes, so Home shows any switch changed in there.
     var closes by remember { mutableIntStateOf(0) }
+    // What's picked along the top of Home.
+    var homePick by rememberSaveable { mutableIntStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(item) { if (item == null) closes++ }
     BackHandler(enabled = page != Page.HOME) { page = Page.HOME }
     BackHandler(enabled = page == Page.HOME && tab != Tab.HOME) { tab = Tab.HOME }
@@ -259,7 +261,7 @@ fun NesosApp(resumeTick: Int) {
                 ) { t ->
                     androidx.compose.runtime.key(resetKey) {
                         when (t) {
-                            Tab.HOME -> HomeTab(pad, resumeTick, closes, open = { page = it })
+                            Tab.HOME -> HomeTab(pad, resumeTick, closes, homePick, onPick = { homePick = it }, open = { page = it })
                             Tab.CUSTOMISE -> CustomiseTab(pad) { page = it }
                             Tab.NOTES -> NotesTab(pad, resumeTick)
                             Tab.SETTINGS -> GroupTab(pad, "Settings", "How the island looks and works. What it shows is on Home. Search finds everything.", settingsGroups) { page = it }

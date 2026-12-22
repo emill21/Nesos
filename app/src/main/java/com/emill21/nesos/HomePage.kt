@@ -106,7 +106,7 @@ import kotlin.math.sin
 // ================================================================ Home tab
 
 @Composable
-fun HomeTab(pad: PaddingValues, resumeTick: Int, refresh: Int, open: (Page) -> Unit) {
+fun HomeTab(pad: PaddingValues, resumeTick: Int, refresh: Int, pick: Int, onPick: (Int) -> Unit, open: (Page) -> Unit) {
     val ctx = LocalContext.current
     val a11y = remember(resumeTick) { accessibilityOn(ctx) }
     val notif = remember(resumeTick) { notificationsOn(ctx) }
@@ -137,7 +137,7 @@ fun HomeTab(pad: PaddingValues, resumeTick: Int, refresh: Int, open: (Page) -> U
 
         if (!a11y || !notif) SetupBanner(a11y, notif) { open(Page.ABOUT) }
 
-        androidx.compose.runtime.key(resumeTick, refresh) { PickAndChange(a11y, open) }
+        androidx.compose.runtime.key(resumeTick, refresh) { PickAndChange(a11y, pick, onPick, open) }
 
         Spacer(Modifier.height(16.dp))
     }

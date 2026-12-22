@@ -44,7 +44,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,10 +70,11 @@ private enum class Feature(val label: String, val page: Page, val shape: String,
 
 /** Pick something along the top, and its pill and main settings show right below. */
 @Composable
-fun PickAndChange(ready: Boolean, open: (Page) -> Unit) {
+fun PickAndChange(ready: Boolean, pick: Int, onPick: (Int) -> Unit, open: (Page) -> Unit) {
     val ctx = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    var picked by rememberSaveable { mutableStateOf(Feature.MUSIC) }
+    // Kept by the app itself, so coming back from a settings page lands on the same one.
+    val picked = Feature.entries[pick.coerceIn(0, Feature.entries.size - 1)]
     // Goes up when a switch in the panel changes, so the icons above can show what's off.
     var changed by remember { mutableIntStateOf(0) }
 
@@ -89,7 +89,7 @@ fun PickAndChange(ready: Boolean, open: (Page) -> Unit) {
                 Column(
                     Modifier
                         .clip(RoundedCornerShape(24.dp))
-                        .clickable { picked = f }
+                        .clickable { onPick(f.ordinal) }
                         .semantics { selected = sel }
                         .width(86.dp)
                         .padding(vertical = 6.dp),

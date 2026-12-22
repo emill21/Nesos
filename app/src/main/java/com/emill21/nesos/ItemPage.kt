@@ -462,6 +462,7 @@ private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, sl
     if (art != null && (style.left.variant ?: "native") == "native") {
         l.kind = "app"
         l.app = art
+        l.iconStyle = "plain" // the real pill shows the whole cover, with no tile behind it
     }
     val r = previewSpec(item, style.right, true, night)
     Canvas(Modifier.fillMaxWidth().height(124.dp)) {
