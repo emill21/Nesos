@@ -183,8 +183,11 @@ private fun AppearancePage(onReset: () -> Unit) {
         PrefSwitch("Glow", "A soft, breathing glow behind music and charging", Prefs.GLOW)
     }
     Section("Corners") {
-        PrefSlider("Island corners", Prefs.ISLAND_RADIUS, 4f..48f, desc = "The island and its pills. Past half its height it's fully round") {
-            "${it.roundToInt()} dp"
+        // Stops at half the island's height: that's already fully round.
+        val ctx = LocalContext.current
+        val maxR = (Prefs.float(ctx, Prefs.HEIGHT) / 2f).coerceAtLeast(6f)
+        PrefSlider("Island corners", Prefs.ISLAND_RADIUS, 2f..maxR, desc = "The island and its pills. All the way right is fully round") {
+            if (it >= maxR - 0.5f) "Round" else "${it.roundToInt()} dp"
         }
         RowDivider()
         PrefSlider("Card corners", Prefs.CARD_RADIUS, 4f..48f, desc = "Notifications, the player and the charging card") {
