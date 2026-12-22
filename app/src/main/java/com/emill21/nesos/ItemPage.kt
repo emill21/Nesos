@@ -749,19 +749,22 @@ private fun ContentTab(
 
 @Composable
 private fun IconStyleTab(item: IslandItem, side: SideStyle, ownPill: Boolean, set: (String, String?) -> Unit, p: String) {
-    if (ownPill) {
-        Hint("The ${item.title.lowercase()} pill keeps its own icon. Its colors and entry animation can change.", Modifier.padding(8.dp))
-        return
-    }
     SectionHead("Icon style")
+    // Tonal is saved as its own choice (not "default"), so text options know you picked it
+    // and get their flat color background.
     Segmented(
         listOf(
             Triple<String?, String, ImageVector>("filled", "Filled", Icons.Rounded.CropSquare),
-            Triple(null, "Tonal", Icons.Rounded.CropSquare),
+            Triple("tonal", "Tonal", Icons.Rounded.CropSquare),
             Triple("plain", "Plain", Icons.Rounded.CropSquare),
         ),
-        side.iconStyle,
+        side.iconStyle ?: "tonal",
     ) { set("${p}_iconStyle", it) }
+    Hint("On text options, Tonal adds a flat color background behind the words.", Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+    if (ownPill) {
+        Hint("The ${item.title.lowercase()} pill keeps its own icon. Its text, colors and entry animation can change.", Modifier.padding(8.dp))
+        return
+    }
 
     var shapeGrid by remember { mutableStateOf(false) }
     SectionHead("Icon shape") { LinkText(if (shapeGrid) "Row" else "List") { shapeGrid = !shapeGrid } }
