@@ -43,6 +43,12 @@ import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.rounded.NetworkCell
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.ScreenRotation
@@ -130,6 +136,8 @@ private class Toggle(
     val label: String,
     val icon: ImageVector,
     val color: Color,
+    /** Settings screen a long-press opens, like Android's own quick settings tiles. */
+    val settings: String?,
     /** On/off right now, or null for a button that just does something. */
     val state: (Context) -> Boolean?,
     /** What a tap does. Return true to close the drawer afterwards. */
@@ -141,21 +149,21 @@ private fun openPanel(ctx: Context, action: String) {
 }
 
 private val toggles = listOf(
-    Toggle("Flashlight", Icons.Rounded.FlashlightOn, Color(0xFFFFD60A), { IslandService.instance?.isTorchOn }) {
+    Toggle("Flashlight", Icons.Rounded.FlashlightOn, Color(0xFFFFD60A), null, { IslandService.instance?.isTorchOn }) {
         IslandService.instance?.toggleTorch(); false
     },
-    Toggle("Wi-Fi", Icons.Rounded.Wifi, Color(0xFF0A84FF), { it.getSystemService(WifiManager::class.java)?.isWifiEnabled }) {
+    Toggle("Wi-Fi", Icons.Rounded.Wifi, Color(0xFF0A84FF), Settings.ACTION_WIFI_SETTINGS, { it.getSystemService(WifiManager::class.java)?.isWifiEnabled }) {
         openPanel(it, if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_WIFI else Settings.ACTION_WIFI_SETTINGS); true
     },
-    Toggle("Internet", Icons.Rounded.NetworkCell, Color(0xFF30D158), { null }) {
+    Toggle("Internet", Icons.Rounded.NetworkCell, Color(0xFF30D158), Settings.ACTION_WIRELESS_SETTINGS, { null }) {
         openPanel(it, if (Build.VERSION.SDK_INT >= 29) Settings.Panel.ACTION_INTERNET_CONNECTIVITY else Settings.ACTION_WIRELESS_SETTINGS); true
     },
-    Toggle("Bluetooth", Icons.Rounded.Bluetooth, Color(0xFF0A84FF), {
+    Toggle("Bluetooth", Icons.Rounded.Bluetooth, Color(0xFF0A84FF), Settings.ACTION_BLUETOOTH_SETTINGS, {
         runCatching { it.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled }.getOrNull()
     }) {
         openPanel(it, Settings.ACTION_BLUETOOTH_SETTINGS); true
     },
-    Toggle("Do not disturb", Icons.Rounded.DoNotDisturbOn, Color(0xFF5E5CE6), {
+    Toggle("Do not disturb", Icons.Rounded.DoNotDisturbOn, Color(0xFF5E5CE6), "android.settings.ZEN_MODE_SETTINGS", {
         it.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter.let { f ->
             f != null && f != NotificationManager.INTERRUPTION_FILTER_ALL && f != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
         }
@@ -173,7 +181,7 @@ private val toggles = listOf(
             openPanel(ctx, Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS); true
         }
     },
-    Toggle("Sound", Icons.AutoMirrored.Rounded.VolumeUp, Color(0xFFFF9F0A), {
+    Toggle("Sound", Icons.AutoMirrored.Rounded.VolumeUp, Color(0xFFFF9F0A), Settings.ACTION_SOUND_SETTINGS, {
         it.getSystemService(AudioManager::class.java)?.ringerMode == AudioManager.RINGER_MODE_NORMAL
     }) { ctx ->
         val am = ctx.getSystemService(AudioManager::class.java)
@@ -182,7 +190,7 @@ private val toggles = listOf(
         }
         false
     },
-    Toggle("Auto-rotate", Icons.Rounded.ScreenRotation, Color(0xFF64D2FF), {
+    Toggle("Auto-rotate", Icons.Rounded.ScreenRotation, Color(0xFF64D2FF), Settings.ACTION_DISPLAY_SETTINGS, {
         runCatching { Settings.System.getInt(it.contentResolver, Settings.System.ACCELEROMETER_ROTATION) == 1 }.getOrNull()
     }) { ctx ->
         if (Settings.System.canWrite(ctx)) {
@@ -199,13 +207,13 @@ private val toggles = listOf(
             true
         }
     },
-    Toggle("Battery Saver", Icons.Rounded.BatterySaver, Color(0xFFFFCC00), { it.getSystemService(PowerManager::class.java)?.isPowerSaveMode }) {
+    Toggle("Battery Saver", Icons.Rounded.BatterySaver, Color(0xFFFFCC00), Settings.ACTION_BATTERY_SAVER_SETTINGS, { it.getSystemService(PowerManager::class.java)?.isPowerSaveMode }) {
         openPanel(it, Settings.ACTION_BATTERY_SAVER_SETTINGS); true
     },
-    Toggle("Screenshot", Icons.Rounded.Screenshot, Color(0xFFBF5AF2), { null }) {
+    Toggle("Screenshot", Icons.Rounded.Screenshot, Color(0xFFBF5AF2), null, { null }) {
         IslandService.instance?.globalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT, 650L); true
     },
-    Toggle("Quick note", Icons.Rounded.EditNote, Color(0xFFFF8A65), { null }) { ctx ->
+    Toggle("Quick note", Icons.Rounded.EditNote, Color(0xFFFF8A65), null, { null }) { ctx ->
         IslandService.instance?.let { s ->
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 runCatching {
@@ -215,10 +223,10 @@ private val toggles = listOf(
         }
         true
     },
-    Toggle("Lock", Icons.Rounded.Lock, Color(0xFF8E8E93), { null }) {
+    Toggle("Lock", Icons.Rounded.Lock, Color(0xFF8E8E93), null, { null }) {
         IslandService.instance?.globalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN, 450L); true
     },
-    Toggle("Quick settings", Icons.Rounded.Settings, Color(0xFF8E8E93), { null }) {
+    Toggle("Quick settings", Icons.Rounded.Settings, Color(0xFF8E8E93), Settings.ACTION_SETTINGS, { null }) {
         IslandService.instance?.globalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, 400L); true
     },
 )
@@ -313,21 +321,79 @@ private fun TogglesCard(geo: FloatArray?, onClosed: () -> Unit) {
                         .padding(horizontal = 12.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    NowPlayingRow(tick)
                     toggles.chunked(4).forEach { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                             row.forEach { t ->
-                                ToggleTile(t, tick) { if (t.tap(ctx)) close() else tick++ }
+                                ToggleTile(
+                                    t, tick,
+                                    onTap = { if (t.tap(ctx)) close() else tick++ },
+                                    onLong = t.settings?.let { act ->
+                                        {
+                                            openPanel(ctx, act)
+                                            close()
+                                        }
+                                    },
+                                )
                             }
                         }
                     }
+                    Text(
+                        "Long-press a tile for its settings",
+                        color = Color.White.copy(alpha = 0.4f), fontSize = 11.sp,
+                        modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                    )
                 }
             }
         }
     }
 }
 
+/** Music controls at the top of the drawer, when something's playing or paused. */
 @Composable
-private fun ToggleTile(t: Toggle, tick: Int, onTap: () -> Unit) {
+private fun NowPlayingRow(tick: Int) {
+    val m = remember(tick) { IslandService.instance?.currentMedia() } ?: return
+    val mw = IslandService.instance?.mediaControls()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color(0xFF16161A))
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val art = m.art ?: m.appIcon
+        if (art != null) {
+            androidx.compose.foundation.Image(
+                art.asImageBitmap(), contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)),
+            )
+        } else {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(Color(m.accent)))
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(m.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (m.artist.isNotBlank()) {
+                Text(m.artist, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        val btn = Modifier.size(40.dp).clip(CircleShape)
+        Box(btn.clickable { mw?.previous() }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White)
+        }
+        Box(btn.clickable { mw?.playPause() }, contentAlignment = Alignment.Center) {
+            Icon(if (m.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = if (m.playing) "Pause" else "Play", tint = Color.White)
+        }
+        Box(btn.clickable { mw?.next() }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White)
+        }
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ToggleTile(t: Toggle, tick: Int, onTap: () -> Unit, onLong: (() -> Unit)?) {
     val ctx = LocalContext.current
     val on = remember(tick) { runCatching { t.state(ctx) }.getOrNull() }
     val bg by animateColorAsState(
@@ -343,7 +409,7 @@ private fun ToggleTile(t: Toggle, tick: Int, onTap: () -> Unit) {
         Modifier
             .size(width = 76.dp, height = 82.dp)
             .clip(RoundedCornerShape(16.dp))
-            .clickable { onTap() },
+            .combinedClickable(onClick = onTap, onLongClick = onLong),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

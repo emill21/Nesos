@@ -333,6 +333,8 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     fun mediaControls(): MediaWatcher? = media
 
+    fun currentMedia(): MediaInfo? = view?.currentMedia()
+
     // ---------------------------------------------------------------- screen time nudge
 
     private var fgPkg = ""

@@ -179,6 +179,7 @@ fun NoteEditorFields(draft: NoteDraft, colors: EditorColors, big: Boolean, focus
     )
     val bodyStyle = TextStyle(color = colors.text, fontSize = if (big) 17.sp else 15.5.sp, lineHeight = if (big) 25.sp else 22.sp)
     val bodyFocus = remember { FocusRequester() }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val reqs = remember { HashMap<Long, FocusRequester>() }
     var focusKey by remember { mutableStateOf(-1L) }
     var focusTick by remember { mutableIntStateOf(0) }
@@ -240,7 +241,10 @@ fun NoteEditorFields(draft: NoteDraft, colors: EditorColors, big: Boolean, focus
                             modifier = Modifier
                                 .size(if (big) 26.dp else 22.dp)
                                 .clip(CircleShape)
-                                .clickable { draft.items[i] = item.copy(done = !item.done) },
+                                .clickable {
+                                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                    draft.items[i] = item.copy(done = !item.done)
+                                },
                         )
                         Spacer(Modifier.width(10.dp))
                         BasicTextField(

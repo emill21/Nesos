@@ -237,6 +237,7 @@ fun NotesTab(pad: PaddingValues, resumeTick: Int) {
 @Composable
 private fun NoteCard(n: Note, playing: Boolean, progress: Float, onPlay: () -> Unit, onDelete: () -> Unit, onOpen: () -> Unit, onToggle: (Int) -> Unit) {
     val isList = Checklist.isChecklist(n.text)
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val fmt = remember { java.text.SimpleDateFormat("EEE, MMM d · h:mm a", java.util.Locale.getDefault()) }
     val scheme = MaterialTheme.colorScheme
     val bg = if (n.color.isEmpty()) scheme.surfaceContainer
@@ -300,7 +301,10 @@ private fun NoteCard(n: Note, playing: Boolean, progress: Float, onPlay: () -> U
                                 Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .clickable { onToggle(i) }
+                                    .clickable {
+                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                                        onToggle(i)
+                                    }
                                     .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {

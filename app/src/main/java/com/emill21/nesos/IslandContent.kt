@@ -159,8 +159,8 @@ object SideArt {
             "native", "glyph", "ring", "disc", "app", "battery" -> ts
             "battery_o" -> ts * 1.05f
             "battery_v", "battery_vo" -> ts * 0.62f
-            "label", "text" -> textWidth(tp, s, s.text, textSize, h, d, s.kind == "text") + if (s.textBg) 2 * bgPad(d) else 0f
-            "iconlabel" -> ts + 6f * d + textWidth(tp, s, s.text, textSize, h, d, false) + if (s.textBg) bgPad(d) + 3f * d else 0f
+            "label", "text" -> textWidth(tp, s, s.text, textSize, h, d, s.kind == "text") + if (hasTextBg(s)) 2 * bgPad(d) else 0f
+            "iconlabel" -> ts + 6f * d + textWidth(tp, s, s.text, textSize, h, d, false) + if (hasTextBg(s)) bgPad(d) + 3f * d else 0f
             else -> 0f
         }
     }
@@ -172,7 +172,7 @@ object SideArt {
         val l = 0.2126f * Color.red(c) + 0.7152f * Color.green(c) + 0.0722f * Color.blue(c)
         return if (l < 110f) Color.WHITE else DARK
     }
-    private fun hasTextBg(s: SideSpec) = s.textBg && (s.kind == "label" || s.kind == "text" || s.kind == "iconlabel")
+    private fun hasTextBg(s: SideSpec) = s.textBg && s.text.isNotBlank() && (s.kind == "label" || s.kind == "text" || s.kind == "iconlabel")
 
     /** True if this side keeps moving (effects that animate), so the caller keeps drawing frames. */
     fun animates(s: SideSpec) = s.effect == "colorshift" || s.effect == "hologram" || s.effect == "particles"
@@ -206,11 +206,13 @@ object SideArt {
         // Tonal text: one flat, rounded color block behind the words (and icon).
         if (textBg) {
             val w = width(s, h, d, tp, textSize)
-            val bh = ts
+            // Stacked words are taller than one line, so the block grows to hold both.
+            val bh = if (s.stack && twoLines(s.text) != null) maxOf(ts, h - 4f * d) else ts
             box2.set(x, cy - bh / 2, x + w, cy + bh / 2)
             fill.shader = null
             fill.color = withAlpha(color, a * if (s.textBgFilled) 1f else 0.26f)
-            c.drawRoundRect(box2, bh / 2, bh / 2, fill)
+            val rr = minOf(bh, ts) / 2
+            c.drawRoundRect(box2, rr, rr, fill)
         }
         // Words on a solid block: black, or white if the color itself is dark.
         val onBlock = if (textBg && s.textBgFilled) withAlpha(onColor(color), a) else 0
