@@ -14,6 +14,7 @@ object Prefs {
     const val FONT = "font"                       // default | rounded | condensed | serif | mono
     const val TEXT_SCALE = "text_scale"
     const val CARD_RADIUS = "card_radius"
+    const val PILL_ROUND = "pill_round"           // 0.2 (squarer) … 1 (fully round)
     const val GLOW = "glow"
     const val BUBBLE = "bubble"
     const val BUBBLE_SIDE = "bubble_side"         // auto | right | left
@@ -198,7 +199,7 @@ object Prefs {
     )
 
     val floatDefaults = mapOf(
-        TEXT_SCALE to 1f, CARD_RADIUS to 40f, DROP_GAP to 8f,
+        TEXT_SCALE to 1f, CARD_RADIUS to 40f, PILL_ROUND to 1f, DROP_GAP to 8f,
         WIDTH to 80f, HEIGHT to 30f, OFFSET_X to 0f, OFFSET_Y to 0f, MUSIC_EXTRA to 14f, EDGE_MARGIN to 10f, ICON_GAP to 6f,
         ANIM_SPEED to 1f,
         PLAYER_SECONDS to 10f, PAUSE_LINGER to 20f,

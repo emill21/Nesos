@@ -72,7 +72,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         fun openToggles()
     }
 
-    private enum class Kind { HIDDEN, IDLE, BATTERY, MEDIA, LIVE, SPLIT, ALERT, NOTIF, PLAYER, BATTERY_INFO, CALL }
+    enum class Kind { HIDDEN, IDLE, BATTERY, MEDIA, LIVE, SPLIT, ALERT, NOTIF, PLAYER, BATTERY_INFO, CALL }
     private enum class Btn { NONE, PREV, PLAY, NEXT }
 
     /** w/h/r/alpha = geometry; cw/ch = the size its content is laid out for. */
@@ -416,6 +416,26 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var chargeAnimAt = 0L
     private var chargeAnim = "sweep"
     private var appGlow = true
+    private var pillRound = 1f
+
+    // A pill shown for a few seconds from an item's editor ("Show pill"), using its current styling.
+    private var previewPill: Pair<Kind, Any>? = null
+    private var previewUntil = 0L
+
+    fun currentMedia(): MediaInfo? = media
+
+    fun showPreviewPill(kind: Kind, payload: Any, ms: Long) {
+        previewPill = kind to payload
+        previewUntil = SystemClock.uptimeMillis() + ms
+        styleCache.clear()
+        evaluate(force = true)
+        main.postDelayed({
+            if (SystemClock.uptimeMillis() >= previewUntil) {
+                previewPill = null
+                evaluate()
+            }
+        }, ms + 20)
+    }
 
     private fun startChargeAnim(delay: Long) {
         if (chargeAnim == "sweep") sweepAt = now() + delay else chargeAnimAt = now() + delay
@@ -694,6 +714,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         chargeSweep = Prefs.bool(c, Prefs.CHARGE_SWEEP)
         chargeAnim = Prefs.str(c, Prefs.CHARGE_ANIM)
         appGlow = Prefs.bool(c, Prefs.APP_GLOW)
+        pillRound = Prefs.float(c, Prefs.PILL_ROUND).coerceIn(0.1f, 1f)
         unlockAnim = Prefs.bool(c, Prefs.UNLOCK_ANIM)
 
         showMedia = Prefs.bool(c, Prefs.MEDIA)
@@ -1014,6 +1035,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     /** Ongoing things that can sit on the island, most important first. */
     private fun persistentList(): List<Pair<Kind, Any>> {
+        previewPill?.let { if (SystemClock.uptimeMillis() < previewUntil) return listOf(it) }
         val out = ArrayList<Pair<Kind, Any>>()
         val lives = live.values.filter { it.key !in dismissedLive }.reversed()
         val m = media
@@ -1535,7 +1557,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
         val w = lerp(from.w, to.w, wT())
         val h = lerp(from.h, to.h, hT())
-        val r = min(lerp(from.r, to.r, hT()), h / 2)
+        val r = min(lerp(from.r, to.r, hT()), h / 2 * pillRound)
         val tc = t.coerceIn(0f, 1f)
         val a = lerp(from.alpha, to.alpha, smooth(0f, 0.6f, tc))
         island.set(cx - w / 2, top, cx + w / 2, top + h)

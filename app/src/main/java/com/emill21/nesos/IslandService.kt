@@ -548,6 +548,22 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     private fun showPreview(key: String) {
         val def = Items.byKey(key) ?: return
+        view?.prefsChanged()
+        // Music and charging have their own pills: show those, with your styling.
+        if (key == Prefs.MEDIA) {
+            val real = view?.currentMedia()
+            val now = System.currentTimeMillis()
+            val m = real ?: MediaInfo(
+                title = "Your song", artist = "Artist", art = null, accent = 0xFFB388FF.toInt(), playing = true,
+                duration = 200_000L, position = 42_000L, positionTime = now, speed = 1f, pkg = packageName,
+            )
+            view?.showPreviewPill(IslandView.Kind.MEDIA, m, 5000L)
+            return
+        }
+        if (key == Prefs.CHARGE_PILL) {
+            view?.showPreviewPill(IslandView.Kind.BATTERY, 76, 5000L)
+            return
+        }
         if (def.alert) {
             val kind = def.kind ?: return
             view?.showAlert(AlertInfo(kind, def.label, def.value, def.color, item = key))

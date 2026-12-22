@@ -250,6 +250,11 @@ private fun AppearancePage(onReset: () -> Unit) {
         RowDivider()
         PrefSlider("Text size", Prefs.TEXT_SCALE, 0.8f..1.3f) { "${(it * 100).roundToInt()}%" }
     }
+    Section("Island shape") {
+        PrefSlider("Corner roundness", Prefs.PILL_ROUND, 0.2f..1f, desc = "How round the island's corners are. All the way right is fully round") {
+            "${(it * 100).roundToInt()}%"
+        }
+    }
     Section("Cards") {
         PrefSlider("Corner roundness", Prefs.CARD_RADIUS, 16f..48f, desc = "For notifications, the player and the charging card") {
             "${it.roundToInt()} dp"

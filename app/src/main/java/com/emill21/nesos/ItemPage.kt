@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -586,7 +587,7 @@ private fun ChoiceStrip(grid: Boolean, content: @Composable () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) { content() }
     } else {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+        Row(Modifier.fillMaxWidth().nestedScroll(KeepScroll).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) { content() }
     }
 }
 
@@ -693,7 +694,7 @@ private fun ContentTab(
         ChoiceStrip(true) { texts.forEach { (v, _) -> RoundChoice(v == current, null, { pick(v) }) { variantArt(v) } } }
     } else {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier.fillMaxWidth().nestedScroll(KeepScroll).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -744,6 +745,21 @@ private fun ContentTab(
             }
         }
     }
+}
+
+/**
+ * Rows you can scroll sideways keep the swipe to themselves: reaching the end of a row
+ * doesn't flip to the next tab. Swiping on anything else still changes tabs.
+ */
+private object KeepScroll : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    override fun onPostScroll(
+        consumed: androidx.compose.ui.geometry.Offset,
+        available: androidx.compose.ui.geometry.Offset,
+        source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
+    ) = androidx.compose.ui.geometry.Offset(available.x, 0f)
+
+    override suspend fun onPostFling(consumed: androidx.compose.ui.unit.Velocity, available: androidx.compose.ui.unit.Velocity) =
+        androidx.compose.ui.unit.Velocity(available.x, 0f)
 }
 
 // ---------------------------------------------------------------- Icon style
@@ -900,7 +916,7 @@ private fun TextOptions(item: IslandItem, side: SideStyle, right: Boolean, curre
         Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Font", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp))
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                Modifier.fillMaxWidth().nestedScroll(KeepScroll).horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 val now = side.font ?: "default"
