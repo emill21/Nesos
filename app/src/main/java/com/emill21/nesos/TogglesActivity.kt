@@ -429,12 +429,12 @@ private fun ToggleTile(t: Toggle, tick: Int, modifier: Modifier, onTap: () -> Un
             .clip(RoundedCornerShape(corner))
             .background(bg)
             .combinedClickable(onClick = onTap, onLongClick = onLong)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(t.icon, contentDescription = null, tint = fg, modifier = Modifier.size(24.dp))
-        Column(Modifier.padding(start = 12.dp)) {
-            Text(t.label, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.padding(start = 10.dp)) {
+            Text(t.label, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 when (state) {
                     true -> t.onText

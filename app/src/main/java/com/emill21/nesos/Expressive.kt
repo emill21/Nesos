@@ -239,7 +239,7 @@ fun FloatingBar(tabs: List<Tab>, selected: Tab, modifier: Modifier = Modifier, o
         shadowElevation = 8.dp,
         modifier = modifier.navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 14.dp).widthIn(max = 420.dp).height(68.dp),
     ) {
-        Row(Modifier.fillMaxHeight().padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             tabs.forEach { t ->
                 val on = t == selected
                 val bg by animateColorAsState(if (on) scheme.primary else Color.Transparent, tween(220), label = "tab")
