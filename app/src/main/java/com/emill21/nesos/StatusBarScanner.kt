@@ -120,12 +120,12 @@ class StatusBarScanner(private val svc: AccessibilityService) {
             }
             icons += found
             if (!tall || found > 0 || below == 0) statusBar = true
-            // Only call the shade open once it's mostly down; until then the island just shrinks with it.
-            if (tall && below > 6 && !locked && shadeBottom > screenH * 0.75f) shade = true
+            // Only call the shade open once it is about halfway down; until then the island just eases with it.
+            if (tall && below > 6 && !locked && shadeBottom > screenH * 0.45f) shade = true
         }
         if (!sawSystemUi) return null
         val fraction = if (locked || shadeBottom <= statusBarHeight * 3) 0f
-        else ((shadeBottom - statusBarHeight * 3).toFloat() / (screenH * 0.75f - statusBarHeight * 3)).coerceIn(0f, 1f)
+        else ((shadeBottom - statusBarHeight * 3).toFloat() / (screenH * 0.45f - statusBarHeight * 3)).coerceIn(0f, 1f)
         return Result(left, right, statusBar, shade, icons, fraction)
     }
 }
