@@ -177,7 +177,16 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
     var gone by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
 
-    val draft = remember { NoteDraft(null) }
+    // Anything left unsaved last time (closed by tapping outside) comes back.
+    val restored = remember { NoteDrafts.take(ctx) }
+    val draft = remember { NoteDraft(restored) }
+    var showRestored by remember { mutableStateOf(restored != null) }
+    // Leaving some other way (home button, screen off) keeps the unsaved note too.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            if (!closing && !saved && !draft.isEmpty() && VoiceNoteService.recordingSince() == 0L) NoteDrafts.keep(ctx, draft)
+        }
+    }
     var showList by remember { mutableStateOf(false) }
     var showColors by remember { mutableStateOf(false) }
     var focusNow by remember { mutableStateOf(false) }
@@ -190,6 +199,7 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
     val close: () -> Unit = {
         if (!closing) {
             closing = true
+            if (!saved && !draft.isEmpty() && VoiceNoteService.recordingSince() == 0L) NoteDrafts.keep(ctx, draft)
             keyboard?.hide()
             scope.launch {
                 progress.animateTo(0f, spring(dampingRatio = 1f, stiffness = 420f))
@@ -321,6 +331,20 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
                             IslandPillChip()
                         }
 
+                        if (showRestored && !showList) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    "Your unsaved note is back",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFB0B0B8),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = {
+                                    draft.loadNote(null)
+                                    showRestored = false
+                                }) { Text("Discard") }
+                            }
+                        }
                         if (showList) {
                             Column(
                                 Modifier
@@ -387,11 +411,12 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
                                 }
                             }
                             TextButton(onClick = {
-                                // Opens the full editor in the app.
+                                // Opens the full editor in the app, keeping anything already typed here.
+                                val n = draft.save(ctx)
                                 IslandService.instance?.setNoteOpen(false)
-                                openNoteEditor(ctx, 0L)
+                                openNoteEditor(ctx, n?.id ?: draft.id)
                                 onClosed()
-                            }) { Text("Open the full editor") }
+                            }) { Text(if (draft.isEmpty()) "Open the full editor" else "Continue in the full editor") }
                         } else {
                             Box(
                                 Modifier

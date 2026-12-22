@@ -1149,7 +1149,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val leftSide = inset + SideArt.width(left, h, dp(1f), text, sp(13f))
         val pad = pillPad(h)
         val rightSide = when (right.kind) {
-            "timer" -> if (l.isTimer) pad + boldWidth(l.timerText()?.let { digitTemplate(it) } ?: l.title, sp(13f))
+            "timer" -> if (l.isTimer) pad + boldWidth(l.timerText()?.let { digitTemplate(it) } ?: l.title, sp(13f)) + if (right.textBg) dp(12f) else 0f
                 else pad + (h - dp(14f)) + dp(6f) + boldWidth("100%", sp(11.5f))
             else -> inset + SideArt.width(right, h, dp(1f), text, sp(13f))
         }
@@ -1887,6 +1887,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val bodyH = s * 0.82f * (1f - breathe) * (if (asleep) 0.85f else 1f)
         val bx = px + s / 2
         val by = baseY - bodyH / 2 - jump
+        petHit.set(px - dp(8f), island.top - dp(4f), px + s + dp(8f), island.bottom + dp(4f))
 
         val col = when (petKind) {
             "ghost" -> 0xFFF2F4F8.toInt()
@@ -2034,6 +2035,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     private val petPath = Path()
+    private val petHit = RectF()
 
     private fun drawIdleExtras(c: Canvas, cx: Float, top: Float, a: Float) {
         val level = batteryLevel
@@ -2059,13 +2061,16 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             }
             "weather" -> {
                 val w = host.weather() ?: return
-                val ix = island.left + pillPad(island.height()) - dp(3f)
-                drawWeatherIcon(c, ix + dp(7f), island.centerY(), dp(7f), w.icon, a)
                 text.typeface = bold
                 text.textSize = sp(11.5f)
+                val label = "${w.temp}°"
+                val tx = island.right - pillPad(island.height()) + dp(3f)
+                // With the pet living on the left, the icon moves over beside the temperature.
+                val ix = if (pet) tx - text.measureText(label) - dp(18f) else island.left + pillPad(island.height()) - dp(3f)
+                drawWeatherIcon(c, ix + dp(7f), island.centerY(), dp(7f), w.icon, a)
                 text.color = alphaOf(Color.WHITE, a)
                 text.textAlign = Paint.Align.RIGHT
-                c.drawText("${w.temp}°", island.right - pillPad(island.height()) + dp(3f), island.centerY() - (text.ascent() + text.descent()) / 2, text)
+                c.drawText(label, tx, island.centerY() - (text.ascent() + text.descent()) / 2, text)
                 text.textAlign = Paint.Align.LEFT
             }
             "time" -> {
@@ -2075,8 +2080,15 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 text.typeface = bold
                 text.textSize = sp(11f)
                 text.color = alphaOf(Color.WHITE, a)
-                text.textAlign = Paint.Align.LEFT
-                c.drawText(label, island.left + pillPad(island.height()) - dp(2f), island.centerY() - (text.ascent() + text.descent()) / 2, text)
+                // The pet lives on the left, so the time moves to the right when it's on.
+                if (pet) {
+                    text.textAlign = Paint.Align.RIGHT
+                    c.drawText(label, island.right - pillPad(island.height()) + dp(2f), island.centerY() - (text.ascent() + text.descent()) / 2, text)
+                    text.textAlign = Paint.Align.LEFT
+                } else {
+                    text.textAlign = Paint.Align.LEFT
+                    c.drawText(label, island.left + pillPad(island.height()) - dp(2f), island.centerY() - (text.ascent() + text.descent()) / 2, text)
+                }
             }
         }
     }
@@ -2768,8 +2780,20 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             val full = l.timerText() ?: l.title
             // A timer that gained a digit (9:59 → 10:00) asks for a slightly wider pill.
             if (text.measureText(full) > room + dp(1f) && !animating) main.post { evaluate() }
+            var tx = outer
+            if (right.textBg) {
+                // Tonal / Filled: a flat color block behind the time.
+                val bpad = dp(6f)
+                val bh = SideArt.tileSize(h, dp(1f))
+                val w = text.measureText(full) + bpad * 2
+                tmp2.set(outer - w + dp(4f), cy - bh / 2, outer + dp(4f), cy + bh / 2)
+                fill.color = alphaOf(color, a * if (right.textBgFilled) 1f else 0.26f)
+                c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
+                tx = outer + dp(4f) - bpad
+                if (right.textBgFilled) text.color = alphaOf(SideArt.onColor(color), a)
+            }
             val label = TextUtils.ellipsize(full, text, max(0f, room), TextUtils.TruncateAt.END)
-            c.drawText(label, 0, label.length, outer, cy - (text.ascent() + text.descent()) / 2, text)
+            c.drawText(label, 0, label.length, tx, cy - (text.ascent() + text.descent()) / 2, text)
             text.textAlign = Paint.Align.LEFT
             text.fontFeatureSettings = null
             return
@@ -4525,7 +4549,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 buzz()
             }
             Kind.IDLE -> when {
-                pet -> {
+                // Tapping the pet pokes it; the rest of the island works as usual.
+                pet && petHit.contains(x, y) -> {
                     petPokeAt = now()
                     buzz()
                     invalidate()

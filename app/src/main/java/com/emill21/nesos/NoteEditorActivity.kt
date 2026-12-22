@@ -27,7 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Notes
+import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -119,7 +119,7 @@ private fun NoteEditorScreen(id: Long, onDone: () -> Unit) {
                 }
                 IconButton(onClick = { draft.toggleList() }) {
                     Icon(
-                        if (draft.isList) Icons.Rounded.Notes else Icons.Rounded.Checklist,
+                        if (draft.isList) Icons.AutoMirrored.Rounded.Notes else Icons.Rounded.Checklist,
                         contentDescription = if (draft.isList) "Turn into text" else "Turn into a checklist",
                     )
                 }

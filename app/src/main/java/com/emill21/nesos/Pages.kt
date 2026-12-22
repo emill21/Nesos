@@ -1009,6 +1009,25 @@ private fun AboutPage(resumeTick: Int, onResetAll: () -> Unit) {
                 ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
+        RowDivider()
+        val canWrite = remember(resumeTick) { Settings.System.canWrite(ctx) }
+        PermissionRow("Change system settings", "Optional: lets quick toggles switch auto-rotate", canWrite) {
+            ctx.startActivity(
+                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+        RowDivider()
+        val mic = remember(resumeTick) {
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        PermissionRow("Microphone", "Optional: voice notes and the music waveform", mic) {
+            ctx.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
         if (!a11y || !notif) {
             Hint(
                 "Switch greyed out? Android blocks these for apps installed outside the Play Store. " +

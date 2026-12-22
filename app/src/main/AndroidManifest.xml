@@ -55,6 +55,7 @@
         <activity
             android:name=".NoteEditorActivity"
             android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".TogglesActivity"

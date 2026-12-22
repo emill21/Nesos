@@ -62,6 +62,9 @@ class EventWatcher(
             if (lastState[kind] == turnedOn) return
             lastState[kind] = turnedOn
         }
+        // The state is remembered even when this alert is switched off, so the next real change
+        // (say, Battery Saver turning off) isn't mistaken for a repeat.
+        if (!on(key)) return
         alert(AlertInfo(kind, label, value ?: if (turnedOn) "On" else "Off", if (turnedOn) color else GREY, off = !turnedOn, item = key))
     }
 
@@ -90,27 +93,27 @@ class EventWatcher(
                 PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
                     val now = ctx.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
                     val key = if (now) Prefs.EV_SAVER_ON else Prefs.EV_SAVER_OFF
-                    if (on(key)) say(key, AlertKind.SAVER, "Battery Saver", now, AMBER)
+                    say(key, AlertKind.SAVER, "Battery Saver", now, AMBER)
                 }
                 ACTION_AP -> when (i.getIntExtra("wifi_state", -1)) {
-                    AP_ENABLED -> if (on(Prefs.EV_HOTSPOT_ON)) say(Prefs.EV_HOTSPOT_ON, AlertKind.HOTSPOT, "Hotspot", true, PINK)
-                    AP_DISABLED -> if (on(Prefs.EV_HOTSPOT_OFF)) say(Prefs.EV_HOTSPOT_OFF, AlertKind.HOTSPOT, "Hotspot", false, PINK)
+                    AP_ENABLED -> say(Prefs.EV_HOTSPOT_ON, AlertKind.HOTSPOT, "Hotspot", true, PINK)
+                    AP_DISABLED -> say(Prefs.EV_HOTSPOT_OFF, AlertKind.HOTSPOT, "Hotspot", false, PINK)
                 }
                 BluetoothAdapter.ACTION_STATE_CHANGED -> when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
-                    BluetoothAdapter.STATE_ON -> if (on(Prefs.EV_BT_ON)) say(Prefs.EV_BT_ON, AlertKind.BLUETOOTH, "Bluetooth", true, SKY)
-                    BluetoothAdapter.STATE_OFF -> if (on(Prefs.EV_BT_OFF)) say(Prefs.EV_BT_OFF, AlertKind.BLUETOOTH, "Bluetooth", false, SKY)
+                    BluetoothAdapter.STATE_ON -> say(Prefs.EV_BT_ON, AlertKind.BLUETOOTH, "Bluetooth", true, SKY)
+                    BluetoothAdapter.STATE_OFF -> say(Prefs.EV_BT_OFF, AlertKind.BLUETOOTH, "Bluetooth", false, SKY)
                 }
                 Intent.ACTION_AIRPLANE_MODE_CHANGED -> {
                     val now = i.getBooleanExtra("state", false)
                     val key = if (now) Prefs.EV_AIR_ON else Prefs.EV_AIR_OFF
-                    if (on(key)) say(key, AlertKind.AIRPLANE, "Airplane mode", now, SKY)
+                    say(key, AlertKind.AIRPLANE, "Airplane mode", now, SKY)
                 }
                 LocationManager.MODE_CHANGED_ACTION -> {
                     val now = ctx.getSystemService(LocationManager::class.java)?.isLocationEnabled == true
                     if (now == lastLocation) return
                     lastLocation = now
                     val key = if (now) Prefs.EV_LOC_ON else Prefs.EV_LOC_OFF
-                    if (on(key)) say(key, AlertKind.LOCATION, "Location", now, TEAL)
+                    say(key, AlertKind.LOCATION, "Location", now, TEAL)
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED, Intent.ACTION_MEDIA_MOUNTED -> usb(true)
                 UsbManager.ACTION_USB_DEVICE_DETACHED, Intent.ACTION_MEDIA_UNMOUNTED, Intent.ACTION_MEDIA_EJECT -> usb(false)
@@ -128,7 +131,7 @@ class EventWatcher(
     ) : ConnectivityManager.NetworkCallback() {
         private val nets = HashSet<Network>()
         private val lostCheck = Runnable {
-            if (nets.isEmpty() && settled() && on(offKey)) report(false)
+            if (nets.isEmpty() && settled()) report(false)
         }
 
         override fun onAvailable(network: Network) {
@@ -136,7 +139,7 @@ class EventWatcher(
                 val first = nets.isEmpty()
                 nets.add(network)
                 main.removeCallbacks(lostCheck)
-                if (first && settled() && on(onKey)) report(true)
+                if (first && settled()) report(true)
             }
         }
 
@@ -201,13 +204,13 @@ class EventWatcher(
             val b = system(Settings.System.SCREEN_BRIGHTNESS_MODE)
             if (b != brightnessMode && b >= 0) {
                 brightnessMode = b
-                if (on(Prefs.EV_BRIGHTNESS)) say(Prefs.EV_BRIGHTNESS, AlertKind.BRIGHTNESS, "Adaptive brightness", b == 1, AMBER)
+                say(Prefs.EV_BRIGHTNESS, AlertKind.BRIGHTNESS, "Adaptive brightness", b == 1, AMBER)
             }
             val r = system(Settings.System.ACCELEROMETER_ROTATION)
             if (r != rotation && r >= 0) {
                 rotation = r
                 val key = if (r == 1) Prefs.EV_ROTATE_ON else Prefs.EV_ROTATE_OFF
-                if (on(key)) say(key, AlertKind.ROTATE, "Auto-rotate", r == 1, 0xFFE0E0E6.toInt())
+                say(key, AlertKind.ROTATE, "Auto-rotate", r == 1, 0xFFE0E0E6.toInt())
             }
         }
     }

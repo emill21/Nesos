@@ -48,7 +48,7 @@ import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -173,7 +173,7 @@ private val toggles = listOf(
             openPanel(ctx, Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS); true
         }
     },
-    Toggle("Sound", Icons.Rounded.VolumeUp, Color(0xFFFF9F0A), {
+    Toggle("Sound", Icons.AutoMirrored.Rounded.VolumeUp, Color(0xFFFF9F0A), {
         it.getSystemService(AudioManager::class.java)?.ringerMode == AudioManager.RINGER_MODE_NORMAL
     }) { ctx ->
         val am = ctx.getSystemService(AudioManager::class.java)
@@ -218,7 +218,7 @@ private val toggles = listOf(
     Toggle("Lock", Icons.Rounded.Lock, Color(0xFF8E8E93), { null }) {
         IslandService.instance?.globalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN, 450L); true
     },
-    Toggle("All settings", Icons.Rounded.Settings, Color(0xFF8E8E93), { null }) {
+    Toggle("Quick settings", Icons.Rounded.Settings, Color(0xFF8E8E93), { null }) {
         IslandService.instance?.globalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, 400L); true
     },
 )
