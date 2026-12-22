@@ -553,9 +553,16 @@ val searchIndex = listOf(
     SearchItem("Accent color", "purple blue green pink orange", Page.APPEARANCE),
     SearchItem("Outline", "edge border", Page.APPEARANCE),
     SearchItem("Glow", "light", Page.APPEARANCE),
-    SearchItem("Two things at once", "split bubble timer music both", Page.APPEARANCE),
-    SearchItem("Drop below the status bar", "cards drop liquid", Page.APPEARANCE),
-    SearchItem("Idle island shows", "battery ring time weather resting", Page.APPEARANCE),
+    SearchItem("Two things at once", "split bubble timer music both", Page.LAYOUT),
+    SearchItem("Drop below the status bar", "cards drop", Page.LAYOUT),
+    SearchItem("Corners", "corner radius round square shape", Page.APPEARANCE),
+    SearchItem("Resting island shows", "battery ring time weather idle", Page.RESTING),
+    SearchItem("Island pet", "cat bunny blob ghost pet", Page.RESTING),
+    SearchItem("Quick toggles", "swipe down drawer flashlight wifi", Page.RESTING),
+    SearchItem("Hide when idle", "hide resting", Page.RESTING),
+    SearchItem("Charging animation", "sweep glow rings sparks fill", Page.BATTERY),
+    SearchItem("Music pill gestures", "tap long press swipe skip", Page.MUSIC),
+    SearchItem("Screen time nudge", "screen time apps minutes", Page.BEHAVIOUR),
     SearchItem("Font and text size", "typeface text", Page.APPEARANCE),
     SearchItem("Card shadow", "shadow", Page.APPEARANCE),
     SearchItem("Width and height", "size bigger smaller", Page.LAYOUT),
@@ -607,7 +614,7 @@ val searchIndex = listOf(
 )
 
 @Composable
-fun GroupTab(pad: PaddingValues, title: String, subtitle: String, pages: List<Page>, open: (Page) -> Unit) {
+fun GroupTab(pad: PaddingValues, title: String, subtitle: String, groups: List<Pair<String, List<Page>>>, open: (Page) -> Unit) {
     var query by remember { mutableStateOf("") }
     val q = query.trim().lowercase()
     val results = if (q.isEmpty()) emptyList() else searchIndex.filter {
@@ -650,7 +657,16 @@ fun GroupTab(pad: PaddingValues, title: String, subtitle: String, pages: List<Pa
                 }
             }
         } else {
-            pages.forEach { p -> BigCategoryCard(p) { open(p) } }
+            // Grouped list: one rounded block per group, a row per page.
+            groups.forEach { (label, pages) ->
+                TabLabel(label)
+                Section {
+                    pages.forEachIndexed { i, p ->
+                        NavRow(p.icon, p.color, p.title, p.subtitle) { open(p) }
+                        if (i < pages.size - 1) RowDivider()
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(16.dp))
     }

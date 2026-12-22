@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
@@ -181,18 +182,19 @@ fun notificationsOn(ctx: Context): Boolean =
 
 enum class Page(val title: String, val subtitle: String, val icon: ImageVector, val color: Color) {
     HOME("Nesos", "", Icons.Rounded.Tune, Color.Gray),
-    APPEARANCE("Appearance", "Colors, two-at-once, cards, idle", Icons.Rounded.Palette, Color(0xFFEC6AA0)),
-    LAYOUT("Size & position", "Fit it to your camera and icons", Icons.Rounded.OpenWith, Color(0xFF5B8DEF)),
+    APPEARANCE("Look", "Colors, corners, skins, text", Icons.Rounded.Palette, Color(0xFFEC6AA0)),
+    RESTING("Resting island", "What it shows, pet, quick toggles", Icons.Rounded.Pets, Color(0xFF8BC34A)),
+    LAYOUT("Size & position", "Camera fit, status bar, cards, two at once", Icons.Rounded.OpenWith, Color(0xFF5B8DEF)),
     ANIMATION("Animations", "Morph style, speed and effects", Icons.Rounded.AutoAwesome, Color(0xFFA574F2)),
-    MUSIC("Music", "Pill, live waveform, player, queue", Icons.Rounded.MusicNote, Color(0xFFF26D5B)),
+    MUSIC("Music", "Pill, waveform, player, music gestures", Icons.Rounded.MusicNote, Color(0xFFF26D5B)),
     NOTIFICATIONS("Notifications", "Pop-ups, privacy, hidden apps", Icons.Rounded.Notifications, Color(0xFFE9A72F)),
     LIVE("Live activities", "Media, flashlight, timers, calls, speed", Icons.Rounded.Timer, Color(0xFFF2853D)),
-    BATTERY("Battery & charging", "Charging card, alerts, live stats", Icons.Rounded.BatteryChargingFull, Color(0xFF34B87A)),
+    BATTERY("Battery & charging", "Live stats, charging animation, alerts", Icons.Rounded.BatteryChargingFull, Color(0xFF34B87A)),
     ALERTS("Events", "Wi-Fi, Bluetooth, hotspot, theme and more", Icons.Rounded.Campaign, Color(0xFF2FB4C2)),
     WEATHER("Weather", "Temperature and rain alerts", Icons.Rounded.WbSunny, Color(0xFFF5B83D)),
-    PHONE("Privacy", "Camera & mic dots", Icons.Rounded.Videocam, Color(0xFF5E9CF2)),
-    BEHAVIOUR("Behavior", "When to hide, haptics", Icons.Rounded.Tune, Color(0xFF7C8796)),
-    GESTURES("Gestures", "Tap, double-tap, long-press", Icons.Rounded.TouchApp, Color(0xFF4FA3E8)),
+    PHONE("Privacy", "Camera & mic dots, timer chip", Icons.Rounded.Videocam, Color(0xFF5E9CF2)),
+    BEHAVIOUR("Behavior", "When to hide, screen time, haptics", Icons.Rounded.Tune, Color(0xFF7C8796)),
+    GESTURES("Gestures", "Double-tap, long-press, swipes", Icons.Rounded.TouchApp, Color(0xFF4FA3E8)),
     ABOUT("About & help", "Permissions, app theme, reset", Icons.Rounded.Info, Color(0xFF8E8E93)),
 }
 
@@ -267,7 +269,7 @@ fun NesosApp(resumeTick: Int) {
                             Tab.HOME -> HomeTab(pad, resumeTick, open = { page = it }, goTab = { tab = it })
                             Tab.CUSTOMISE -> CustomiseTab(pad) { page = it }
                             Tab.NOTES -> NotesTab(pad, resumeTick)
-                            Tab.SETTINGS -> GroupTab(pad, "Settings", "How it behaves, gestures and help. Search finds any setting.", settingsPages) { page = it }
+                            Tab.SETTINGS -> GroupTab(pad, "Settings", "Everything in one place. Search finds any setting.", settingsGroups) { page = it }
                         }
                     }
                 }
@@ -305,6 +307,13 @@ fun NesosApp(resumeTick: Int) {
     }
 }
 
-val islandPages = listOf(Page.APPEARANCE, Page.LAYOUT, Page.ANIMATION)
-val featurePages = listOf(Page.LIVE, Page.ALERTS, Page.MUSIC, Page.NOTIFICATIONS, Page.BATTERY, Page.WEATHER, Page.PHONE)
-val settingsPages = listOf(Page.BEHAVIOUR, Page.GESTURES, Page.ABOUT)
+val islandPages = listOf(Page.APPEARANCE, Page.RESTING, Page.LAYOUT, Page.ANIMATION)
+val featurePages = listOf(Page.MUSIC, Page.NOTIFICATIONS, Page.LIVE, Page.ALERTS, Page.BATTERY, Page.WEATHER)
+val settingsPages = listOf(Page.GESTURES, Page.BEHAVIOUR, Page.PHONE, Page.ABOUT)
+
+/** Every page, in groups, for the Settings tab. */
+val settingsGroups = listOf(
+    "The island" to islandPages,
+    "What it shows" to featurePages,
+    "How it works" to settingsPages,
+)

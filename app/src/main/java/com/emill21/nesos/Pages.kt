@@ -108,6 +108,7 @@ fun SettingsPage(page: Page, pad: PaddingValues, resumeTick: Int, onResetAll: ()
             PageHeader(page)
             when (page) {
                 Page.APPEARANCE -> AppearancePage { localReset++ }
+                Page.RESTING -> RestingPage { localReset++ }
                 Page.LAYOUT -> LayoutPage { localReset++ }
                 Page.ANIMATION -> AnimationPage { localReset++ }
                 Page.MUSIC -> MusicPage()
@@ -168,18 +169,27 @@ private fun AppearancePage(onReset: () -> Unit) {
         )
         RowDivider()
         PrefChoice(
-            "Outline", Prefs.OUTLINE,
-            listOf("none" to "None", "subtle" to "Subtle", "album" to "Matches content"),
-            desc = "A thin edge so it stands out on dark wallpapers",
-        )
-        RowDivider()
-        PrefChoice(
             "Accent", Prefs.ACCENT,
             listOf("auto" to "Match content", "purple" to "Purple", "blue" to "Blue", "green" to "Green", "pink" to "Pink", "orange" to "Orange"),
             desc = "Used for ripples, outlines, the battery ring and glow",
         )
         RowDivider()
+        PrefChoice(
+            "Outline", Prefs.OUTLINE,
+            listOf("none" to "None", "subtle" to "Subtle", "album" to "Matches content"),
+            desc = "A thin edge so it stands out on dark wallpapers",
+        )
+        RowDivider()
         PrefSwitch("Glow", "A soft, breathing glow behind music and charging", Prefs.GLOW)
+    }
+    Section("Corners") {
+        PrefSlider("Island corners", Prefs.ISLAND_RADIUS, 4f..48f, desc = "The island and its pills. Past half its height it's fully round") {
+            "${it.roundToInt()} dp"
+        }
+        RowDivider()
+        PrefSlider("Card corners", Prefs.CARD_RADIUS, 4f..48f, desc = "Notifications, the player and the charging card") {
+            "${it.roundToInt()} dp"
+        }
     }
     Section("Skin") {
         PrefChoice(
@@ -192,6 +202,44 @@ private fun AppearancePage(onReset: () -> Unit) {
             desc = "Moving skins use a little more battery. Season picks snow, petals, fireflies or leaves for the time of year",
         )
     }
+    Section("Text") {
+        PrefChoice(
+            "Font", Prefs.FONT,
+            listOf("default" to "Default", "condensed" to "Condensed", "serif" to "Serif", "mono" to "Mono"),
+        )
+        RowDivider()
+        PrefSlider("Text size", Prefs.TEXT_SCALE, 0.8f..1.3f) { "${(it * 100).roundToInt()}%" }
+    }
+    Section("Cards") {
+        PrefSwitch("Card shadow", "A soft shadow under cards so they float above your apps", Prefs.CARD_SHADOW)
+        RowDivider()
+        PrefSwitch(
+            "Liquid split",
+            "Cards and the bubble stretch and pull away from the island like a droplet",
+            Prefs.GOO,
+        )
+    }
+    ResetButton(
+        "Reset look",
+        listOf(Prefs.ISLAND_COLOR, Prefs.OUTLINE, Prefs.GLOW, Prefs.FONT, Prefs.TEXT_SCALE, Prefs.CARD_RADIUS, Prefs.ISLAND_RADIUS,
+            Prefs.GOO, Prefs.ACCENT, Prefs.CARD_SHADOW, Prefs.SKIN),
+        onReset,
+    )
+}
+
+// ---------------------------------------------------------------- Resting island
+
+@Composable
+private fun RestingPage(onReset: () -> Unit) {
+    Section("What it shows") {
+        PrefChoice(
+            "Beside the camera", Prefs.IDLE_SHOWS,
+            listOf("nothing" to "Nothing", "ring" to "Battery ring", "battery" to "Battery %", "time" to "Time", "weather" to "Weather"),
+            desc = "Battery ring draws a thin charge ring around the camera",
+        )
+        RowDivider()
+        PrefSwitch("Hide when nothing's happening", "Only appear for music, alerts and the like. Gestures over the camera still work", Prefs.HIDE_IDLE)
+    }
     Section("Island pet") {
         PrefSwitch("Island pet", "A tiny friend lives on the resting island. Tap it to say hi", Prefs.PET)
         RowDivider()
@@ -201,12 +249,56 @@ private fun AppearancePage(onReset: () -> Unit) {
             Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
         )
     }
-    Section("When it's resting") {
-        PrefChoice(
-            "Idle island shows", Prefs.IDLE_SHOWS,
-            listOf("nothing" to "Nothing", "ring" to "Battery ring", "battery" to "Battery %", "time" to "Time", "weather" to "Weather"),
-            desc = "Battery ring draws a thin charge ring around the camera",
+    Section("Swipe down") {
+        PrefSwitch("Quick toggles", "Swipe down on the resting island for flashlight, Wi-Fi, Do Not Disturb and more", Prefs.TOGGLES_DRAWER)
+    }
+    ResetButton("Reset resting island", listOf(Prefs.IDLE_SHOWS, Prefs.HIDE_IDLE, Prefs.PET, Prefs.PET_KIND, Prefs.TOGGLES_DRAWER), onReset)
+}
+
+// ---------------------------------------------------------------- Size & position
+
+@Composable
+private fun LayoutPage(onReset: () -> Unit) {
+    Section("Resting island") {
+        Hint(
+            "It centers on your front camera automatically. Fine-tune it here and watch it move live.",
+            Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
         )
+        PrefSlider("Width", Prefs.WIDTH, 60f..200f) { "${it.roundToInt()} dp" }
+        PrefSlider("Height", Prefs.HEIGHT, 20f..48f) { "${it.roundToInt()} dp" }
+        PrefSlider("Move up / down", Prefs.OFFSET_Y, -20f..40f) { "${it.roundToInt()} dp" }
+        PrefSlider("Move left / right", Prefs.OFFSET_X, -80f..80f) { "${it.roundToInt()} dp" }
+    }
+    Section("Status bar") {
+        PrefSwitch(
+            "Stay clear of status bar icons",
+            "Pills never grow over your clock, notification icons, Bluetooth, ringer or battery icons",
+            Prefs.AVOID_ICONS,
+        )
+        RowDivider()
+        PrefSlider("Space around icons", Prefs.ICON_GAP, 0f..20f) { "${it.roundToInt()} dp" }
+        RowDivider()
+        ScanReadout()
+    }
+    Section("Pills") {
+        PrefSlider("Music pill width", Prefs.MUSIC_EXTRA, 10f..70f, desc = "Extra width on each side of the camera") {
+            "+${it.roundToInt()} dp"
+        }
+    }
+    Section("Cards") {
+        PrefSwitch(
+            "Drop below the status bar",
+            "The player, charging card and notifications drop down so your status bar icons stay visible",
+            Prefs.DROP_CARDS,
+        )
+        RowDivider()
+        PrefSlider("Drop distance", Prefs.DROP_GAP, 0f..30f, desc = "Space between the status bar and the card") {
+            "${it.roundToInt()} dp"
+        }
+        RowDivider()
+        PrefSlider("Card edge gap", Prefs.EDGE_MARGIN, 4f..40f, desc = "Space between big cards and the screen edges") {
+            "${it.roundToInt()} dp"
+        }
     }
     Section("Two things at once") {
         PrefChoice(
@@ -223,89 +315,10 @@ private fun AppearancePage(onReset: () -> Unit) {
             desc = "It only appears where there's room between your status bar icons",
         )
     }
-    Section("Expanded cards") {
-        PrefSwitch(
-            "Drop below the status bar",
-            "The player, charging card and notifications drop down so your status bar icons stay visible",
-            Prefs.DROP_CARDS,
-        )
-        RowDivider()
-        PrefSlider("Drop distance", Prefs.DROP_GAP, 0f..30f, desc = "Space between the status bar and the card") {
-            "${it.roundToInt()} dp"
-        }
-        RowDivider()
-        PrefSwitch(
-            "Liquid split",
-            "Cards and the bubble stretch and pull away from the island like a droplet",
-            Prefs.GOO,
-        )
-        RowDivider()
-        PrefSwitch("Card shadow", "A soft shadow under cards so they float above your apps", Prefs.CARD_SHADOW)
-    }
-    Section("Text") {
-        PrefChoice(
-            "Font", Prefs.FONT,
-            listOf("default" to "Default", "condensed" to "Condensed", "serif" to "Serif", "mono" to "Mono"),
-        )
-        RowDivider()
-        PrefSlider("Text size", Prefs.TEXT_SCALE, 0.8f..1.3f) { "${(it * 100).roundToInt()}%" }
-    }
-    Section("Island shape") {
-        PrefSlider("Corner roundness", Prefs.PILL_ROUND, 0.2f..1f, desc = "How round the island's corners are. All the way right is fully round") {
-            "${(it * 100).roundToInt()}%"
-        }
-    }
-    Section("Cards") {
-        PrefSlider("Corner roundness", Prefs.CARD_RADIUS, 16f..48f, desc = "For notifications, the player and the charging card") {
-            "${it.roundToInt()} dp"
-        }
-    }
-    ResetButton(
-        "Reset appearance",
-        listOf(Prefs.ISLAND_COLOR, Prefs.OUTLINE, Prefs.GLOW, Prefs.FONT, Prefs.TEXT_SCALE, Prefs.CARD_RADIUS,
-            Prefs.BUBBLE, Prefs.BUBBLE_SIDE, Prefs.DROP_CARDS, Prefs.DROP_GAP, Prefs.GOO,
-            Prefs.TWO_MODE, Prefs.ACCENT, Prefs.CARD_SHADOW, Prefs.IDLE_SHOWS, Prefs.SKIN),
-        onReset,
-    )
-}
-
-// ---------------------------------------------------------------- Size & position
-
-@Composable
-private fun LayoutPage(onReset: () -> Unit) {
-    Section("Status bar") {
-        PrefSwitch(
-            "Stay clear of status bar icons",
-            "Pills never grow over your clock, notification icons, Bluetooth, ringer or battery icons",
-            Prefs.AVOID_ICONS,
-        )
-        RowDivider()
-        PrefSlider("Space around icons", Prefs.ICON_GAP, 0f..20f) { "${it.roundToInt()} dp" }
-        RowDivider()
-        ScanReadout()
-    }
-    Section("Idle island") {
-        Hint(
-            "It centers on your front camera automatically. Fine-tune it here and watch it move live.",
-            Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-        )
-        PrefSlider("Width", Prefs.WIDTH, 60f..200f) { "${it.roundToInt()} dp" }
-        PrefSlider("Height", Prefs.HEIGHT, 20f..48f) { "${it.roundToInt()} dp" }
-        PrefSlider("Move up / down", Prefs.OFFSET_Y, -20f..40f) { "${it.roundToInt()} dp" }
-        PrefSlider("Move left / right", Prefs.OFFSET_X, -80f..80f) { "${it.roundToInt()} dp" }
-    }
-    Section("Pills & cards") {
-        PrefSlider("Music pill width", Prefs.MUSIC_EXTRA, 10f..70f, desc = "Extra width on each side of the camera") {
-            "+${it.roundToInt()} dp"
-        }
-        RowDivider()
-        PrefSlider("Card edge gap", Prefs.EDGE_MARGIN, 4f..40f, desc = "Space between big cards and the screen edges") {
-            "${it.roundToInt()} dp"
-        }
-    }
     ResetButton(
         "Reset size & position",
-        listOf(Prefs.WIDTH, Prefs.HEIGHT, Prefs.OFFSET_X, Prefs.OFFSET_Y, Prefs.MUSIC_EXTRA, Prefs.EDGE_MARGIN, Prefs.ICON_GAP, Prefs.AVOID_ICONS),
+        listOf(Prefs.WIDTH, Prefs.HEIGHT, Prefs.OFFSET_X, Prefs.OFFSET_Y, Prefs.MUSIC_EXTRA, Prefs.EDGE_MARGIN, Prefs.ICON_GAP, Prefs.AVOID_ICONS,
+            Prefs.DROP_CARDS, Prefs.DROP_GAP, Prefs.TWO_MODE, Prefs.BUBBLE, Prefs.BUBBLE_SIDE),
         onReset,
     )
 }
@@ -342,21 +355,13 @@ private fun AnimationPage(onReset: () -> Unit) {
         RowDivider()
         PrefSwitch("Wiggle on arrival", "A quick shake when a notification or alert lands", Prefs.ARRIVAL_WIGGLE)
         RowDivider()
-        PrefSwitch("Charging animation", "Plays when you plug in", Prefs.CHARGE_SWEEP)
-        RowDivider()
-        PrefChoice(
-            "Charging style", Prefs.CHARGE_ANIM,
-            listOf("sweep" to "Sweep", "glow" to "Edge glow", "rings" to "Rings", "sparks" to "Sparks", "fill" to "Fill up"),
-            desc = "Edge glow lights up the top of the screen",
-        )
-        RowDivider()
         PrefSwitch("Unlock animation", "A padlock pops open when you unlock", Prefs.UNLOCK_ANIM)
     }
     TryRow()
     ResetButton(
         "Reset animations",
         listOf(Prefs.ANIM_STYLE, Prefs.ANIM_SPEED, Prefs.CONTENT_ANIM, Prefs.TAP_RIPPLE, Prefs.PRESS_SQUISH,
-            Prefs.ARRIVAL_WIGGLE, Prefs.CHARGE_SWEEP, Prefs.CHARGE_ANIM, Prefs.UNLOCK_ANIM),
+            Prefs.ARRIVAL_WIGGLE, Prefs.UNLOCK_ANIM),
         onReset,
     )
 }
@@ -469,16 +474,24 @@ private fun MusicPage() {
         RowDivider()
         PrefSwitch("Volume slider", "Change media volume right in the player", Prefs.PLAYER_VOLUME)
         RowDivider()
-        PrefChoice(
-            "Tapping the music pill", Prefs.TAP_MUSIC,
-            listOf("player" to "Open player", "playpause" to "Play / pause", "app" to "Open app"),
-        )
-        RowDivider()
         PrefSlider("Player closes after", Prefs.PLAYER_SECONDS, 4f..30f) { "${it.roundToInt()} s" }
         RowDivider()
         PrefSlider("Keep pill after pausing", Prefs.PAUSE_LINGER, 0f..60f) {
             if (it < 1f) "Hide at once" else "${it.roundToInt()} s"
         }
+    }
+    Section("Touching the music pill") {
+        PrefChoice(
+            "Tap", Prefs.TAP_MUSIC,
+            listOf("player" to "Open player", "playpause" to "Play / pause", "app" to "Open app"),
+        )
+        RowDivider()
+        PrefChoice(
+            "Long-press", Prefs.MEDIA_LONG_PRESS,
+            listOf("app" to "Open music app", "note" to "Quick note"),
+        )
+        RowDivider()
+        PrefSwitch("Swipe to skip", "Swipe left for the next song, right for the last one", Prefs.SWIPE_SKIP)
     }
 }
 
@@ -797,6 +810,15 @@ private fun BatteryPage() {
         RowDivider()
         PrefChoice("Temperature", Prefs.TEMP_UNIT, listOf("f" to "°F", "c" to "°C"))
     }
+    Section("Charging animation") {
+        PrefSwitch("Charging animation", "Plays when you plug in", Prefs.CHARGE_SWEEP)
+        RowDivider()
+        PrefChoice(
+            "Style", Prefs.CHARGE_ANIM,
+            listOf("sweep" to "Sweep", "glow" to "Edge glow", "rings" to "Rings", "sparks" to "Sparks", "fill" to "Fill up"),
+            desc = "Edge glow lights up the top of the screen",
+        )
+    }
     Section("Alerts") {
         PrefSwitch("Charging", "When you plug in", Prefs.CHARGE_ALERT)
         RowDivider()
@@ -873,18 +895,7 @@ private fun AlertsPage() {
 private fun BehaviourPage() {
     val ctx = LocalContext.current
     var pick by remember { mutableStateOf(false) }
-    Section("Screen time") {
-        PrefSwitch("Screen time nudge", "A gentle pill when you've been in one app for a while", Prefs.SCREEN_TIME)
-        RowDivider()
-        PrefChoice(
-            "Nudge after", Prefs.SCREEN_TIME_MIN,
-            listOf("15" to "15 min", "30" to "30 min", "45" to "45 min", "60" to "1 hour", "90" to "1.5 hours", "120" to "2 hours"),
-            desc = "Then again each time that much more time goes by. Your home screen doesn't count",
-        )
-    }
     Section("When to hide") {
-        PrefSwitch("When idle", "Only appear when something's happening", Prefs.HIDE_IDLE)
-        RowDivider()
         PrefSwitch("In landscape", "Keep it out of sideways games and videos", Prefs.HIDE_LANDSCAPE)
         RowDivider()
         PrefSwitch("In full screen", "Disappear when an app hides the status bar", Prefs.HIDE_FULLSCREEN)
@@ -904,6 +915,15 @@ private fun BehaviourPage() {
         PrefSwitch("Haptics", "A tap you can feel when the island opens", Prefs.HAPTICS)
         RowDivider()
         PrefChoice("Strength", Prefs.HAPTIC_STRENGTH, listOf("light" to "Light", "medium" to "Medium", "strong" to "Strong"))
+    }
+    Section("Screen time nudge") {
+        PrefSwitch("Screen time nudge", "A gentle pill when you've been in one app for a while", Prefs.SCREEN_TIME)
+        RowDivider()
+        PrefChoice(
+            "Nudge after", Prefs.SCREEN_TIME_MIN,
+            listOf("15" to "15 min", "30" to "30 min", "45" to "45 min", "60" to "1 hour", "90" to "1.5 hours", "120" to "2 hours"),
+            desc = "Then again each time that much more time goes by. Your home screen doesn't count",
+        )
     }
     if (pick) AppPicker("Hide the island in", Prefs.HIDDEN_IN_APPS) { pick = false }
 }
@@ -925,24 +945,17 @@ private fun GesturesPage() {
             desc = "On the idle island and other pills",
         )
         RowDivider()
-        PrefChoice(
-            "Long-press the music pill", Prefs.MEDIA_LONG_PRESS,
-            listOf("app" to "Open music app", "note" to "Quick note"),
-        )
-        RowDivider()
-        PrefSwitch("Swipe to skip", "Swipe the music pill left for the next song, right for the last one", Prefs.SWIPE_SKIP)
-        RowDivider()
         PrefSwitch("Quick toggles", "Swipe down on the resting island for flashlight, Wi-Fi, Do Not Disturb and more", Prefs.TOGGLES_DRAWER)
-        RowDivider()
-        PrefChoice(
-            "Tap the music pill", Prefs.TAP_MUSIC,
-            listOf("player" to "Open player", "playpause" to "Play / pause", "app" to "Open app"),
+        Hint(
+            "Music pill gestures (tap, long-press, swipe to skip) are on the Music page.",
+            Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
         )
     }
     Section("Cheat sheet") {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Tip("Tap the music pill", "to open the player")
-            Tip("Swipe down", "on the island to open the player or charging card")
+            Tip("Swipe down", "on the resting island for quick toggles, or on a pill to open the player or charging card")
+            Tip("Swipe sideways", "on the music pill to skip songs")
             Tip("Drag the progress bar", "to skip through a song")
             Tip("Tap while charging", "to see speed, temperature and more")
             Tip("Swipe up", "to tuck a notification or card away")

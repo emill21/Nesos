@@ -416,7 +416,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var chargeAnimAt = 0L
     private var chargeAnim = "sweep"
     private var appGlow = true
-    private var pillRound = 1f
+    private var islandRadius = 48f
 
     // A pill shown for a few seconds from an item's editor ("Show pill"), using its current styling.
     private var previewPill: Pair<Kind, Any>? = null
@@ -714,7 +714,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         chargeSweep = Prefs.bool(c, Prefs.CHARGE_SWEEP)
         chargeAnim = Prefs.str(c, Prefs.CHARGE_ANIM)
         appGlow = Prefs.bool(c, Prefs.APP_GLOW)
-        pillRound = Prefs.float(c, Prefs.PILL_ROUND).coerceIn(0.1f, 1f)
+        islandRadius = Prefs.float(c, Prefs.ISLAND_RADIUS)
         unlockAnim = Prefs.bool(c, Prefs.UNLOCK_ANIM)
 
         showMedia = Prefs.bool(c, Prefs.MEDIA)
@@ -1459,7 +1459,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun updateTouch(b: Shape) {
         // A hidden idle island still answers a long-press (quick note) or double-tap over the camera.
-        val hiddenIdleGesture = b.kind == Kind.IDLE && (longPress != "none" || doubleTap != "none")
+        val hiddenIdleGesture = b.kind == Kind.IDLE && (longPress != "none" || doubleTap != "none" || togglesDrawer)
         val touchable = !suppressed && ((b.alpha > 0f && b.kind != Kind.HIDDEN) || hiddenIdleGesture)
         val pad = dp(8f)
         val top = yOf(b)
@@ -1557,7 +1557,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
         val w = lerp(from.w, to.w, wT())
         val h = lerp(from.h, to.h, hT())
-        val r = min(lerp(from.r, to.r, hT()), h / 2 * pillRound)
+        // Island corners (a setting, in dp) apply to the island and pills; cards keep their own.
+        val r = min(lerp(from.r, to.r, hT()), h / 2).let { if (h < barH * 1.8f) min(it, dp(islandRadius)) else it }
         val tc = t.coerceIn(0f, 1f)
         val a = lerp(from.alpha, to.alpha, smooth(0f, 0.6f, tc))
         island.set(cx - w / 2, top, cx + w / 2, top + h)
@@ -4264,6 +4265,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     // ================= touch =================
 
     private var tappedNow = false
+    private var swipeDownX = 0f
+    private var swipeDownY = 0f
+    private var swipeFired = false
 
     private val doubleTapListener = object : GestureDetector.OnDoubleTapListener {
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
@@ -4361,13 +4365,17 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     }
                     else -> Unit
                 }
+            } else if (to.kind == Kind.IDLE && togglesDrawer) {
+                // The resting island always opens the toggles, even if paused music is around.
+                if (!swipeFired) {
+                    swipeFired = true
+                    buzz()
+                    host.openToggles()
+                }
             } else if (to.kind == Kind.MEDIA || to.kind == Kind.SPLIT || (to.kind == Kind.IDLE && media != null && showMedia)) {
                 openCard(Kind.PLAYER)
             } else if ((to.kind == Kind.BATTERY || isChargeAlert()) && batteryDetailsOn) {
                 openCard(Kind.BATTERY_INFO)
-            } else if (to.kind == Kind.IDLE && togglesDrawer) {
-                buzz()
-                host.openToggles()
             }
             return true
         }
@@ -4554,7 +4562,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     return true
                 }
                 // A hidden idle island still listens over the camera (long-press for a quick note).
-                val hiddenIdle = to.kind == Kind.IDLE && to.alpha <= 0f && (longPress != "none" || doubleTap != "none")
+                val hiddenIdle = to.kind == Kind.IDLE && to.alpha <= 0f && (longPress != "none" || doubleTap != "none" || togglesDrawer)
                 if (hiddenIdle) {
                     getLocationOnScreen(loc)
                     val w = pill(idleW)
@@ -4568,6 +4576,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO) closeCard()
                     return false
                 }
+                swipeDownX = e.rawX
+                swipeDownY = e.rawY
+                swipeFired = false
                 if (pressSquish) {
                     pressTarget = if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.NOTIF) 0.985f else 0.94f
                     invalidate()
@@ -4602,6 +4613,15 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 }
             }
             MotionEvent.ACTION_MOVE -> if (bubDown) {
+                return true
+            } else if (!swipeFired && to.kind == Kind.IDLE && togglesDrawer &&
+                e.rawY - swipeDownY > dp(28f) && abs(e.rawX - swipeDownX) < e.rawY - swipeDownY
+            ) {
+                // A slow drag down counts too, not just a quick flick.
+                swipeFired = true
+                pressTarget = 1f
+                buzz()
+                host.openToggles()
                 return true
             } else if (volDragging) {
                 setVolumeAt(e.x)
