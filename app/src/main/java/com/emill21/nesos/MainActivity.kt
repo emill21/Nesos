@@ -259,7 +259,7 @@ fun NesosApp(resumeTick: Int) {
                             Tab.HOME -> HomeTab(pad, resumeTick, open = { page = it }, goTab = { tab = it })
                             Tab.CUSTOMISE -> CustomiseTab(pad) { page = it }
                             Tab.NOTES -> NotesTab(pad, resumeTick)
-                            Tab.SETTINGS -> GroupTab(pad, "Settings", "Everything in one place. Search finds any setting.", settingsGroups) { page = it }
+                            Tab.SETTINGS -> GroupTab(pad, "Settings", "How the island looks and works. What it shows is on Home. Search finds everything.", settingsGroups) { page = it }
                         }
                     }
                 }
@@ -303,9 +303,8 @@ val islandPages = listOf(Page.APPEARANCE, Page.RESTING, Page.LAYOUT, Page.ANIMAT
 val featurePages = listOf(Page.MUSIC, Page.NOTIFICATIONS, Page.LIVE, Page.ALERTS, Page.BATTERY, Page.WEATHER)
 val settingsPages = listOf(Page.GESTURES, Page.BEHAVIOUR, Page.PHONE, Page.ABOUT)
 
-/** Every page, in groups, for the Settings tab. */
+/** Pages for the Settings tab. What the island shows ([featurePages]) lives on Home; search still finds it. */
 val settingsGroups = listOf(
     "The island" to islandPages,
-    "What it shows" to featurePages,
     "How it works" to settingsPages,
 )

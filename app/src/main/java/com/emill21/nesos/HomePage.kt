@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
@@ -273,24 +274,24 @@ private fun ShowsList(open: (Page) -> Unit) {
     val ctx = LocalContext.current
     val rows = remember {
         val charge = when (Prefs.str(ctx, Prefs.CHARGE_ANIM)) {
-            "glow" -> "Edge glow"
-            "rings" -> "Rings"
-            "sparks" -> "Sparks"
-            "fill" -> "Fill up"
-            else -> "Sweep"
+            "glow" -> "edge glow animation"
+            "rings" -> "rings animation"
+            "sparks" -> "sparks animation"
+            "fill" -> "fill up animation"
+            else -> "sweep animation"
         }
         listOf(
             ShowsItem("Notifications", if (Prefs.bool(ctx, Prefs.APP_GLOW)) "Glow in app colors" else "Drop down from the camera", Icons.Rounded.Notifications, listOf(Prefs.NOTIFICATIONS), Page.NOTIFICATIONS),
             ShowsItem("Music", "Pill and player", Icons.Rounded.MusicNote, listOf(Prefs.MEDIA), Page.MUSIC),
-            ShowsItem("Timers and calls", "Live beside the camera", Icons.Rounded.Timer, listOf(Prefs.LIVE_TIMERS, Prefs.LIVE_CALLS), Page.LIVE),
-            ShowsItem("Charging", if (Prefs.bool(ctx, Prefs.CHARGE_SWEEP)) charge else "Level beside the camera", Icons.Rounded.BatteryChargingFull, listOf(Prefs.CHARGE_PILL), Page.BATTERY),
-            ShowsItem("Weather", "Temperature and rain", Icons.Rounded.WbSunny, listOf(Prefs.WEATHER_ON), Page.WEATHER),
-            ShowsItem("Events", "Wi-Fi, Bluetooth, unlock and more", Page.ALERTS.icon, emptyList(), Page.ALERTS),
+            ShowsItem(Page.LIVE.title, Page.LIVE.subtitle, Page.LIVE.icon, emptyList(), Page.LIVE),
+            ShowsItem(Page.ALERTS.title, Page.ALERTS.subtitle, Page.ALERTS.icon, emptyList(), Page.ALERTS),
+            ShowsItem(Page.BATTERY.title, if (Prefs.bool(ctx, Prefs.CHARGE_SWEEP)) "Charging pill, $charge" else "Charging pill", Page.BATTERY.icon, listOf(Prefs.CHARGE_PILL), Page.BATTERY),
+            ShowsItem(Page.WEATHER.title, Page.WEATHER.subtitle, Page.WEATHER.icon, listOf(Prefs.WEATHER_ON), Page.WEATHER),
         )
     }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
-            "Shows on the island", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+            "What it shows", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp, bottom = 5.dp),
         )
         rows.forEachIndexed { i, r ->
@@ -301,6 +302,11 @@ private fun ShowsList(open: (Page) -> Unit) {
                         checked = v
                         r.keys.forEach { Prefs.setBool(ctx, it, v) }
                     })
+                } else {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
