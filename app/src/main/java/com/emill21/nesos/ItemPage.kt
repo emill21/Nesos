@@ -288,93 +288,71 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize().background(scheme.surface)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            // Header: back, title, day/night, on/off.
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", scheme.surfaceContainerHigh, scheme.onSurface) { onBack() }
-                Spacer(Modifier.width(14.dp))
-                Text(
-                    item.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Row(
-                    Modifier.clip(CircleShape).background(scheme.surfaceContainerHigh).padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    ThemeDot(Icons.Rounded.WbSunny, "Day colors", !night) { night = false }
-                    ThemeDot(Icons.Rounded.DarkMode, "Night colors", night) { night = true }
-                }
-                Spacer(Modifier.width(8.dp))
-                RoundButton(
-                    Icons.Rounded.PowerSettingsNew, if (enabled) "Turn off" else "Turn on",
-                    if (enabled) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                    if (enabled) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                ) {
-                    enabled = !enabled
-                    Prefs.setBool(ctx, key, enabled)
-                }
-            }
-
-            Text(
-                if (night) "Night preview" else "Day preview",
-                style = MaterialTheme.typography.titleMedium,
-                color = scheme.primary,
-                modifier = Modifier.padding(start = 22.dp, top = 6.dp, bottom = 10.dp),
-            )
-
-            // Preview card with the Left / Right side pickers.
-            Surface(
-                shape = RoundedCornerShape(40.dp),
-                color = if (night) scheme.surfaceContainer else Color(0xFFE8E6EE),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).alpha(if (enabled) 1f else 0.55f),
-            ) {
-                Row(
-                    Modifier.fillMaxWidth().height(170.dp).padding(horizontal = 26.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SideButton("L", !right && !onEntry, night) { pickSide(false) }
-                    Box(Modifier.weight(1f).height(120.dp), contentAlignment = Alignment.Center) {
+        Column(Modifier.fillMaxSize()) {
+            // The preview sits on a scene in your wallpaper's colors, with the header over it.
+            val onScene = if (night) Color.White else Color(0xFF14151C)
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp))) {
+                WallpaperScene(night, Modifier.matchParentSize())
+                Column(Modifier.fillMaxWidth().statusBarsPadding()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", scheme.surface, scheme.onSurface) { onBack() }
+                        Spacer(Modifier.width(14.dp))
+                        Text(
+                            item.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = onScene,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Row(
+                            Modifier.clip(CircleShape).background(scheme.surface).padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            ThemeDot(Icons.Rounded.WbSunny, "Day colors", !night) { night = false }
+                            ThemeDot(Icons.Rounded.DarkMode, "Night colors", night) { night = true }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        CheckSwitch(checked = enabled, onCheckedChange = {
+                            enabled = it
+                            Prefs.setBool(ctx, key, it)
+                        })
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 22.dp).alpha(if (enabled) 1f else 0.55f),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         IslandPreview(item, style, night, slideL.value, slideR.value, open.value, entry.value, frame)
-                        // Which part you're editing.
-                        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp)) {
-                            if (onEntry) {
-                                Box(Modifier.width(18.dp).height(4.dp).background(scheme.primary, CircleShape))
-                            } else {
+                        // Tapping a half of the pill picks that side.
+                        Row(Modifier.matchParentSize()) {
+                            listOf(false, true).forEach { r ->
                                 Box(
-                                    Modifier
-                                        .padding(start = if (right) 44.dp else 0.dp, end = if (right) 0.dp else 44.dp)
-                                        .size(5.dp)
-                                        .background(scheme.primary, CircleShape),
+                                    Modifier.weight(1f).fillMaxSize().clickable(
+                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                        indication = null,
+                                        onClickLabel = if (r) "Edit the right side" else "Edit the left side",
+                                    ) { pickSide(r) },
                                 )
                             }
                         }
                     }
-                    SideButton("R", right && !onEntry, night) { pickSide(true) }
                 }
             }
 
-            // Tabs: content, icon style, colors | entry animation.
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    Modifier.weight(3f).clip(RoundedCornerShape(26.dp)).background(scheme.surfaceContainer).padding(6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    TabPill(Icons.Rounded.Home, "Content", pager.currentPage == 0, Modifier.weight(1f)) { scope.launch { pager.animateScrollToPage(0) } }
-                    TabPill(Icons.Rounded.Category, "Icon style", pager.currentPage == 1, Modifier.weight(1f)) { scope.launch { pager.animateScrollToPage(1) } }
-                    TabPill(Icons.Rounded.Palette, "Colors", pager.currentPage == 2, Modifier.weight(1f)) { scope.launch { pager.animateScrollToPage(2) } }
+            // What you're editing, then which part of it.
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ConnectedButtons(listOf("Left" to null, "Right" to null, "Entry" to null), if (onEntry) 2 else if (right) 1 else 0) { i ->
+                    if (i == 2) scope.launch { pager.animateScrollToPage(3) } else pickSide(i == 1)
                 }
-                Row(Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(scheme.surfaceContainer).padding(6.dp)) {
-                    TabPill(Icons.Rounded.AutoAwesome, "Entry animation", onEntry, Modifier.weight(1f)) { scope.launch { pager.animateScrollToPage(3) } }
+                androidx.compose.animation.AnimatedVisibility(visible = !onEntry) {
+                    ConnectedButtons(
+                        listOf("Content" to Icons.Rounded.Home, "Icon" to Icons.Rounded.Category, "Color" to Icons.Rounded.Palette),
+                        pager.currentPage, height = 44.dp,
+                    ) { i -> scope.launch { pager.animateScrollToPage(i) } }
                 }
             }
 
@@ -399,31 +377,38 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
             }
         }
 
-        // Floating actions: reset, show on the island, done.
-        Row(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        // Floating actions in one bar: reset, show on the island, done.
+        Surface(
+            shape = RoundedCornerShape(36.dp),
+            color = scheme.primaryContainer,
+            contentColor = scheme.onPrimaryContainer,
+            shadowElevation = 8.dp,
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp),
         ) {
-            BarButton(Icons.Rounded.Refresh, "Reset everything", scheme.primaryContainer, scheme.onPrimaryContainer) {
-                ItemStyles.reset(ctx, key)
-                tick++
-            }
-            Surface(
-                onClick = { IslandService.instance?.previewItem(key) },
-                enabled = IslandService.instance != null,
-                shape = CircleShape,
-                color = scheme.tertiaryContainer,
-                contentColor = scheme.onTertiaryContainer,
-                modifier = Modifier.height(64.dp),
-            ) {
-                Row(Modifier.padding(horizontal = 26.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Visibility, contentDescription = null)
-                    Spacer(Modifier.width(10.dp))
-                    Text(if (item.alert) "Show event" else "Show pill", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = {
+                        ItemStyles.reset(ctx, key)
+                        tick++
+                    },
+                    modifier = Modifier.size(56.dp),
+                ) { Icon(Icons.Rounded.Refresh, contentDescription = "Reset everything") }
+                Surface(
+                    onClick = { IslandService.instance?.previewItem(key) },
+                    enabled = IslandService.instance != null,
+                    shape = CircleShape,
+                    color = scheme.primary,
+                    contentColor = scheme.onPrimary,
+                    modifier = Modifier.height(56.dp),
+                ) {
+                    Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Visibility, contentDescription = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text(if (item.alert) "Show event" else "Show pill", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    }
                 }
+                IconButton(onClick = onBack, modifier = Modifier.size(56.dp)) { Icon(Icons.Rounded.Check, contentDescription = "Done") }
             }
-            BarButton(Icons.Rounded.Check, "Done", scheme.primaryContainer, scheme.onPrimaryContainer) { onBack() }
         }
     }
 }
@@ -456,43 +441,17 @@ private fun ThemeDot(icon: ImageVector, desc: String, selected: Boolean, onClick
     }
 }
 
-@Composable
-private fun SideButton(label: String, selected: Boolean, night: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = if (selected) scheme.primaryContainer else if (night) scheme.surfaceContainerHigh else Color(0xFFD9D6E2),
-        contentColor = if (selected) scheme.onPrimaryContainer else if (night) scheme.onSurface else Color(0xFF1C1B22),
-        modifier = Modifier.size(48.dp),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
-        }
-    }
-}
-
-@Composable
-private fun TabPill(icon: ImageVector, desc: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = if (selected) scheme.primaryContainer else Color.Transparent,
-        contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
-        modifier = modifier.height(48.dp),
-    ) {
-        Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = desc) }
-    }
-}
-
 /** The island as it will look, with both sides, opening and playing its entry animation. */
 @Composable
 private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, slideL: Float, slideR: Float, open: Float, entry: Float, frame: Long) {
     val l = previewSpec(item, style.left, false, night)
     val r = previewSpec(item, style.right, true, night)
-    Canvas(Modifier.fillMaxWidth().height(100.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(124.dp)) {
         @Suppress("UNUSED_EXPRESSION") frame // redraw every frame so effects move
+        // Drawn larger than life so small details are easy to see.
+        val zoom = 1.7f
+        drawContext.canvas.save()
+        drawContext.transform.scale(zoom, zoom, Offset(size.width / 2, size.height / 2))
         val h = 34.dp.toPx()
         val d = density
         val ts = 13f * d
@@ -501,7 +460,7 @@ private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, sl
         val inset = (h - SideArt.tileSize(h, d)) / 2 + 1f * d
         val gap = 16.dp.toPx()
         val half = maxOf(gap + inset + maxOf(lw, rw), 44.dp.toPx())
-        val fullW = minOf(half * 2, size.width)
+        val fullW = minOf(half * 2, size.width / zoom)
         val idleW = 80.dp.toPx()
         val w = (idleW + (fullW - idleW) * open).coerceAtLeast(h * 0.8f)
         val hh = h * (0.88f + 0.12f * open.coerceIn(0f, 1.3f))
@@ -540,6 +499,7 @@ private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, sl
             place(l, left + inset + lw / 2, motionL, 1f, lw, slideL)
             place(r, left + w - inset - rw / 2, motionR, -1f, rw, slideR)
         }
+        drawContext.canvas.restore()
     }
 }
 
@@ -586,10 +546,10 @@ private fun RoundChoice(selected: Boolean, label: String?, onClick: () -> Unit, 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
             onClick = onClick,
-            shape = if (selected) RoundedCornerShape(24.dp) else CircleShape,
-            color = if (selected) scheme.secondaryContainer else scheme.surfaceContainer,
-            contentColor = scheme.onSurface,
-            modifier = Modifier.size(70.dp),
+            shape = RoundedCornerShape(if (selected) 30.dp else 18.dp),
+            color = if (selected) scheme.primaryContainer else scheme.surfaceContainer,
+            contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+            modifier = Modifier.size(74.dp),
         ) { Box(contentAlignment = Alignment.Center) { art() } }
         if (label != null) {
             Text(
@@ -605,28 +565,7 @@ private fun RoundChoice(selected: Boolean, label: String?, onClick: () -> Unit, 
 
 @Composable
 private fun Segmented(options: List<Triple<String?, String, ImageVector>>, selected: String?, onPick: (String?) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(scheme.surfaceContainer).padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        options.forEach { (v, name, icon) ->
-            val on = v == selected
-            Surface(
-                onClick = { onPick(v) },
-                shape = RoundedCornerShape(20.dp),
-                color = if (on) scheme.secondaryContainer else Color.Transparent,
-                contentColor = if (on) scheme.primary else scheme.onSurface,
-                modifier = Modifier.weight(1f),
-            ) {
-                Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.height(4.dp))
-                    Text(name, style = MaterialTheme.typography.titleSmall)
-                }
-            }
-        }
-    }
+    ConnectedButtons(options.map { it.second to null }, options.indexOfFirst { it.first == selected }) { onPick(options[it].first) }
 }
 
 // ---------------------------------------------------------------- Content
@@ -777,8 +716,8 @@ private fun IconStyleTab(item: IslandItem, side: SideStyle, ownPill: Boolean, se
     val shapeNow = side.shape ?: "squircle"
     val tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f).toArgb()
     ChoiceStrip(shapeGrid) {
-        Shapes.all.forEach { (sh, _) ->
-            RoundChoice(sh == shapeNow, null, { set("${p}_shape", if (sh == "squircle") null else sh) }) {
+        Shapes.all.forEach { (sh, name) ->
+            RoundChoice(sh == shapeNow, name, { set("${p}_shape", if (sh == "squircle") null else sh) }) {
                 Canvas(Modifier.size(40.dp)) {
                     drawIntoCanvas {
                         val path = android.graphics.Path()
@@ -856,7 +795,8 @@ private fun ColorsTab(item: IslandItem, side: SideStyle, night: Boolean, set: (S
 
 @Composable
 private fun ColorDot(c: Color, selected: Boolean, auto: Boolean = false, onClick: () -> Unit) {
-    val shape = if (selected) RoundedCornerShape(20.dp) else CircleShape
+    val shape = if (selected) remember { GlyphShape("cookie") } else CircleShape
+    val dark = 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue < 0.5f
     Box(
         Modifier
             .size(60.dp)
@@ -867,9 +807,7 @@ private fun ColorDot(c: Color, selected: Boolean, auto: Boolean = false, onClick
         contentAlignment = Alignment.Center,
     ) {
         if (selected) {
-            Box(Modifier.size(34.dp).background(Color(0xFF2E3045), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color(0xFFC5C8F5), modifier = Modifier.size(20.dp))
-            }
+            Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = if (dark) Color.White else Color(0xFF14151C), modifier = Modifier.size(28.dp))
         } else if (auto) {
             Text("Auto", style = MaterialTheme.typography.labelMedium, color = Color(0xFF1C1B22), fontWeight = FontWeight.Bold)
         }

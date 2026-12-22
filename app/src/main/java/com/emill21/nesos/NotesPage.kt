@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -130,14 +131,15 @@ fun NotesTab(pad: PaddingValues, resumeTick: Int) {
     Column(
         Modifier
             .fillMaxSize()
-            .padding(pad)
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(pad)
             .padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(Modifier.padding(top = 14.dp, start = 4.dp)) {
-            Text("Capsule Notes", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
+            Text("Capsule Notes", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
             Text(
                 "Write a note or record your voice right from the island. Everything is saved here, on your phone.",
                 style = MaterialTheme.typography.bodyLarge,

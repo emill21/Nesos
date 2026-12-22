@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +48,11 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material.icons.rounded.Videocam
@@ -114,27 +120,28 @@ fun HomeTab(pad: PaddingValues, resumeTick: Int, open: (Page) -> Unit, goTab: (T
     Column(
         Modifier
             .fillMaxSize()
-            .padding(pad)
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(pad)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Column(Modifier.padding(top = 14.dp, start = 6.dp)) {
-            Text(greeting, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Nesos", style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Black)
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp, start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(greeting, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Nesos", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+            }
+            Surface(onClick = { goTab(Tab.SETTINGS) }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.size(48.dp)) {
+                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Search, contentDescription = "Search settings") }
+            }
         }
-
-        HeroCard(a11y && notif)
 
         if (!a11y || !notif) SetupBanner(a11y, notif) { open(Page.ABOUT) }
 
-        LiveNowCard()
+        NowCard()
 
-        TabLabel("What it shows")
-        FeatureGrid(featurePages, open, extra = {
-            FeatureTile("Capsule Notes", "Notes and voice memos", Icons.Rounded.Edit, Modifier.weight(1f)) { goTab(Tab.NOTES) }
-        })
+        ShowsList(open)
 
         TabLabel("Try it")
         Row(
@@ -153,22 +160,150 @@ fun HomeTab(pad: PaddingValues, resumeTick: Int, open: (Page) -> Unit, goTab: (T
             }
         }
 
-        TabLabel("Quick toggles")
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile("Music", Icons.Rounded.MusicNote, Prefs.MEDIA, Modifier.weight(1f))
-                QuickTile("Pop-ups", Icons.Rounded.Notifications, Prefs.NOTIFICATIONS, Modifier.weight(1f))
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** What's on the island right now: the song with its controls, or whatever else is showing, plus the main switch. */
+@Composable
+private fun NowCard() {
+    val ctx = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
+    var on by remember { mutableStateOf(Prefs.bool(ctx, Prefs.ENABLED)) }
+    var media by remember { mutableStateOf(IslandService.instance?.currentMedia()) }
+    var snap by remember { mutableStateOf(IslandService.instance?.snapshot()) }
+    var pos by remember { mutableStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            media = IslandService.instance?.currentMedia()
+            snap = IslandService.instance?.snapshot()
+            pos = media?.currentPosition() ?: 0L
+            delay(500)
+        }
+    }
+    Surface(shape = RoundedCornerShape(34.dp), color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            val m = media
+            if (m != null) {
+                val ctl = IslandService.instance?.mediaControls()
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    val cookie = remember { GlyphShape("cookie") }
+                    Box(Modifier.size(78.dp).background(scheme.primary, cookie), contentAlignment = Alignment.Center) {
+                        val art = m.art ?: m.appIcon
+                        if (art != null) {
+                            androidx.compose.foundation.Image(
+                                art.asImageBitmap(), contentDescription = null,
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.size(70.dp).clip(cookie),
+                            )
+                        } else {
+                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(34.dp))
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(if (m.playing) "On your island now" else "Paused", style = MaterialTheme.typography.labelLarge, color = scheme.onPrimaryContainer.copy(alpha = 0.8f))
+                        Text(m.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (m.artist.isNotBlank()) Text(m.artist, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (m.duration > 0) {
+                    WavyProgress(
+                        pos.toFloat() / m.duration, m.playing, scheme.primary, scheme.primary.copy(alpha = 0.3f),
+                        onSeek = { f ->
+                            pos = (m.duration * f).toLong()
+                            ctl?.seekTo(pos)
+                        },
+                    )
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CardButton(Icons.Rounded.SkipPrevious, "Previous", false, Modifier.weight(1f)) { ctl?.previous() }
+                    CardButton(if (m.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (m.playing) "Pause" else "Play", true, Modifier.weight(1.7f), m.playing) { ctl?.playPause() }
+                    CardButton(Icons.Rounded.SkipNext, "Next", false, Modifier.weight(1f)) { ctl?.next() }
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile("Timers", Icons.Rounded.Timer, Prefs.LIVE_TIMERS, Modifier.weight(1f))
-                QuickTile("Weather", Icons.Rounded.WbSunny, Prefs.WEATHER_ON, Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QuickTile("Privacy dots", Icons.Rounded.Videocam, Prefs.PRIVACY_DOTS, Modifier.weight(1f))
-                QuickTile("Haptics", Icons.Rounded.Vibration, Prefs.HAPTICS, Modifier.weight(1f))
+            // Anything else that's live, then the island's main switch.
+            val s = snap
+            val also = ArrayList<String>()
+            s?.live?.let { also.addAll(it) }
+            if (s != null && s.battery >= 0) also.add("Battery ${s.battery}%" + if (s.charging) ", charging" else "")
+            s?.weather?.let { also.add(it) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(if (on) "Island is on" else "Island is off", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        when {
+                            !on -> "Turn it on to bring it back"
+                            s == null -> "It still needs its accessibility service"
+                            also.isEmpty() -> "Nothing else is showing"
+                            else -> also.joinToString(" · ")
+                        },
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                CheckSwitch(checked = on, onCheckedChange = {
+                    on = it
+                    Prefs.setBool(ctx, Prefs.ENABLED, it)
+                })
             }
         }
-        Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** A chunky player button. The main one squares off while music plays and rounds out when paused. */
+@Composable
+private fun CardButton(icon: ImageVector, label: String, main: Boolean, modifier: Modifier, square: Boolean = false, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val r by animateFloatAsState(if (square) 18f else 29f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "corner")
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(r.dp),
+        color = if (main) scheme.primary else scheme.primary.copy(alpha = 0.18f),
+        contentColor = if (main) scheme.onPrimary else scheme.onPrimaryContainer,
+        modifier = modifier.height(58.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = label, modifier = Modifier.size(if (main) 28.dp else 24.dp)) }
+    }
+}
+
+private class ShowsItem(val title: String, val subtitle: String, val icon: ImageVector, val keys: List<String>, val page: Page)
+
+/** The main things the island can show, each with its switch. Tap a row for its settings. */
+@Composable
+private fun ShowsList(open: (Page) -> Unit) {
+    val ctx = LocalContext.current
+    val rows = remember {
+        val charge = when (Prefs.str(ctx, Prefs.CHARGE_ANIM)) {
+            "glow" -> "Edge glow"
+            "rings" -> "Rings"
+            "sparks" -> "Sparks"
+            "fill" -> "Fill up"
+            else -> "Sweep"
+        }
+        listOf(
+            ShowsItem("Notifications", if (Prefs.bool(ctx, Prefs.APP_GLOW)) "Glow in app colors" else "Drop down from the camera", Icons.Rounded.Notifications, listOf(Prefs.NOTIFICATIONS), Page.NOTIFICATIONS),
+            ShowsItem("Music", "Pill and player", Icons.Rounded.MusicNote, listOf(Prefs.MEDIA), Page.MUSIC),
+            ShowsItem("Timers and calls", "Live beside the camera", Icons.Rounded.Timer, listOf(Prefs.LIVE_TIMERS, Prefs.LIVE_CALLS), Page.LIVE),
+            ShowsItem("Charging", if (Prefs.bool(ctx, Prefs.CHARGE_SWEEP)) charge else "Level beside the camera", Icons.Rounded.BatteryChargingFull, listOf(Prefs.CHARGE_PILL), Page.BATTERY),
+            ShowsItem("Weather", "Temperature and rain", Icons.Rounded.WbSunny, listOf(Prefs.WEATHER_ON), Page.WEATHER),
+            ShowsItem("Events", "Wi-Fi, Bluetooth, unlock and more", Page.ALERTS.icon, emptyList(), Page.ALERTS),
+        )
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(
+            "Shows on the island", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp, bottom = 5.dp),
+        )
+        rows.forEachIndexed { i, r ->
+            SegRow(i, rows.size, r.icon, r.title, r.subtitle, i, { open(r.page) }) {
+                if (r.keys.isNotEmpty()) {
+                    var checked by remember { mutableStateOf(r.keys.any { Prefs.bool(ctx, it) }) }
+                    CheckSwitch(checked = checked, onCheckedChange = { v ->
+                        checked = v
+                        r.keys.forEach { Prefs.setBool(ctx, it, v) }
+                    })
+                }
+            }
+        }
     }
 }
 
@@ -178,14 +313,15 @@ fun CustomiseTab(pad: PaddingValues, open: (Page) -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .padding(pad)
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(pad)
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(Modifier.padding(top = 14.dp, start = 6.dp)) {
-            Text("Customize", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
+            Text("Customize", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
             Text(
                 "The island stays OLED black so it melts into the camera. Everything around it is yours to change.",
                 style = MaterialTheme.typography.bodyLarge,
@@ -212,7 +348,7 @@ fun FeatureGrid(pages: List<Page>, open: (Page) -> Unit, extra: (@Composable and
             Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { item ->
                     if (item is Page) {
-                        FeatureTile(item.title, item.subtitle, item.icon, Modifier.weight(1f)) { open(item) }
+                        FeatureTile(item.title, item.subtitle, item.icon, Modifier.weight(1f), pages.indexOf(item)) { open(item) }
                     } else {
                         extra?.invoke(this)
                     }
@@ -224,7 +360,7 @@ fun FeatureGrid(pages: List<Page>, open: (Page) -> Unit, extra: (@Composable and
 }
 
 @Composable
-fun FeatureTile(title: String, subtitle: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+fun FeatureTile(title: String, subtitle: String, icon: ImageVector, modifier: Modifier, badge: Int = 0, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
@@ -235,15 +371,7 @@ fun FeatureTile(title: String, subtitle: String, icon: ImageVector, modifier: Mo
             .heightIn(min = 128.dp),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(
-                Modifier
-                    .padding(bottom = 10.dp)
-                    .size(40.dp)
-                    .background(scheme.primary, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(22.dp))
-            }
+            Box(Modifier.padding(bottom = 10.dp)) { ShapedIcon(icon, badge) }
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
         }
@@ -279,45 +407,6 @@ private fun SetupBanner(a11y: Boolean, notif: Boolean, onFix: () -> Unit) {
                 )
             }
             Button(onClick = onFix) { Text("Fix") }
-        }
-    }
-}
-
-/** What's on the island right now, refreshed every second. */
-@Composable
-private fun LiveNowCard() {
-    var snap by remember { mutableStateOf(IslandService.instance?.snapshot()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            snap = IslandService.instance?.snapshot()
-            delay(1000)
-        }
-    }
-    val scheme = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(28.dp), color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(8.dp).background(if (snap != null) Color(0xFF34C759) else scheme.outline, CircleShape))
-                Spacer(Modifier.width(8.dp))
-                Text("Live now", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            }
-            val s = snap
-            if (s == null) {
-                Text("Turn the island on to see what it's showing.", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-            } else {
-                val rows = ArrayList<Pair<ImageVector, String>>()
-                if (s.musicTitle != null) rows.add(Icons.Rounded.MusicNote to (s.musicTitle + (s.musicArtist?.let { " · $it" } ?: "") + if (s.playing) "" else " (paused)"))
-                s.live.forEach { rows.add(Icons.Rounded.Timer to it) }
-                if (s.battery >= 0) rows.add(Icons.Rounded.BatteryChargingFull to ("Battery ${s.battery}%" + if (s.charging) " · charging" else ""))
-                s.weather?.let { rows.add(Icons.Rounded.WbSunny to "Weather $it") }
-                rows.forEach { (icon, label) ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(icon, contentDescription = null, tint = scheme.primary, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
         }
     }
 }
@@ -466,41 +555,6 @@ private inline fun DrawScope.rotateBrush(angle: Float, block: (Brush) -> Unit) {
     block(Brush.sweepGradient(rolled, Offset(size.width / 2, size.height / 2)))
 }
 
-/** A quick-settings style tile that flips one setting. */
-@Composable
-private fun QuickTile(label: String, icon: ImageVector, key: String, modifier: Modifier) {
-    val ctx = LocalContext.current
-    var on by remember { mutableStateOf(Prefs.bool(ctx, key)) }
-    val scheme = MaterialTheme.colorScheme
-    val bg by animateColorAsState(if (on) scheme.primaryContainer else scheme.surfaceContainerHigh, tween(250), label = "bg")
-    val fg by animateColorAsState(if (on) scheme.onPrimaryContainer else scheme.onSurfaceVariant, tween(250), label = "fg")
-    Surface(
-        onClick = {
-            on = !on
-            Prefs.setBool(ctx, key, on)
-        },
-        shape = RoundedCornerShape(24.dp),
-        color = bg,
-        modifier = modifier.height(72.dp),
-    ) {
-        Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .background(if (on) scheme.primary else scheme.surfaceContainerHighest, RoundedCornerShape(14.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(icon, contentDescription = null, tint = if (on) scheme.onPrimary else scheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(label, style = MaterialTheme.typography.titleSmall, color = fg, fontWeight = FontWeight.SemiBold)
-                Text(if (on) "On" else "Off", style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.75f))
-            }
-        }
-    }
-}
-
 @Composable
 private fun TryChip(label: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
     AssistChip(
@@ -510,37 +564,6 @@ private fun TryChip(label: String, icon: ImageVector, enabled: Boolean, onClick:
         leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
         shape = RoundedCornerShape(14.dp),
     )
-}
-
-@Composable
-private fun HeroCard(ready: Boolean) {
-    val ctx = LocalContext.current
-    var on by remember { mutableStateOf(Prefs.bool(ctx, Prefs.ENABLED)) }
-    val scheme = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(32.dp), color = scheme.primaryContainer, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            PhoneMock(200)
-            Row(Modifier.padding(start = 10.dp, end = 6.dp, top = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (on) "Island is on" else "Island is off",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = scheme.onPrimaryContainer,
-                    )
-                    Text(
-                        if (ready) "Everything's set up" else "A couple of permissions needed",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onPrimaryContainer.copy(alpha = 0.8f),
-                    )
-                }
-                CheckSwitch(checked = on, onCheckedChange = {
-                    on = it
-                    Prefs.setBool(ctx, Prefs.ENABLED, it)
-                })
-            }
-        }
-    }
 }
 
 // ================================================================ Group tabs with search
@@ -623,14 +646,15 @@ fun GroupTab(pad: PaddingValues, title: String, subtitle: String, groups: List<P
     Column(
         Modifier
             .fillMaxSize()
-            .padding(pad)
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(pad)
             .padding(horizontal = 18.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(Modifier.padding(top = 14.dp, start = 4.dp)) {
-            Text(title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
+            Text(title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
             Text(subtitle, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         OutlinedTextField(
@@ -649,10 +673,9 @@ fun GroupTab(pad: PaddingValues, title: String, subtitle: String, groups: List<P
             if (results.isEmpty()) {
                 Text("Nothing matches \"$query\".", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                Section {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     results.forEachIndexed { i, r ->
-                        NavRow(r.page.icon, r.page.color, r.title, "In ${r.page.title}") { open(r.page) }
-                        if (i < results.size - 1) RowDivider()
+                        SegRow(i, results.size, r.page.icon, r.title, "In ${r.page.title}", r.page.ordinal, { open(r.page) })
                     }
                 }
             }
@@ -660,39 +683,14 @@ fun GroupTab(pad: PaddingValues, title: String, subtitle: String, groups: List<P
             // Grouped list: one rounded block per group, a row per page.
             groups.forEach { (label, pages) ->
                 TabLabel(label)
-                Section {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     pages.forEachIndexed { i, p ->
-                        NavRow(p.icon, p.color, p.title, p.subtitle) { open(p) }
-                        if (i < pages.size - 1) RowDivider()
+                        SegRow(i, pages.size, p.icon, p.title, p.subtitle, p.ordinal, { open(p) })
                     }
                 }
             }
         }
         Spacer(Modifier.height(16.dp))
-    }
-}
-
-@Composable
-private fun BigCategoryCard(p: Page, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            Modifier
-                .background(Brush.horizontalGradient(listOf(p.color.copy(alpha = 0.16f), Color.Transparent)))
-                .padding(18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconBadge(p.icon, p.color, 52)
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f)) {
-                Text(p.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(p.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
     }
 }
 
@@ -744,7 +742,7 @@ fun Onboarding(resumeTick: Int, onDone: () -> Unit) {
                     ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
                 else -> Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Text("Make it yours", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
+                    Text("Make it yours", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
                     Text("Pick a music player and a skin. You can change everything later.", style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
                     StylePicker()
                     SkinPicker()
@@ -771,7 +769,7 @@ fun Onboarding(resumeTick: Int, onDone: () -> Unit) {
 private fun WelcomeStep(title: String, body: String) {
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         PhoneMock(250)
-        Text(title, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Black)
+        Text(title, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
         Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -779,7 +777,7 @@ private fun WelcomeStep(title: String, body: String) {
 @Composable
 private fun PermissionStep(title: String, body: String, granted: Boolean, open: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Text(title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Black)
+        Text(title, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
         Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
             Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {

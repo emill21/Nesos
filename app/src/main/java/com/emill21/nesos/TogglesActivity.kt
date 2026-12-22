@@ -33,7 +33,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -140,6 +144,9 @@ private class Toggle(
     val settings: String?,
     /** On/off right now, or null for a button that just does something. */
     val state: (Context) -> Boolean?,
+    val switch: Boolean = true,
+    val onText: String = "On",
+    val offText: String = "Off",
     /** What a tap does. Return true to close the drawer afterwards. */
     val tap: (Context) -> Boolean,
 )
@@ -163,7 +170,7 @@ private val toggles = listOf(
     }) {
         openPanel(it, Settings.ACTION_BLUETOOTH_SETTINGS); true
     },
-    Toggle("Do not disturb", Icons.Rounded.DoNotDisturbOn, Color(0xFF5E5CE6), "android.settings.ZEN_MODE_SETTINGS", {
+    Toggle("Do Not Disturb", Icons.Rounded.DoNotDisturbOn, Color(0xFF5E5CE6), "android.settings.ZEN_MODE_SETTINGS", {
         it.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter.let { f ->
             f != null && f != NotificationManager.INTERRUPTION_FILTER_ALL && f != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
         }
@@ -183,7 +190,7 @@ private val toggles = listOf(
     },
     Toggle("Sound", Icons.AutoMirrored.Rounded.VolumeUp, Color(0xFFFF9F0A), Settings.ACTION_SOUND_SETTINGS, {
         it.getSystemService(AudioManager::class.java)?.ringerMode == AudioManager.RINGER_MODE_NORMAL
-    }) { ctx ->
+    }, onText = "Ring", offText = "Vibrate") { ctx ->
         val am = ctx.getSystemService(AudioManager::class.java)
         if (am != null) runCatching {
             am.ringerMode = if (am.ringerMode == AudioManager.RINGER_MODE_NORMAL) AudioManager.RINGER_MODE_VIBRATE else AudioManager.RINGER_MODE_NORMAL
@@ -210,10 +217,10 @@ private val toggles = listOf(
     Toggle("Battery Saver", Icons.Rounded.BatterySaver, Color(0xFFFFCC00), Settings.ACTION_BATTERY_SAVER_SETTINGS, { it.getSystemService(PowerManager::class.java)?.isPowerSaveMode }) {
         openPanel(it, Settings.ACTION_BATTERY_SAVER_SETTINGS); true
     },
-    Toggle("Screenshot", Icons.Rounded.Screenshot, Color(0xFFBF5AF2), null, { null }) {
+    Toggle("Screenshot", Icons.Rounded.Screenshot, Color(0xFFBF5AF2), null, { null }, switch = false) {
         IslandService.instance?.globalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT, 650L); true
     },
-    Toggle("Quick note", Icons.Rounded.EditNote, Color(0xFFFF8A65), null, { null }) { ctx ->
+    Toggle("Quick note", Icons.Rounded.EditNote, Color(0xFFFF8A65), null, { null }, switch = false) { ctx ->
         IslandService.instance?.let { s ->
             android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                 runCatching {
@@ -223,10 +230,10 @@ private val toggles = listOf(
         }
         true
     },
-    Toggle("Lock", Icons.Rounded.Lock, Color(0xFF8E8E93), null, { null }) {
+    Toggle("Lock", Icons.Rounded.Lock, Color(0xFF8E8E93), null, { null }, switch = false) {
         IslandService.instance?.globalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN, 450L); true
     },
-    Toggle("Quick settings", Icons.Rounded.Settings, Color(0xFF8E8E93), Settings.ACTION_SETTINGS, { null }) {
+    Toggle("Quick settings", Icons.Rounded.Settings, Color(0xFF8E8E93), Settings.ACTION_SETTINGS, { null }, switch = false) {
         IslandService.instance?.globalAction(AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS, 400L); true
     },
 )
@@ -316,28 +323,34 @@ private fun TogglesCard(geo: FloatArray?, onClosed: () -> Unit) {
                     Modifier
                         .wrapContentSize(Alignment.TopCenter, unbounded = true)
                         .requiredWidth(with(density) { endW.toDp() })
+                        // Never taller than the screen; scrolls on short or sideways ones.
+                        .heightIn(max = with(density) { (ctx.resources.displayMetrics.heightPixels - g[6]).coerceAtLeast(1f).toDp() } - 12.dp)
                         .onSizeChanged { contentH = it.height.toFloat() }
                         .alpha(contentAlpha)
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    NowPlayingRow(tick)
-                    toggles.chunked(4).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            row.forEach { t ->
-                                ToggleTile(
-                                    t, tick,
-                                    onTap = { if (t.tap(ctx)) close() else tick++ },
-                                    onLong = t.settings?.let { act ->
-                                        {
-                                            openPanel(ctx, act)
-                                            close()
-                                        }
-                                    },
-                                )
+                    val tap: (Toggle) -> Unit = { t -> if (t.tap(ctx)) close() else tick++ }
+                    fun long(t: Toggle): (() -> Unit)? = t.settings?.let { act ->
+                        {
+                            openPanel(ctx, act)
+                            close()
+                        }
+                    }
+                    // Switches: lit and squarer when on, dark and round when off.
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        toggles.filter { it.switch }.chunked(2).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                row.forEach { t -> ToggleTile(t, tick, Modifier.weight(1f), { tap(t) }, long(t)) }
                             }
                         }
                     }
+                    // One-tap actions on shaped buttons.
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        toggles.filter { !it.switch }.forEachIndexed { i, t -> ActionButton(t, i, { tap(t) }, long(t)) }
+                    }
+                    NowPlayingRow(tick)
                     Text(
                         "Long-press a tile for its settings",
                         color = Color.White.copy(alpha = 0.4f), fontSize = 11.sp,
@@ -349,82 +362,104 @@ private fun TogglesCard(geo: FloatArray?, onClosed: () -> Unit) {
     }
 }
 
-/** Music controls at the top of the drawer, when something's playing or paused. */
+/** Music controls at the bottom of the drawer, when something's playing or paused. */
 @Composable
 private fun NowPlayingRow(tick: Int) {
     val m = remember(tick) { IslandService.instance?.currentMedia() } ?: return
     val mw = IslandService.instance?.mediaControls()
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color(0xFF16161A))
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val scheme = MaterialTheme.colorScheme
+    val pos = remember(tick, m) { m.currentPosition() }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(scheme.surfaceContainerHigh).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val art = m.art ?: m.appIcon
-        if (art != null) {
-            androidx.compose.foundation.Image(
-                art.asImageBitmap(), contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)),
-            )
-        } else {
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(Color(m.accent)))
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(m.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (m.artist.isNotBlank()) {
-                Text(m.artist, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val art = m.art ?: m.appIcon
+            if (art != null) {
+                androidx.compose.foundation.Image(
+                    art.asImageBitmap(), contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.size(50.dp).clip(RoundedCornerShape(16.dp)),
+                )
+            } else {
+                Box(Modifier.size(50.dp).clip(RoundedCornerShape(16.dp)).background(Color(m.accent)))
             }
+            Column(Modifier.weight(1f)) {
+                Text(m.title, color = scheme.onSurface, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (m.artist.isNotBlank()) {
+                    Text(m.artist, color = scheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            @Composable
+            fun button(icon: ImageVector, label: String, w: Int, bg: Color, fg: Color, r: Int, onClick: () -> Unit) {
+                Box(
+                    Modifier.size(w.dp, 48.dp).clip(RoundedCornerShape(r.dp)).background(bg).clickable(onClick = onClick),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(icon, contentDescription = label, tint = fg) }
+            }
+            button(Icons.Rounded.SkipPrevious, "Previous", 42, scheme.surfaceContainerHighest, scheme.onSurface, 24) { mw?.previous() }
+            button(
+                if (m.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (m.playing) "Pause" else "Play",
+                54, scheme.primary, scheme.onPrimary, if (m.playing) 16 else 24,
+            ) { mw?.playPause() }
+            button(Icons.Rounded.SkipNext, "Next", 42, scheme.surfaceContainerHighest, scheme.onSurface, 24) { mw?.next() }
         }
-        val btn = Modifier.size(40.dp).clip(CircleShape)
-        Box(btn.clickable { mw?.previous() }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous", tint = Color.White)
-        }
-        Box(btn.clickable { mw?.playPause() }, contentAlignment = Alignment.Center) {
-            Icon(if (m.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = if (m.playing) "Pause" else "Play", tint = Color.White)
-        }
-        Box(btn.clickable { mw?.next() }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color.White)
+        if (m.duration > 0) {
+            WavyProgress(
+                pos.toFloat() / m.duration, m.playing, scheme.primary, scheme.outlineVariant,
+                onSeek = { f -> mw?.seekTo((m.duration * f).toLong()) },
+            )
         }
     }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ToggleTile(t: Toggle, tick: Int, onTap: () -> Unit, onLong: (() -> Unit)?) {
+private fun ToggleTile(t: Toggle, tick: Int, modifier: Modifier, onTap: () -> Unit, onLong: (() -> Unit)?) {
     val ctx = LocalContext.current
-    val on = remember(tick) { runCatching { t.state(ctx) }.getOrNull() }
-    val bg by animateColorAsState(
-        when (on) {
-            true -> t.color
-            false -> Color(0xFF26262B)
-            null -> Color(0xFF26262B)
-        },
-        label = "tile",
-    )
-    val fg = if (on == true) Color.Black else if (on == null) t.color else Color.White
-    Column(
-        Modifier
-            .size(width = 76.dp, height = 82.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .combinedClickable(onClick = onTap, onLongClick = onLong),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    val scheme = MaterialTheme.colorScheme
+    val state = remember(tick) { runCatching { t.state(ctx) }.getOrNull() }
+    val on = state == true
+    val bg by animateColorAsState(if (on) scheme.primary else scheme.surfaceContainerHigh, label = "tile")
+    val corner by androidx.compose.animation.core.animateDpAsState(if (on) 20.dp else 34.dp, spring(dampingRatio = 0.6f, stiffness = 500f), label = "corner")
+    val fg = if (on) scheme.onPrimary else scheme.onSurface
+    Row(
+        modifier
+            .height(68.dp)
+            .clip(RoundedCornerShape(corner))
+            .background(bg)
+            .combinedClickable(onClick = onTap, onLongClick = onLong)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(52.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-            Icon(t.icon, contentDescription = t.label, tint = fg, modifier = Modifier.size(24.dp))
+        Icon(t.icon, contentDescription = null, tint = fg, modifier = Modifier.size(24.dp))
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(t.label, color = fg, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                when (state) {
+                    true -> t.onText
+                    false -> t.offText
+                    null -> "Tap to open"
+                },
+                color = fg.copy(alpha = 0.85f), fontSize = 12.5.sp, maxLines = 1,
+            )
         }
-        Text(
-            t.label,
-            color = Color.White.copy(alpha = 0.85f),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp),
-        )
+    }
+}
+
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun ActionButton(t: Toggle, index: Int, onTap: () -> Unit, onLong: (() -> Unit)?) {
+    val scheme = MaterialTheme.colorScheme
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(
+            Modifier
+                .size(60.dp)
+                .clip(remember(index) { GlyphShape(listOf("cookie", "clover", "sunny", "flower")[index % 4]) })
+                .background(scheme.tertiary)
+                .combinedClickable(onClick = onTap, onLongClick = onLong),
+            contentAlignment = Alignment.Center,
+        ) { Icon(t.icon, contentDescription = null, tint = scheme.onTertiary, modifier = Modifier.size(24.dp)) }
+        Text(t.label, color = scheme.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }

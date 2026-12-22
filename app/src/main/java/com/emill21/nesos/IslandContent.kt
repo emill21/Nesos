@@ -19,6 +19,7 @@ object Shapes {
     val all = listOf(
         "circle" to "Circle", "squircle" to "Squircle", "rounded" to "Rounded", "square" to "Square",
         "leaf" to "Leaf", "pebble" to "Pebble", "arrow" to "Arrow", "diamond" to "Diamond", "cookie" to "Cookie",
+        "clover" to "Clover", "sunny" to "Sunny", "flower" to "Flower",
     )
 
     fun path(shape: String, r: RectF, out: Path) {
@@ -61,13 +62,20 @@ object Shapes {
                 out.lineTo(cx - h, cy)
                 out.close()
             }
-            "cookie" -> {
+            "cookie", "clover", "sunny", "flower" -> {
+                // Soft-lobed shapes: how many lobes, and how deep they are.
                 val cx = r.centerX()
                 val cy = r.centerY()
-                val n = 9
-                for (i in 0..72) {
-                    val ang = 2 * PI * i / 72
-                    val rr = s / 2 * (0.88f + 0.12f * cos(ang * n).toFloat())
+                val (n, deep) = when (shape) {
+                    "clover" -> 4 to 0.11f
+                    "sunny" -> 8 to 0.065f
+                    "flower" -> 6 to 0.10f
+                    else -> 9 to 0.07f
+                }
+                val steps = 144
+                for (i in 0..steps) {
+                    val ang = 2 * PI * i / steps - PI / 2
+                    val rr = s / 2 * (1f - deep + deep * cos((ang + PI / 2) * n).toFloat())
                     val x = cx + (cos(ang) * rr).toFloat()
                     val y = cy + (sin(ang) * rr).toFloat()
                     if (i == 0) out.moveTo(x, y) else out.lineTo(x, y)

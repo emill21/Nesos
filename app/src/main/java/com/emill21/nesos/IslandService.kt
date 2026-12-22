@@ -557,7 +557,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             val now = System.currentTimeMillis()
             val m = real ?: MediaInfo(
                 title = "Your song", artist = "Artist", art = null, accent = 0xFFB388FF.toInt(), playing = true,
-                duration = 200_000L, position = 42_000L, positionTime = now, speed = 1f, pkg = packageName,
+                duration = 200_000L, position = 42_000L, positionTime = SystemClock.elapsedRealtime(), speed = 1f, pkg = packageName,
             )
             view?.showPreviewPill(IslandView.Kind.MEDIA, m, 5000L)
             return

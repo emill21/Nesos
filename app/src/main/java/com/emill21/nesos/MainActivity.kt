@@ -245,20 +245,10 @@ fun NesosApp(resumeTick: Int) {
         label = "pages",
     ) { p ->
         if (p == Page.HOME) {
-            Scaffold(
-                bottomBar = {
-                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                        Tab.entries.forEach { t ->
-                            NavigationBarItem(
-                                selected = tab == t,
-                                onClick = { tab = t },
-                                icon = { Icon(t.icon, contentDescription = null) },
-                                label = { Text(t.label) },
-                            )
-                        }
-                    }
-                },
-            ) { pad ->
+            // The bar floats over the content, which scrolls underneath it.
+            val pad = androidx.compose.foundation.layout.PaddingValues(bottom = FloatingBarSpace)
+            androidx.compose.material3.Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = { (fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 24 }) togetherWith fadeOut(tween(150)) },
@@ -273,6 +263,8 @@ fun NesosApp(resumeTick: Int) {
                         }
                     }
                 }
+                FloatingBar(Tab.entries, tab, Modifier.align(androidx.compose.ui.Alignment.BottomCenter)) { tab = it }
+            }
             }
         } else {
             val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
