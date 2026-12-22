@@ -192,7 +192,8 @@ private fun previewSpec(item: IslandItem, st: SideStyle, right: Boolean, night: 
     out.weight = st.weight ?: ""
     out.stack = st.stack == true
     out.alignEnd = right
-    out.textBg = st.iconStyle == "tonal"
+    out.textBg = st.iconStyle == "tonal" || st.iconStyle == "filled"
+    out.textBgFilled = st.iconStyle == "filled"
     if (out.kind == "label" || out.kind == "text" || out.kind == "iconlabel") {
         st.text?.let { out.text = it }
         if (st.caps == true) out.text = out.text.uppercase()
@@ -760,7 +761,7 @@ private fun IconStyleTab(item: IslandItem, side: SideStyle, ownPill: Boolean, se
         ),
         side.iconStyle ?: "tonal",
     ) { set("${p}_iconStyle", it) }
-    Hint("On text options, Tonal adds a flat color background behind the words.", Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+    Hint("On text options, Tonal adds a soft color background behind the words, and Filled a solid one with black words (white on dark colors).", Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
     if (ownPill) {
         Hint("The ${item.title.lowercase()} pill keeps its own icon. Its text, colors and entry animation can change.", Modifier.padding(8.dp))
         return

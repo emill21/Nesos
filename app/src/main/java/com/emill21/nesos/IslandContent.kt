@@ -101,8 +101,10 @@ class SideSpec {
     var weight = ""
     /** Put the words on two lines, one over the other. */
     var stack = false
-    /** Tonal picked for a text option: a flat color behind the words. */
+    /** Tonal or Filled picked for a text option: a flat color behind the words. */
     var textBg = false
+    /** Filled: the block is solid and the words turn black (white on a dark color). */
+    var textBgFilled = false
     /** Right side: line up stacked words on the outer (right) edge. */
     var alignEnd = false
 }
@@ -164,6 +166,12 @@ object SideArt {
     }
 
     private fun bgPad(d: Float) = 7f * d
+
+    /** Black text on light colors, white on dark ones. */
+    fun onColor(c: Int): Int {
+        val l = 0.2126f * Color.red(c) + 0.7152f * Color.green(c) + 0.0722f * Color.blue(c)
+        return if (l < 110f) Color.WHITE else DARK
+    }
     private fun hasTextBg(s: SideSpec) = s.textBg && (s.kind == "label" || s.kind == "text" || s.kind == "iconlabel")
 
     /** True if this side keeps moving (effects that animate), so the caller keeps drawing frames. */
@@ -201,9 +209,11 @@ object SideArt {
             val bh = ts
             box2.set(x, cy - bh / 2, x + w, cy + bh / 2)
             fill.shader = null
-            fill.color = withAlpha(color, a * 0.26f)
+            fill.color = withAlpha(color, a * if (s.textBgFilled) 1f else 0.26f)
             c.drawRoundRect(box2, bh / 2, bh / 2, fill)
         }
+        // Words on a solid block: black, or white if the color itself is dark.
+        val onBlock = if (textBg && s.textBgFilled) withAlpha(onColor(color), a) else 0
 
         // The tile behind the icon.
         if (styled) {
@@ -225,8 +235,8 @@ object SideArt {
             "glyph" -> Glyphs.draw(c, s.glyph, ix, cy, iconSize, iconCol)
             "iconlabel" -> if (textBg) {
                 val g = ts * 0.6f
-                Glyphs.draw(c, s.glyph, x + bgPad(d) * 0.6f + (ts - g) / 2, cy, g, withAlpha(color, a))
-                drawText(c, s, x + ts + 6f * d + bgPad(d) * 0.6f, cy, tp, textSize, withAlpha(Color.WHITE, a), false, h, d)
+                Glyphs.draw(c, s.glyph, x + bgPad(d) * 0.6f + (ts - g) / 2, cy, g, if (onBlock != 0) onBlock else withAlpha(color, a))
+                drawText(c, s, x + ts + 6f * d + bgPad(d) * 0.6f, cy, tp, textSize, if (onBlock != 0) onBlock else withAlpha(Color.WHITE, a), false, h, d)
             } else {
                 Glyphs.draw(c, s.glyph, ix, cy, iconSize, iconCol)
                 drawText(c, s, x + ts + 6f * d, cy, tp, textSize, withAlpha(Color.WHITE, a), false, h, d)
@@ -266,7 +276,7 @@ object SideArt {
             "battery_vo" -> drawBatteryV(c, x + ts * 0.31f, cy, ts * 0.5f, ts * 0.86f, s.level, withAlpha(color, a), outline = true, d = d)
             "label", "text" -> drawText(
                 c, s, x + if (textBg) bgPad(d) else 0f, cy, tp, textSize,
-                withAlpha(if (s.kind == "label") Color.WHITE else color, a), s.kind == "text", h, d,
+                if (onBlock != 0) onBlock else withAlpha(if (s.kind == "label") Color.WHITE else color, a), s.kind == "text", h, d,
             )
             "dot" -> {
                 fill.color = withAlpha(color, a)

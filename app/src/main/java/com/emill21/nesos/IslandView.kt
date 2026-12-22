@@ -243,7 +243,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         out.weight = st.weight ?: ""
         out.stack = st.stack == true
         out.alignEnd = right
-        out.textBg = st.iconStyle == "tonal"
+        out.textBg = st.iconStyle == "tonal" || st.iconStyle == "filled"
+        out.textBgFilled = st.iconStyle == "filled"
         if (out.kind == "label" || out.kind == "text" || out.kind == "iconlabel" || out.kind == "time") {
             st.text?.let { out.text = it }
             if (st.caps == true) out.text = out.text.uppercase()
@@ -2657,7 +2658,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 !m.playing -> drawPause(c, rightEdge - s * 0.3f, r.centerY(), s * 0.28f, alphaOf(Color.WHITE, a * 0.8f))
                 else -> drawWave(c, rightEdge, r.centerY(), s * 0.8f, right.color, m.playing, a, compact = true)
             }
-            "time" -> if (m.duration > 0) drawMediaTime(c, m, rightEdge, r.centerY(), right.color, a, right.textBg, r.height())
+            "time" -> if (m.duration > 0) drawMediaTime(c, m, rightEdge, r.centerY(), right.color, a, right.textBg, r.height(), right.textBgFilled)
             else -> {
                 val rw = SideArt.width(right, h, dp(1f), text, sp(13f))
                 drawSide(c, right, rightEdge - rw, r.centerY(), h, a, Prefs.MEDIA, true, null)
@@ -2665,7 +2666,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
     }
 
-    private fun drawMediaTime(c: Canvas, m: MediaInfo, rightEdge: Float, cy: Float, color: Int, a: Float, bg: Boolean = false, h: Float = 0f) {
+    private fun drawMediaTime(c: Canvas, m: MediaInfo, rightEdge: Float, cy: Float, color: Int, a: Float, bg: Boolean = false, h: Float = 0f, solid: Boolean = false) {
         text.typeface = bold
         text.textSize = sp(11.5f)
         text.fontFeatureSettings = "tnum"
@@ -2677,11 +2678,11 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             val bh = SideArt.tileSize(h, dp(1f))
             val w = boldWidth("-" + digitTemplate(formatTime(m.duration)), sp(11.5f)) + pad * 2
             tmp2.set(rightEdge - w + dp(4f), cy - bh / 2, rightEdge + dp(4f), cy + bh / 2)
-            fill.color = alphaOf(color, a * 0.26f)
+            fill.color = alphaOf(color, a * if (solid) 1f else 0.26f)
             c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
             x = rightEdge + dp(4f) - pad
         }
-        text.color = alphaOf(color, a)
+        text.color = alphaOf(if (bg && solid) SideArt.onColor(color) else color, a)
         text.textAlign = Paint.Align.RIGHT
         c.drawText(label, x, cy - (text.ascent() + text.descent()) / 2, text)
         text.textAlign = Paint.Align.LEFT

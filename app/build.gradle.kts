@@ -12,8 +12,8 @@ android {
         applicationId = "com.emill21.nesos"
         minSdk = 30
         targetSdk = 35
-        versionCode = 27
-        versionName = "4.2"
+        versionCode = 28
+        versionName = "4.3"
     }
 
     signingConfigs {
