@@ -80,7 +80,7 @@ object IconFx {
      * Draws [art] (which fills [bounds]) with [fx] applied to it. When [onArt] is true the paint sort
      * follows the art's own pixels; pass false if the art calls [paint] itself on a solid shape.
      */
-    fun wrap(c: Canvas, fx: String, color: Int, bounds: RectF, onArt: Boolean, a: Float, now: Long, d: Float, art: (Float) -> Unit) {
+    fun wrap(c: Canvas, fx: String, color: Int, bounds: RectF, onArt: Boolean, a: Float, now: Long, d: Float, sheer: Boolean = false, art: (Float) -> Unit) {
         if (fx == "none") {
             art(a)
             return
@@ -97,7 +97,8 @@ object IconFx {
             val id = c.saveLayer(l - 3f * d, t - 3f * d, r + 3f * d, bt + 3f * d, null)
             art(ma)
             b.set(l, t, r, bt)
-            coat(c, fx, color, a, now, d, true)
+            // Pictures get the see-through strength, or they would vanish under the paint.
+            coat(c, fx, color, a, now, d, !sheer, true)
             c.restoreToCount(id)
         } else {
             art(ma)
@@ -113,7 +114,7 @@ object IconFx {
         shape.computeBounds(b, true)
         c.save()
         c.clipPath(shape)
-        coat(c, fx, color, a, now, d, false)
+        coat(c, fx, color, a, now, d, false, false)
         c.restore()
         if (fx == "glass" || fx == "softglass") {
             stroke.strokeWidth = d
@@ -123,10 +124,10 @@ object IconFx {
     }
 
     /** The paint itself. On bare art it's stronger, since there's far less surface to see it on. */
-    private fun coat(c: Canvas, fx: String, color: Int, a: Float, now: Long, d: Float, bare: Boolean) {
+    private fun coat(c: Canvas, fx: String, color: Int, a: Float, now: Long, d: Float, bare: Boolean, onPixels: Boolean) {
         val w = b.width()
         val h = b.height()
-        if (bare) {
+        if (onPixels) {
             fill.xfermode = atop
             stroke.xfermode = atop
         }
