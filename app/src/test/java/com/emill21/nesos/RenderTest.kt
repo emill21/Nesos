@@ -68,7 +68,7 @@ class RenderTest {
             "recording" to { v -> v.putLive(live("r", "Rec", timer = true, rec = true, item = "rec")) },
             "music" to { v -> v.setMedia(song) },
             "charging" to { v -> v.setBattery(true, 64) },
-            "dl 9 to 10" to { v -> v.putLive(live("a", "file", prog = 9, max = 100)); v.draw(Canvas(Bitmap.createBitmap(sw, rh, Bitmap.Config.ARGB_8888))); v.updateLive(live("a", "file", prog = 10, max = 100)) },
+            "dl 9 to 10" to { v -> v.putLive(live("a", "file", prog = 9, max = 100)); v.draw(Canvas(Bitmap.createBitmap(sw, 200, Bitmap.Config.ARGB_8888))); v.updateLive(live("a", "file", prog = 10, max = 100)) },
             "bluetooth" to { v -> v.showAlert(AlertInfo(AlertKind.NOTE, "Bluetooth", "On", 0xFF5DB4FF.toInt(), glyph = "bolt", item = Prefs.EV_BT_ON)) },
             "long words" to { v -> v.showAlert(AlertInfo(AlertKind.NOTE, "Do Not Disturb", "Priority only", 0xFFB9B4FF.toInt(), glyph = "bolt")) },
             "unlock" to { v -> v.showAlert(AlertInfo(AlertKind.UNLOCK, "", "", 0xFFFFFFFF.toInt())) },
