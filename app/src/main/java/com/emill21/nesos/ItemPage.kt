@@ -638,8 +638,6 @@ private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, sl
     val r = previewSpec(item, style.right, true, night)
     Canvas(Modifier.fillMaxWidth().height(100.dp)) {
         @Suppress("UNUSED_EXPRESSION") frame // redraw every frame so effects move
-        drawContext.canvas.save()
-        drawContext.transform.scale(zoom, zoom, Offset(size.width / 2, size.height / 2))
         val h = 34.dp.toPx()
         val d = density
         val ts = 13f * d
@@ -648,7 +646,11 @@ private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, sl
         val inset = (h - SideArt.tileSize(h, d)) / 2 + 1f * d
         val gap = 16.dp.toPx()
         val half = maxOf(gap + inset + maxOf(lw, rw), 44.dp.toPx())
-        val fullW = minOf(half * 2, size.width / zoom)
+        // Drawn as large as asked, but never so large that long words run off or overlap.
+        val z = minOf(zoom, size.width / (half * 2))
+        drawContext.canvas.save()
+        drawContext.transform.scale(z, z, Offset(size.width / 2, size.height / 2))
+        val fullW = half * 2
         val idleW = 80.dp.toPx()
         val w = (idleW + (fullW - idleW) * open).coerceAtLeast(h * 0.8f)
         val hh = h * (0.88f + 0.12f * open.coerceIn(0f, 1.3f))
