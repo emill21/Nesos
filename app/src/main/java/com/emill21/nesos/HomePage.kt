@@ -480,6 +480,10 @@ private inline fun DrawScope.rotateBrush(angle: Float, block: (Brush) -> Unit) {
 data class SearchItem(val title: String, val words: String, val page: Page)
 
 val searchIndex = listOf(
+    SearchItem("Automatic modes", "schedule time place location app work night sleep gaming profile", Page.MODES),
+    SearchItem("App dock", "apps shortcuts favorites launcher swipe down", Page.DOCK),
+    SearchItem("Calculator", "math sums swipe down", Page.DOCK),
+    SearchItem("Animation builder", "custom motion effect entry make your own", Page.BUILDER),
     SearchItem("Island color", "black graphite midnight", Page.APPEARANCE),
     SearchItem("Island skin", "neon glass rainbow classic theme", Page.APPEARANCE),
     SearchItem("Accent color", "purple blue green pink orange", Page.APPEARANCE),
