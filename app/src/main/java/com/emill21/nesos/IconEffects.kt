@@ -56,6 +56,9 @@ object IconFx {
     /** True if this effect paints over the art itself. */
     fun paints(fx: String) = fx in painted
 
+    /** True if this paint changes a tile's color so much that an icon in the old color would get lost on it. */
+    fun recolors(fx: String) = fx == "chrome" || fx == "duotone" || fx == "rainbow" || fx == "aurora" || fx == "fire" || fx == "water"
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -127,6 +130,8 @@ object IconFx {
             fill.xfermode = atop
             stroke.xfermode = atop
         }
+        // A paint's own alpha dims its gradient, so start from a solid one.
+        fill.color = Color.BLACK
         val opaque = 0xFF000000.toInt() or color
         when (fx) {
             "glass", "softglass" -> {
@@ -185,6 +190,7 @@ object IconFx {
                     fill.color = fadeColor(Color.BLACK, a * 0.3f)
                     c.drawRect(b, fill)
                 }
+                fill.color = Color.BLACK
                 fill.shader = LinearGradient(
                     x - h * 0.35f, b.top, x + h * 0.35f, b.top + h * 0.3f,
                     intArrayOf(fadeColor(Color.WHITE, 0f), fadeColor(Color.WHITE, a * hi), fadeColor(Color.WHITE, 0f)), null, Shader.TileMode.CLAMP,

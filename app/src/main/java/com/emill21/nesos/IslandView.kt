@@ -2728,7 +2728,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             text.fontFeatureSettings = "tnum"
             x = rightEdge + dp(4f) - pad
         }
-        text.color = alphaOf(if (bg != null && bg.textBgFilled) SideArt.onColor(color) else color, a)
+        text.color = alphaOf(if (bg != null) SideArt.inkOn(bg, color, bg.textBgFilled) else color, a)
         text.textAlign = Paint.Align.RIGHT
         c.drawText(label, x, cy - (text.ascent() + text.descent()) / 2, text)
         text.textAlign = Paint.Align.LEFT
@@ -2779,7 +2779,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         if (SideArt.animates(right)) frameAgain = true
         val color = SideArt.tint(right, now())
         // Words and rings on a solid block turn black or white; otherwise they keep the color.
-        val ink = if (right.textBg && right.textBgFilled) SideArt.onColor(color) else color
+        val ink = if (right.textBg) SideArt.inkOn(right, color, right.textBgFilled) else color
         val outer = r.right - pillPad(h)
         val inner = r.centerX() + holeW / 2 + dp(6f)
         val bh = SideArt.tileSize(h, dp(1f))
