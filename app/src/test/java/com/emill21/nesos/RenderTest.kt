@@ -68,6 +68,7 @@ class RenderTest {
             "recording" to { v -> v.putLive(live("r", "Rec", timer = true, rec = true, item = "rec")) },
             "music" to { v -> v.setMedia(song) },
             "charging" to { v -> v.setBattery(true, 64) },
+            "dl 9 to 10" to { v -> v.putLive(live("a", "file", prog = 9, max = 100)); v.draw(Canvas(Bitmap.createBitmap(sw, rh, Bitmap.Config.ARGB_8888))); v.updateLive(live("a", "file", prog = 10, max = 100)) },
             "bluetooth" to { v -> v.showAlert(AlertInfo(AlertKind.NOTE, "Bluetooth", "On", 0xFF5DB4FF.toInt(), glyph = "bolt", item = Prefs.EV_BT_ON)) },
             "long words" to { v -> v.showAlert(AlertInfo(AlertKind.NOTE, "Do Not Disturb", "Priority only", 0xFFB9B4FF.toInt(), glyph = "bolt")) },
             "unlock" to { v -> v.showAlert(AlertInfo(AlertKind.UNLOCK, "", "", 0xFFFFFFFF.toInt())) },
@@ -77,6 +78,7 @@ class RenderTest {
         )
         val rh = (48 * d).toInt(); val two = listOf("split", "bubble")
         val b = Bitmap.createBitmap(sw * 2, rh * cases.size, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(0xFF33507A.toInt())
+        Prefs.setBool(app, Prefs.CHARGE_PILL, true)
         two.forEachIndexed { col, mode ->
             Prefs.setStr(app, "two_mode", mode)
             cases.forEachIndexed { i, (name, go) ->

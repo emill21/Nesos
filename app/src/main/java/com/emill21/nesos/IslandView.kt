@@ -295,7 +295,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         c.save()
         // If status bar icons leave too little room, shrink the content so it never runs into the camera.
         val room = if (right) x + w - (camX + holeW / 2 + dp(1f)) else camX - holeW / 2 - dp(1f) - x
-        if (w > room && room > 0f) (room / w).coerceAtLeast(0.55f).let { c.scale(it, it, if (right) x + w else x, cy) }
+        if (w > room && room > 0f) (room / w).coerceAtLeast(0.45f).let { c.scale(it, it, if (right) x + w else x, cy) }
         val alpha = a * Motions.apply(c, kind, p, right, x + w / 2, cy, w, h, dp(1f))
         SideArt.draw(c, spec, x, cy, h, dp(1f), text, sp(13f), alpha, now(), native)
         c.restore()
@@ -1158,9 +1158,17 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         )
         val right = when {
             pillRight == "time" && m.duration > 0 -> inset + dp(2f) + boldWidth("-" + digitTemplate(formatTime(m.duration)), sp(11.5f))
-            else -> inset + dp(2f) + dp(23f)
+            else -> inset + dp(2f) + waveWidth()
         }
         return hug(side(inset, leftW), right)
+    }
+
+    /** How wide each compact wave style draws (see [drawWave]). */
+    private fun waveWidth() = when (waveStyle) {
+        "wave" -> dp(23f)
+        "dots" -> dp(20.4f)
+        "mirror" -> dp(19.1f)
+        else -> dp(12.2f)
     }
 
     private fun batteryWidth(): Reach {
@@ -1178,7 +1186,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             val s = h - dp(9f)
             val inset = (h - s) / 2 + dp(1f)
             val txt = if (l.isNav) l.title else digitTemplate(l.timerText() ?: l.title)
-            return hug(inset + s, inset + dp(5f) + boldWidth(txt, sp(12.5f)))
+            // The dot and the arrow are smaller than their box, so the box may reach under the camera's edge.
+            val iconW = if (l.isRecord) s * 0.84f else if (l.icon == null) s * 0.84f else s
+            return hug(inset + iconW, inset + dp(3f) + boldWidth(txt, sp(12.5f)))
         }
         val color = liveColor(l)
         val left = resolveSide(leftSpec, l.item, false, color, l.title, l.title, l.glyph, l.icon, true, l.mono)
@@ -1274,8 +1284,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         return when {
             item.first == Kind.BATTERY -> inset + dp(13f) + boldWidth(digitTemplate("${batteryLevel.coerceAtLeast(0)}%"), sp(12.5f))
             l == null -> inset + s
-            l.isNav -> inset + dp(5f) + boldWidth(l.title, sp(12.5f))
-            l.isTimer -> inset + dp(5f) + boldWidth(l.timerText()?.let { digitTemplate(it) } ?: l.title, sp(12.5f))
+            l.isNav -> inset + dp(3f) + boldWidth(l.title, sp(12.5f))
+            l.isTimer -> inset + dp(3f) + boldWidth(l.timerText()?.let { digitTemplate(it) } ?: l.title, sp(12.5f))
             else -> inset + (h - dp(14f)) + dp(2.5f)
         }
     }
@@ -2212,7 +2222,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     text.color = alphaOf(BLUE, a)
                     text.textAlign = if (left) Paint.Align.LEFT else Paint.Align.RIGHT
                     val x = if (left) r.left + inset + dp(2f) else r.right - inset - dp(2f)
-                    val label = TextUtils.ellipsize(l.title, text, max(0f, r.width() - inset - dp(4f)), TextUtils.TruncateAt.END)
+                    val label = TextUtils.ellipsize(l.title, text, max(0f, r.width() - inset - dp(2f)), TextUtils.TruncateAt.END)
                     c.drawText(label, 0, label.length, x, r.centerY() - (text.ascent() + text.descent()) / 2, text)
                     text.textAlign = Paint.Align.LEFT
                 } else if (l.isTimer) {
@@ -2222,7 +2232,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     text.color = alphaOf(col, a)
                     text.textAlign = if (left) Paint.Align.LEFT else Paint.Align.RIGHT
                     val x = if (left) r.left + inset + dp(2f) else r.right - inset - dp(2f)
-                    val label = TextUtils.ellipsize(l.timerText() ?: l.title, text, max(0f, r.width() - inset - dp(4f)), TextUtils.TruncateAt.END)
+                    val label = TextUtils.ellipsize(l.timerText() ?: l.title, text, max(0f, r.width() - inset - dp(2f)), TextUtils.TruncateAt.END)
                     c.drawText(label, 0, label.length, x, r.centerY() - (text.ascent() + text.descent()) / 2, text)
                     text.textAlign = Paint.Align.LEFT
                     text.fontFeatureSettings = null
