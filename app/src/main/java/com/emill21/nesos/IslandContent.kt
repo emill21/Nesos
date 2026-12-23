@@ -205,7 +205,7 @@ object SideArt {
      */
     fun decorate(c: Canvas, s: SideSpec, l: Float, t: Float, r: Float, b: Float, onArt: Boolean, a: Float, now: Long, d: Float, art: (Float) -> Unit) {
         around.set(l, t, r, b)
-        IconFx.wrap(c, s.effect, tint(s, now), around, onArt, a, now, d, art)
+        IconFx.wrap(c, s.effect, tint(s, now), around, onArt, a, now, d, s.kind == "image", art)
     }
 
     /** The flat color block behind words or a timer, with the side's effect on it. */
