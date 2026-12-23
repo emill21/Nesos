@@ -103,7 +103,7 @@ object PicStore {
         }
         if (p.frames.isEmpty()) return null
         if (p.frames.size == 1) return p.frames[0]
-        return p.frames[((now % p.length) * p.frames.size / p.length).toInt().coerceIn(0, p.frames.size - 1)]
+        return p.frames[(Math.floorMod(now, p.length) * p.frames.size / p.length).toInt().coerceIn(0, p.frames.size - 1)]
     }
 
     private fun load(id: String) {
@@ -140,25 +140,42 @@ object PicStore {
         return Bitmap.createBitmap(full, (full.width - s) / 2, (full.height - s) / 2, s, s)
     }
 
-    @Suppress("DEPRECATION")
     private fun decode(f: File, gif: Boolean): Pic? {
         if (!gif) return Pic(listOf(still(ImageDecoder.createSource(f))), 1)
         val bytes = f.readBytes()
-        val movie = android.graphics.Movie.decodeByteArray(bytes, 0, bytes.size)
-        if (movie == null || movie.width() <= 0 || movie.height() <= 0) return Pic(listOf(still(ImageDecoder.createSource(f))), 1)
-        val length = movie.duration().toLong()
-        // About 25 frames a second for short GIFs; long ones are thinned out to save memory.
-        val n = if (length <= 0) 1 else (length / 40L).toInt().coerceIn(2, MAX_FRAMES)
-        val k = SIZE.toFloat() / min(movie.width(), movie.height())
-        val frames = List(n) { i ->
-            Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888).also { b ->
-                val c = Canvas(b)
-                c.translate((SIZE - movie.width() * k) / 2, (SIZE - movie.height() * k) / 2)
-                c.scale(k, k)
-                movie.setTime((length * i / n).toInt())
-                movie.draw(c, 0f, 0f)
+        // Once through for the timing, then again keeping only the frames that will be shown.
+        val waits = ArrayList<Int>()
+        Gif(bytes).frames { _, ms -> waits += ms }
+        if (waits.isEmpty()) return Pic(listOf(still(ImageDecoder.createSource(f))), 1)
+        val length = waits.sumOf { it.toLong() }
+        val n = if (waits.size == 1) 1 else (length / 40L).coerceIn(2L, MAX_FRAMES.toLong()).toInt()
+        val frames = ArrayList<Bitmap>(n)
+        val gifFile = Gif(bytes)
+        var passed = 0L
+        var full: Bitmap? = null
+        var frame = 0
+        gifFile.frames { px, _ ->
+            passed += waits[frame++]
+            var small: Bitmap? = null
+            // This picture is up for every moment before [passed]; a held frame is shared, not copied.
+            while (frames.size < n && length * frames.size / n < passed) {
+                val s = small ?: run {
+                    val big = full ?: Bitmap.createBitmap(gifFile.width, gifFile.height, Bitmap.Config.ARGB_8888).also { full = it }
+                    big.setPixels(px, 0, gifFile.width, 0, 0, gifFile.width, gifFile.height)
+                    square(big).also { small = it }
+                }
+                frames += s
             }
         }
-        return Pic(frames, max(1L, length))
+        return if (frames.isEmpty()) null else Pic(frames, max(1L, length))
+    }
+
+    /** The middle square of [b], at icon size. */
+    private fun square(b: Bitmap): Bitmap {
+        val s = min(b.width, b.height)
+        val from = android.graphics.Rect((b.width - s) / 2, (b.height - s) / 2, (b.width + s) / 2, (b.height + s) / 2)
+        return Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888).also {
+            Canvas(it).drawBitmap(b, from, android.graphics.Rect(0, 0, SIZE, SIZE), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+        }
     }
 }

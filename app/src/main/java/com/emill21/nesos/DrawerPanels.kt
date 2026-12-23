@@ -75,7 +75,9 @@ object Dock {
 fun appEntry(c: Context, pkg: String): AppEntry? = try {
     val pm = c.packageManager
     val px = (c.resources.displayMetrics.density * 56).toInt()
-    AppEntry(pkg, pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString(), pm.getApplicationIcon(pkg).toBitmap(px, px).asImageBitmap())
+    val label = pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+    // An icon that won't load shouldn't hide the app.
+    AppEntry(pkg, label, runCatching { pm.getApplicationIcon(pkg).toBitmap(px, px).asImageBitmap() }.getOrNull())
 } catch (_: Exception) {
     null
 }
@@ -171,6 +173,7 @@ fun DockPanel(onDone: () -> Unit) {
                         val icon = app?.icon
                         if (icon != null) Image(icon, contentDescription = null, modifier = Modifier.size(52.dp))
                         else Box(Modifier.size(52.dp).background(scheme.surfaceContainerHigh, CircleShape), contentAlignment = Alignment.Center) {
+                            if (app != null) Text(app.label.take(1).uppercase(), color = scheme.onSurface, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                             if (app == null) Icon(Icons.Rounded.Edit, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(22.dp))
                         }
                         Text(
