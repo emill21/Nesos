@@ -611,10 +611,11 @@ fun Onboarding(resumeTick: Int, onDone: () -> Unit) {
     val a11y = remember(resumeTick) { accessibilityOn(ctx) }
     val notif = remember(resumeTick) { notificationsOn(ctx) }
     val scheme = MaterialTheme.colorScheme
+    // A Surface, so the headers get a readable color.
+    androidx.compose.material3.Surface(modifier = Modifier.fillMaxSize(), color = scheme.surface, contentColor = scheme.onSurface) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(scheme.surface)
             .statusBarsPadding()
             .padding(24.dp),
     ) {
@@ -670,6 +671,7 @@ fun Onboarding(resumeTick: Int, onDone: () -> Unit) {
             modifier = Modifier.fillMaxWidth().height(56.dp),
             shape = RoundedCornerShape(28.dp),
         ) { Text(if (step < 3) "Continue" else "Start using Nesos", style = MaterialTheme.typography.titleMedium) }
+    }
     }
 }
 

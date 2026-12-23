@@ -178,7 +178,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     /** Works out what one side of an item shows, from its saved style and the item's defaults. */
     private fun resolveSide(
         out: SideSpec, id: String, right: Boolean, baseColor: Int, label: String, value: String,
-        glyph: String, app: android.graphics.Bitmap?, live: Boolean,
+        glyph: String, app: android.graphics.Bitmap?, live: Boolean, mono: android.graphics.Bitmap? = null,
     ): SideSpec {
         val item = Items.byKey(id)
         val st = styleFor(id).side(right)
@@ -190,6 +190,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         out.text = ""
         out.level = level
         out.app = null
+        out.mono = null
         when {
             variant == "native" && live && right -> out.kind = "timer"
             variant == "time" -> {
@@ -201,6 +202,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     if (app != null) {
                         out.kind = "app"
                         out.app = app
+                        out.mono = mono
                     } else out.kind = if (glyph.isNotEmpty()) "glyph" else "dot"
                 } else out.kind = "native"
             }
@@ -258,7 +260,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val kind = st.motion ?: "motion"
         if (kind == "still") return kind to 1f
         val sp = (st.speed ?: 1f).coerceIn(0.2f, 4f)
-        val p = ((now() - contentAt) / (420f / sp)).coerceIn(0f, 1f)
+        val p = ((now() - contentAt) / (Motions.ms(kind) / sp)).coerceIn(0f, 1f)
         if (p < 1f) frameAgain = true
         return kind to p
     }
@@ -268,22 +270,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                          native: ((Canvas, Float, Float, Float, Int) -> Unit)?) {
         if (SideArt.animates(spec)) frameAgain = true
         val (kind, p) = motionOf(id, right)
-        val e = 1f - (1f - p) * (1f - p) * (1f - p)
+        val w = SideArt.width(spec, h, dp(1f), text, sp(13f))
         c.save()
-        var alpha = a
-        when (kind) {
-            "motion" -> {
-                val dir = if (right) -1f else 1f
-                c.translate(dir * (1f - e) * dp(10f), 0f)
-                alpha *= e
-            }
-            "cross" -> {
-                val sc = 0.55f + 0.45f * e
-                val w = SideArt.width(spec, h, dp(1f), text, sp(13f))
-                c.scale(sc, sc, x + w / 2, cy)
-                alpha *= e
-            }
-        }
+        val alpha = a * Motions.apply(c, kind, p, right, x + w / 2, cy, w, h, dp(1f))
         SideArt.draw(c, spec, x, cy, h, dp(1f), text, sp(13f), alpha, now(), native)
         c.restore()
     }
@@ -1143,13 +1132,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             return hug(inset + s, inset + dp(4f) + boldWidth(txt, sp(12.5f)))
         }
         val color = liveColor(l)
-        val left = resolveSide(leftSpec, l.item, false, color, l.title, l.title, l.glyph, l.icon, true)
+        val left = resolveSide(leftSpec, l.item, false, color, l.title, l.title, l.glyph, l.icon, true, l.mono)
         val right = resolveSide(rightSpec, l.item, true, color, l.title, l.title, l.glyph, null, true)
         val inset = (h - SideArt.tileSize(h, dp(1f))) / 2
         val leftSide = inset + SideArt.width(left, h, dp(1f), text, sp(13f))
         val pad = pillPad(h)
         val rightSide = when (right.kind) {
             "timer" -> if (l.isTimer) pad + boldWidth(l.timerText()?.let { digitTemplate(it) } ?: l.title, sp(13f)) + if (right.textBg) dp(12f) else 0f
+                else if (right.textBg) inset + SideArt.tileSize(h, dp(1f)) + if (l.indeterminate || l.progressMax <= 0) 0f else dp(12f) + boldWidth("100%", sp(11.5f))
                 else pad + (h - dp(14f)) + dp(6f) + boldWidth("100%", sp(11.5f))
             else -> inset + SideArt.width(right, h, dp(1f), text, sp(13f))
         }
@@ -2156,6 +2146,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 } else {
                     val rr = (h - dp(14f)) / 2
                     val rcx = if (left) r.left + inset + rr else r.right - inset - rr
+                    // Same look as the full pill: a tonal disc under the ring.
+                    fill.color = alphaOf(col, a * 0.26f)
+                    c.drawCircle(rcx, r.centerY(), rr + dp(2.5f), fill)
                     strokePaint.strokeWidth = dp(2.4f)
                     strokePaint.color = alphaOf(Color.WHITE, a * 0.22f)
                     c.drawCircle(rcx, r.centerY(), rr, strokePaint)
@@ -2687,13 +2680,29 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         } else drawSide(c, left, r.left + inset + dp(1f), r.centerY(), h, a, Prefs.MEDIA, false, null)
         val rightEdge = r.right - inset - dp(2f)
         when (right.kind) {
-            "native" -> when {
-                pillRight == "time" && m.duration > 0 -> drawMediaTime(c, m, rightEdge, r.centerY(), right.color, a)
-                pillRight == "wave" && waveform -> drawWave(c, rightEdge, r.centerY(), s * 0.8f, right.color, m.playing, a, compact = true)
-                !m.playing -> drawPause(c, rightEdge - s * 0.3f, r.centerY(), s * 0.28f, alphaOf(Color.WHITE, a * 0.8f))
-                else -> drawWave(c, rightEdge, r.centerY(), s * 0.8f, right.color, m.playing, a, compact = true)
+            "native" -> {
+                if (SideArt.animates(right)) frameAgain = true
+                val col = SideArt.tint(right, now())
+                val cy = r.centerY()
+                val wide = if (pillRight == "time" && m.duration > 0) boldWidth("-" + digitTemplate(formatTime(m.duration)), sp(11.5f)) else s * 0.8f
+                SideArt.decorate(c, right, rightEdge - wide, cy - s * 0.42f, rightEdge, cy + s * 0.42f, true, a, now(), dp(1f)) { va ->
+                    when {
+                        pillRight == "time" && m.duration > 0 -> drawMediaTime(c, m, rightEdge, cy, col, va)
+                        pillRight == "wave" && waveform -> drawWave(c, rightEdge, cy, s * 0.8f, col, m.playing, va, compact = true)
+                        !m.playing -> drawPause(c, rightEdge - s * 0.3f, cy, s * 0.28f, alphaOf(Color.WHITE, va * 0.8f))
+                        else -> drawWave(c, rightEdge, cy, s * 0.8f, col, m.playing, va, compact = true)
+                    }
+                }
             }
-            "time" -> if (m.duration > 0) drawMediaTime(c, m, rightEdge, r.centerY(), right.color, a, right.textBg, r.height(), right.textBgFilled)
+            "time" -> if (m.duration > 0) {
+                if (SideArt.animates(right)) frameAgain = true
+                val cy = r.centerY()
+                val wide = boldWidth("-" + digitTemplate(formatTime(m.duration)), sp(11.5f)) + if (right.textBg) dp(12f) else 0f
+                val edge = rightEdge + if (right.textBg) dp(4f) else 0f
+                SideArt.decorate(c, right, edge - wide, cy - s / 2, edge, cy + s / 2, !right.textBg, a, now(), dp(1f)) { va ->
+                    drawMediaTime(c, m, rightEdge, cy, SideArt.tint(right, now()), va, if (right.textBg) right else null, h)
+                }
+            }
             else -> {
                 val rw = SideArt.width(right, h, dp(1f), text, sp(13f))
                 drawSide(c, right, rightEdge - rw, r.centerY(), h, a, Prefs.MEDIA, true, null)
@@ -2701,23 +2710,25 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
     }
 
-    private fun drawMediaTime(c: Canvas, m: MediaInfo, rightEdge: Float, cy: Float, color: Int, a: Float, bg: Boolean = false, h: Float = 0f, solid: Boolean = false) {
+    private fun drawMediaTime(c: Canvas, m: MediaInfo, rightEdge: Float, cy: Float, color: Int, a: Float, bg: SideSpec? = null, h: Float = 0f) {
         text.typeface = bold
         text.textSize = sp(11.5f)
         text.fontFeatureSettings = "tnum"
         val label = "-" + formatTime(m.duration - m.currentPosition())
         var x = rightEdge
-        if (bg) {
+        if (bg != null) {
             // Tonal: a flat color block behind the time.
             val pad = dp(6f)
             val bh = SideArt.tileSize(h, dp(1f))
             val w = boldWidth("-" + digitTemplate(formatTime(m.duration)), sp(11.5f)) + pad * 2
-            tmp2.set(rightEdge - w + dp(4f), cy - bh / 2, rightEdge + dp(4f), cy + bh / 2)
-            fill.color = alphaOf(color, a * if (solid) 1f else 0.26f)
-            c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
+            SideArt.block(c, bg, rightEdge - w + dp(4f), cy - bh / 2, rightEdge + dp(4f), cy + bh / 2, bh / 2, a, now(), dp(1f))
+            // Measuring for the block changed the text settings.
+            text.typeface = bold
+            text.textSize = sp(11.5f)
+            text.fontFeatureSettings = "tnum"
             x = rightEdge + dp(4f) - pad
         }
-        text.color = alphaOf(if (bg && solid) SideArt.onColor(color) else color, a)
+        text.color = alphaOf(if (bg != null && bg.textBgFilled) SideArt.onColor(color) else color, a)
         text.textAlign = Paint.Align.RIGHT
         c.drawText(label, x, cy - (text.ascent() + text.descent()) / 2, text)
         text.textAlign = Paint.Align.LEFT
@@ -2756,7 +2767,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val h = r.height()
         val cy = r.centerY()
         val base = liveColor(l)
-        val left = resolveSide(leftSpec, l.item, false, base, l.title, l.title, l.glyph, l.icon, true)
+        val left = resolveSide(leftSpec, l.item, false, base, l.title, l.title, l.glyph, l.icon, true, l.mono)
         val right = resolveSide(rightSpec, l.item, true, base, l.title, l.title, l.glyph, null, true)
         val inset = (h - SideArt.tileSize(h, dp(1f))) / 2 + dp(1f)
         drawSide(c, left, r.left + inset, cy, h, a, l.item, false, null)
@@ -2765,61 +2776,77 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             drawSide(c, right, r.right - inset - rw, cy, h, a, l.item, true, null)
             return
         }
-        val color = right.color
-        val pad = pillPad(h)
-        val gap = holeW / 2 + dp(6f)
-        val outer = r.right - pad
-        val inner = r.centerX() + gap
+        if (SideArt.animates(right)) frameAgain = true
+        val color = SideArt.tint(right, now())
+        // Words and rings on a solid block turn black or white; otherwise they keep the color.
+        val ink = if (right.textBg && right.textBgFilled) SideArt.onColor(color) else color
+        val outer = r.right - pillPad(h)
+        val inner = r.centerX() + holeW / 2 + dp(6f)
+        val bh = SideArt.tileSize(h, dp(1f))
+        val (mk, mp) = motionOf(l.item, true)
         if (l.isTimer) {
-            text.typeface = bold
-            text.textSize = sp(13f)
-            text.fontFeatureSettings = "tnum"
-            text.color = alphaOf(color, a)
-            text.textAlign = Paint.Align.RIGHT
-            val room = outer - inner
             val full = l.timerText() ?: l.title
+            val tw = boldWidth(full, sp(13f))
+            val room = outer - inner
             // A timer that gained a digit (9:59 → 10:00) asks for a slightly wider pill.
-            if (text.measureText(full) > room + dp(1f) && !animating) main.post { evaluate() }
-            var tx = outer
-            if (right.textBg) {
+            if (tw > room + dp(1f) && !animating) main.post { evaluate() }
+            val bpad = if (right.textBg) dp(6f) else 0f
+            val end = if (right.textBg) outer + dp(4f) else outer
+            val start = end - min(tw, max(0f, room)) - bpad * 2
+            c.save()
+            val ma = a * Motions.apply(c, mk, mp, true, (start + end) / 2, cy, end - start, h, dp(1f))
+            SideArt.decorate(c, right, start, cy - bh / 2, end, cy + bh / 2, !right.textBg, ma, now(), dp(1f)) { va ->
                 // Tonal / Filled: a flat color block behind the time.
-                val bpad = dp(6f)
-                val bh = SideArt.tileSize(h, dp(1f))
-                val w = text.measureText(full) + bpad * 2
-                tmp2.set(outer - w + dp(4f), cy - bh / 2, outer + dp(4f), cy + bh / 2)
-                fill.color = alphaOf(color, a * if (right.textBgFilled) 1f else 0.26f)
-                c.drawRoundRect(tmp2, bh / 2, bh / 2, fill)
-                tx = outer + dp(4f) - bpad
-                if (right.textBgFilled) text.color = alphaOf(SideArt.onColor(color), a)
+                if (right.textBg) SideArt.block(c, right, start, cy - bh / 2, end, cy + bh / 2, bh / 2, va, now(), dp(1f))
+                text.typeface = bold
+                text.textSize = sp(13f)
+                text.fontFeatureSettings = "tnum"
+                text.color = alphaOf(ink, va)
+                text.textAlign = Paint.Align.RIGHT
+                val label = TextUtils.ellipsize(full, text, max(0f, room), TextUtils.TruncateAt.END)
+                c.drawText(label, 0, label.length, end - bpad, cy - (text.ascent() + text.descent()) / 2, text)
+                text.textAlign = Paint.Align.LEFT
+                text.fontFeatureSettings = null
             }
-            val label = TextUtils.ellipsize(full, text, max(0f, room), TextUtils.TruncateAt.END)
-            c.drawText(label, 0, label.length, tx, cy - (text.ascent() + text.descent()) / 2, text)
-            text.textAlign = Paint.Align.LEFT
-            text.fontFeatureSettings = null
+            c.restore()
             return
         }
+        // A download or upload: a ring, and how far along it is. Tonal and Filled put both on one block.
         val known = !(l.indeterminate || l.progressMax <= 0)
         val target = if (known) (l.progress.toFloat() / l.progressMax).coerceIn(0f, 1f) else 0f
         if (known) shownProgress += (target - shownProgress) * 0.15f
-        val ringR = (h - dp(14f)) / 2
-        val rcx = outer - ringR
-        strokePaint.strokeWidth = dp(2.6f)
-        strokePaint.color = alphaOf(Color.WHITE, a * 0.22f)
-        c.drawCircle(rcx, cy, ringR, strokePaint)
-        strokePaint.color = alphaOf(color, a)
-        tmp2.set(rcx - ringR, cy - ringR, rcx + ringR, cy + ringR)
-        if (!known) {
-            val start = (SystemClock.uptimeMillis() % 1000L) / 1000f * 360f
-            c.drawArc(tmp2, start, 90f, false, strokePaint)
-        } else {
-            c.drawArc(tmp2, -90f, 360f * shownProgress, false, strokePaint)
-            text.typeface = bold
-            text.textSize = sp(11.5f)
-            text.color = alphaOf(color, a)
-            text.textAlign = Paint.Align.RIGHT
-            c.drawText("${(target * 100).roundToInt()}%", rcx - ringR - dp(6f), cy - (text.ascent() + text.descent()) / 2, text)
-            text.textAlign = Paint.Align.LEFT
+        val percent = "${(target * 100).roundToInt()}%"
+        val ringR = if (right.textBg) bh / 2 - dp(4.5f) else (h - dp(14f)) / 2
+        val end = if (right.textBg) r.right - inset else outer
+        val rcx = if (right.textBg) end - bh / 2 else outer - ringR
+        val textEnd = rcx - if (right.textBg) bh / 2 else ringR + dp(6f)
+        val start = when {
+            !known -> if (right.textBg) end - bh else rcx - ringR
+            else -> textEnd - boldWidth(percent, sp(11.5f)) - if (right.textBg) dp(9f) else 0f
         }
+        c.save()
+        val ma = a * Motions.apply(c, mk, mp, true, (start + end) / 2, cy, end - start, h, dp(1f))
+        SideArt.decorate(c, right, start, cy - bh / 2, end, cy + bh / 2, !right.textBg, ma, now(), dp(1f)) { va ->
+            if (right.textBg) SideArt.block(c, right, start, cy - bh / 2, end, cy + bh / 2, bh / 2, va, now(), dp(1f))
+            strokePaint.strokeWidth = dp(2.6f)
+            strokePaint.color = alphaOf(if (right.textBg) ink else Color.WHITE, va * 0.25f)
+            c.drawCircle(rcx, cy, ringR, strokePaint)
+            strokePaint.color = alphaOf(ink, va)
+            tmp2.set(rcx - ringR, cy - ringR, rcx + ringR, cy + ringR)
+            if (!known) {
+                val from = (SystemClock.uptimeMillis() % 1000L) / 1000f * 360f
+                c.drawArc(tmp2, from, 90f, false, strokePaint)
+            } else {
+                c.drawArc(tmp2, -90f, 360f * shownProgress, false, strokePaint)
+                text.typeface = bold
+                text.textSize = sp(11.5f)
+                text.color = alphaOf(ink, va)
+                text.textAlign = Paint.Align.RIGHT
+                c.drawText(percent, textEnd, cy - (text.ascent() + text.descent()) / 2, text)
+                text.textAlign = Paint.Align.LEFT
+            }
+        }
+        c.restore()
     }
 
     /** The accent of whatever is on the island now, with its item colour applied. */

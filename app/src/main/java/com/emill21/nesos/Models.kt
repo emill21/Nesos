@@ -116,6 +116,8 @@ data class LiveActivity(
     val isNav: Boolean = false,
     /** Screen recording in progress. */
     val isRecord: Boolean = false,
+    /** The notification's flat icon, used as a stencil so it can take the pill's color. */
+    val mono: android.graphics.Bitmap? = null,
     /** A call that is ringing and not answered yet. */
     val incoming: Boolean = false,
     val subtitle: String = "",

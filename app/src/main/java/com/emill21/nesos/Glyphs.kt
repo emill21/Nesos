@@ -507,6 +507,10 @@ object Glyphs {
     /** The icon's outline as one path in its 24-unit box. */
     private fun pathFor(name: String): Path? {
         cache[name]?.let { return it }
+        if (name.startsWith(IconLibrary.PREFIX)) {
+            val e = IconLibrary.get(name) ?: return null
+            return PathParser().parsePathString(e.path).toPath().asAndroidPath().also { cache[name] = it }
+        }
         val vec = vectorFor(name) ?: return null
         val out = Path()
         fun walk(g: VectorGroup) {
@@ -528,7 +532,10 @@ object Glyphs {
         return out
     }
 
-    fun has(name: String) = byKey.containsKey(name.substringBefore('@'))
+    fun has(name: String) = byKey.containsKey(name.substringBefore('@')) || IconLibrary.get(name) != null
+
+    /** The name people see for an icon, or null if there is no such icon. */
+    fun label(name: String): String? = byKey[name.substringBefore('@')]?.label ?: IconLibrary.get(name)?.label
 
     /** Draws icon [name] in a square of [s] whose left edge is [x] and middle is [cy]. */
     fun draw(c: Canvas, name: String, x: Float, cy: Float, s: Float, color: Int) {

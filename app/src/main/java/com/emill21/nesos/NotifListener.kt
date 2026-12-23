@@ -49,6 +49,7 @@ class NotifListener : NotificationListenerService() {
         alerted.remove(sbn.key)
         if (reason == REASON_SNOOZED && sbn.key in snoozedByUs) return // still running, just tucked away
         snoozedByUs.remove(sbn.key)
+        monoCache.remove(sbn.key)
         if (liveKeys.remove(sbn.key)) IslandBus.liveRemoved(sbn.key)
     }
 
@@ -249,9 +250,11 @@ class NotifListener : NotificationListenerService() {
                 title = when {
                     title.isNotEmpty() && title != appName -> title
                     "stopwatch" in lower -> "Stopwatch"
+                    wantProgress -> appName
                     else -> "Timer"
                 },
                 icon = icon,
+                mono = monoIcon(sbn.key, n),
                 base = base,
                 countDown = countDown,
                 isTimer = wantTimer,
@@ -276,7 +279,19 @@ class NotifListener : NotificationListenerService() {
         null
     }
 
+    private val monoCache = HashMap<String, Bitmap?>()
+
+    /** The app's flat notification icon. The island tints it, so Tonal and Filled look like every other icon. */
+    private fun monoIcon(key: String, n: Notification): Bitmap? = monoCache.getOrPut(key) {
+        try {
+            n.smallIcon?.loadDrawable(this)?.toSquareBitmap(iconSize())
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun drop(key: String) {
+        monoCache.remove(key)
         if (liveKeys.remove(key)) IslandBus.liveRemoved(key)
     }
 

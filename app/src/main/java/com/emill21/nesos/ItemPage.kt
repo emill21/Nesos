@@ -42,30 +42,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Block
-import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.DoubleArrow
-import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.InvertColors
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.Texture
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.FormatBold
-import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ViewColumn
@@ -115,24 +105,6 @@ private val swatches = listOf(
 ).map { it.toInt() }
 
 private val speedSteps = listOf(0.25f, 0.4f, 0.5f, 0.6f, 0.75f, 0.85f, 1f, 1.25f, 1.5f, 2f, 3f)
-
-private val effectOptions = listOf(
-    Triple("none", "Default", Icons.Rounded.Block),
-    Triple("glass", "Glass", Icons.Rounded.InvertColors),
-    Triple("softglass", "Soft Glass", Icons.Rounded.Opacity),
-    Triple("colorshift", "Color Shift", Icons.Rounded.Layers),
-    Triple("hologram", "Hologram", Icons.Rounded.Texture),
-    Triple("particles", "Particles", Icons.Rounded.AutoAwesome),
-)
-
-private val entryOptions = listOf(
-    Triple("none", "None", Icons.Rounded.Block),
-    Triple("sprinkles", "Sprinkles", Icons.Rounded.AutoAwesome),
-    Triple("radar", "Radar", Icons.Rounded.TrackChanges),
-    Triple("wavy", "Wavy", Icons.Rounded.Waves),
-    Triple("halo", "Halo", Icons.Rounded.BlurOn),
-    Triple("pixels", "Pixels", Icons.Rounded.GridOn),
-)
 
 /** Builds what one side shows in the editor preview (mirrors the island's own resolver). */
 private fun previewSpec(item: IslandItem, st: SideStyle, right: Boolean, night: Boolean, variantOverride: String? = null): SideSpec {
@@ -275,8 +247,8 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
             "gentle" -> 1f to 120f
             else -> 0.75f to 260f
         }
-        val durL = (520 / (style.left.speed ?: 1f).coerceIn(0.2f, 4f)).toInt()
-        val durR = (520 / (style.right.speed ?: 1f).coerceIn(0.2f, 4f)).toInt()
+        val durL = (Motions.ms(style.left.motion ?: "motion") * 1.2f / (style.left.speed ?: 1f).coerceIn(0.2f, 4f)).toInt()
+        val durR = (Motions.ms(style.right.motion ?: "motion") * 1.2f / (style.right.speed ?: 1f).coerceIn(0.2f, 4f)).toInt()
         // The preview opens once and then stays open. Each change replays just the content
         // (its slide-in and the entry animation), so it never pops in and out.
         slideL.snapTo(0f)
@@ -297,7 +269,9 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
         if (onEntry) scope.launch { pager.animateScrollToPage(0) }
     }
 
-    Box(Modifier.fillMaxSize().background(scheme.surface)) {
+    // A Surface, so every word on the page gets a readable color.
+    Surface(modifier = Modifier.fillMaxSize(), color = scheme.surface, contentColor = scheme.onSurface) {
+    Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             // Header: back, title, day/night, on/off.
             Row(
@@ -363,8 +337,8 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
                     color = if (night) scheme.surfaceContainer else Color(0xFFE8E6EE),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).alpha(if (enabled) 1f else 0.55f),
                 ) {
-                    Box(Modifier.fillMaxWidth().height(136.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                        IslandPreview(item, style, night, slideL.value, slideR.value, open.value, entry.value, frame, zoom = 1.9f)
+                    Box(Modifier.fillMaxWidth().height(156.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                        IslandPreview(item, style, night, slideL.value, slideR.value, open.value, entry.value, frame)
                     }
                 }
                 Column(
@@ -387,7 +361,7 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text("Entry animation", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    entryOptions.firstOrNull { it.first == (style.entry ?: "none") }?.second ?: "None",
+                                    EntryArt.label(style.entry),
                                     style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
                                 )
                             }
@@ -402,28 +376,22 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
                     color = if (night) scheme.surfaceContainer else Color(0xFFE8E6EE),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).alpha(if (enabled) 1f else 0.55f),
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth().height(170.dp).padding(horizontal = 26.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SideButton("L", !right && !onEntry, night) { pickSide(false) }
-                        Box(Modifier.weight(1f).height(120.dp), contentAlignment = Alignment.Center) {
+                    Column {
+                        // The pill gets the whole width; the side buttons sit under it.
+                        Box(Modifier.fillMaxWidth().height(146.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                             IslandPreview(item, style, night, slideL.value, slideR.value, open.value, entry.value, frame)
-                            // Which part you're editing.
-                            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp)) {
-                                if (onEntry) {
-                                    Box(Modifier.width(18.dp).height(4.dp).background(scheme.primary, CircleShape))
-                                } else {
-                                    Box(
-                                        Modifier
-                                            .padding(start = if (right) 44.dp else 0.dp, end = if (right) 0.dp else 44.dp)
-                                            .size(5.dp)
-                                            .background(scheme.primary, CircleShape),
-                                    )
-                                }
-                            }
                         }
-                        SideButton("R", right && !onEntry, night) { pickSide(true) }
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            SideButton("L", !right && !onEntry, night) { pickSide(false) }
+                            Text(
+                                if (onEntry) "Around the island" else if (right) "Right side" else "Left side",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = if (night) scheme.onSurfaceVariant else Color(0xFF55535E),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.weight(1f),
+                            )
+                            SideButton("R", right && !onEntry, night) { pickSide(true) }
+                        }
                     }
                 }
 
@@ -458,7 +426,7 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
                                 ItemStyles.resetContent(ctx, key, right)
                                 tick++
                             }
-                            1 -> IconStyleTab(item, side, ownPill, set, p)
+                            1 -> IconStyleTab(night, right, item, side, ownPill, set, p)
                             2 -> ColorsTab(item, side, night, set, p)
                             else -> EntryTab(style.entry) { set("entry", it) }
                         }
@@ -494,6 +462,7 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
             BarButton(Icons.Rounded.Check, "Done", scheme.primaryContainer, scheme.onPrimaryContainer) { onBack() }
         }
     }
+    }
 
     // Side by side: a row opens just its own choices, low enough that the preview stays in view.
     sheet?.let { (r, what) ->
@@ -518,7 +487,7 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
                         ItemStyles.resetContent(ctx, key, r)
                         tick++
                     }
-                    "style", "shape", "effect" -> IconStyleTab(item, st, false, set, q, what)
+                    "style", "shape", "effect" -> IconStyleTab(night, r, item, st, false, set, q, what)
                     "color" -> ColorsTab(item, st, night, set, q)
                     else -> EntryTab(style.entry) { set("entry", it) }
                 }
@@ -534,7 +503,7 @@ private fun SideCard(item: IslandItem, side: SideStyle, right: Boolean, night: B
     val spec = previewSpec(item, side, right, night)
     val variant = side.variant ?: ItemDefaults.variant(item, right)
     val shows = (ItemDefaults.iconVariants(item, right) + ItemDefaults.textVariants(item, right)).firstOrNull { it.first == variant }?.second
-        ?: Glyphs.all.firstOrNull { "glyph:${it.first}" == variant }?.second ?: "Icon"
+        ?: Glyphs.label(variant.substringAfter(':')) ?: "Icon"
     Surface(shape = RoundedCornerShape(32.dp), color = scheme.surfaceContainer, modifier = modifier) {
         Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 14.dp, bottom = 6.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(46.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -549,9 +518,9 @@ private fun SideCard(item: IslandItem, side: SideStyle, right: Boolean, night: B
             SideRow("Shows", shows) { onOpen("shows") }
             SideRow("Style", (side.iconStyle ?: "tonal").replaceFirstChar { it.uppercase() }) { onOpen("style") }
             SideRow("Shape", Shapes.all.firstOrNull { it.first == (side.shape ?: "squircle") }?.second ?: "Squircle") { onOpen("shape") }
-            SideRow("Effect", effectOptions.firstOrNull { it.first == (side.effect ?: "none") }?.second ?: "Default") { onOpen("effect") }
+            SideRow("Effect", IconFx.label(side.effect)) { onOpen("effect") }
             SideRow("Color", null, Color(spec.color)) { onOpen("color") }
-            SideRow("Motion", when (side.motion) { "still" -> "Still"; "cross" -> "Cross"; else -> "Motion" }) { onOpen("motion") }
+            SideRow("Motion", Motions.label(side.motion)) { onOpen("motion") }
         }
     }
 }
@@ -633,10 +602,10 @@ private fun TabPill(icon: ImageVector, desc: String, selected: Boolean, modifier
 
 /** The island as it will look, with both sides, opening and playing its entry animation. */
 @Composable
-private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, slideL: Float, slideR: Float, open: Float, entry: Float, frame: Long, zoom: Float = 1f) {
+private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, slideL: Float, slideR: Float, open: Float, entry: Float, frame: Long, zoom: Float = 2.5f) {
     val l = previewSpec(item, style.left, false, night)
     val r = previewSpec(item, style.right, true, night)
-    Canvas(Modifier.fillMaxWidth().height(100.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(140.dp)) {
         @Suppress("UNUSED_EXPRESSION") frame // redraw every frame so effects move
         val h = 34.dp.toPx()
         val d = density
@@ -670,24 +639,19 @@ private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, sl
         drawRoundRect(Color.Black, Offset(left, top), Size(w, hh), CornerRadius(hh / 2))
         val motionL = style.left.motion ?: "motion"
         val motionR = style.right.motion ?: "motion"
-        fun place(spec: SideSpec, cx: Float, motion: String, dir: Float, sw: Float, slide: Float) {
-            val e = 1f - (1f - slide) * (1f - slide) * (1f - slide)
-            val a = if (motion == "still") (if (slide > 0f) 1f else 0f) else e
-            val dx = if (motion == "motion") dir * (1f - e) * 10f * d else 0f
-            if (motion == "cross") {
-                val sc = 0.55f + 0.45f * e
-                drawIntoCanvas { cv ->
-                    cv.nativeCanvas.save()
-                    cv.nativeCanvas.scale(sc, sc, cx, cy)
-                    SideArt.draw(cv.nativeCanvas, spec, cx - sw / 2, cy, h, d, previewText, ts, a, now)
-                    cv.nativeCanvas.restore()
-                }
-            } else drawSpec(spec, cx + dx, cy, h, a)
+        fun place(spec: SideSpec, cx: Float, motion: String, onRight: Boolean, sw: Float, slide: Float) {
+            drawIntoCanvas { cv ->
+                val nc = cv.nativeCanvas
+                nc.save()
+                val a = Motions.apply(nc, motion, slide, onRight, cx, cy, sw, h, d)
+                SideArt.draw(nc, spec, cx - sw / 2, cy, h, d, previewText, ts, a, now)
+                nc.restore()
+            }
         }
         // Content shows once the island has mostly opened, like on the phone.
         if (open > 0.55f) {
-            place(l, left + inset + lw / 2, motionL, 1f, lw, slideL)
-            place(r, left + w - inset - rw / 2, motionR, -1f, rw, slideR)
+            place(l, left + inset + lw / 2, motionL, false, lw, slideL)
+            place(r, left + w - inset - rw / 2, motionR, true, rw, slideR)
         }
         drawContext.canvas.restore()
     }
@@ -714,6 +678,50 @@ private fun LinkText(text: String, onClick: () -> Unit) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(horizontal = 6.dp, vertical = 2.dp),
     )
+}
+
+/** The time, ticking every frame. Read it only while drawing, so just the drawing repeats. */
+@Composable
+private fun rememberClock(): androidx.compose.runtime.State<Long> {
+    val t = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) withFrameMillis { t.longValue = System.currentTimeMillis() }
+    }
+    return t
+}
+
+/** This side's own icon or words in a round choice, with an [effect] or a repeating [motion]. */
+@Composable
+private fun LoopingArt(
+    item: IslandItem, side: SideStyle, right: Boolean, night: Boolean, clock: androidx.compose.runtime.State<Long>, effect: String? = null,
+    motion: ((android.graphics.Canvas, Long, Float, Float, Float, Float, Float) -> Float)? = null,
+) {
+    val spec = remember(item, side, right, night, effect) {
+        previewSpec(item, side, right, night).also {
+            if (it.kind == "none") {
+                it.kind = "glyph"
+                it.glyph = item.glyph
+            }
+            if (effect != null) it.effect = effect
+        }
+    }
+    Canvas(Modifier.size(62.dp)) {
+        val now = clock.value
+        val d = density
+        val h = 46f * d
+        val w = SideArt.width(spec, h, d, previewText, 13f * d)
+        val fit = minOf(1f, size.width / w)
+        val cx = size.width / 2
+        val cy = size.height / 2
+        drawIntoCanvas {
+            val nc = it.nativeCanvas
+            nc.save()
+            nc.scale(fit, fit, cx, cy)
+            val a = motion?.invoke(nc, now, cx, cy, w, h, d) ?: 1f
+            SideArt.draw(nc, spec, cx - w / 2, cy, h, d, previewText, 13f * d, a, now)
+            nc.restore()
+        }
+    }
 }
 
 /** A row of round choices that scrolls sideways, or wraps into a grid in list mode. */
@@ -802,7 +810,10 @@ private fun ContentTab(
         // List mode: every icon too.
         Glyphs.all.forEach { (g, name) -> if (icons.none { it.first == "glyph:$g" }) icons.add("glyph:$g" to name) }
     }
+    // An icon picked from the library shows first, so you can see what's chosen.
+    if (':' in current && icons.none { it.first == current }) icons.add(0, current to (Glyphs.label(current.substringAfter(':')) ?: "Icon"))
     val texts = ItemDefaults.textVariants(item, right)
+    var library by remember { mutableStateOf(false) }
     val changed = side.variant != null || side.motion != null || side.speed != null
     if (only != "motion") {
     SectionHead("Content variant") {
@@ -845,17 +856,47 @@ private fun ContentTab(
         }
     }
 
+    Surface(
+        onClick = { library = true },
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Search, contentDescription = null)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Browse all icons", style = MaterialTheme.typography.titleMedium)
+                Text("Over 7,000, with search", style = MaterialTheme.typography.bodyMedium)
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null)
+        }
+    }
+    if (library) IconLibrarySheet(current, { library = false }) { v ->
+        set("${p}_variant", if (v == defaultVariant) null else v)
+        library = false
+    }
+
     if (current in ItemDefaults.textVariants) TextOptions(item, side, right, current, set, p)
     }
     if (only == "shows") return
 
-    SectionHead("Content animation")
-    val anims = mutableListOf<Triple<String?, String, ImageVector>>(
-        Triple("still", "Still", Icons.Rounded.CropSquare),
-        Triple(null, "Motion", Icons.Rounded.DoubleArrow),
-    )
-    if (!right) anims.add(Triple("cross", "Cross", Icons.Rounded.SwapHoriz))
-    Segmented(anims, side.motion) { set("${p}_motion", it) }
+    var animGrid by remember { mutableStateOf(false) }
+    SectionHead("Content animation") { LinkText(if (animGrid) "Row" else "List") { animGrid = !animGrid } }
+    val motionNow = side.motion ?: "motion"
+    val clock = rememberClock()
+    ChoiceStrip(animGrid) {
+        Motions.all.forEach { (m, name) ->
+            RoundChoice(m == motionNow, name, { set("${p}_motion", if (m == "motion") null else m) }) {
+                // Each choice plays its own animation, over and over.
+                LoopingArt(item, side, right, night, clock) { nc, now, cx, cy, w, h, d ->
+                    val ms = Motions.ms(m) * 1.3f
+                    Motions.apply(nc, m, ((now % 2200L - 150f) / ms).coerceIn(0f, 1f), right, cx, cy, w, h, d)
+                }
+            }
+        }
+    }
 
     val speed = side.speed ?: 1f
     val speedText = if (speed == speed.toInt().toFloat()) speed.toInt().toString() else speed.toString()
@@ -907,7 +948,8 @@ private object KeepScroll : androidx.compose.ui.input.nestedscroll.NestedScrollC
 // ---------------------------------------------------------------- Icon style
 
 @Composable
-private fun IconStyleTab(item: IslandItem, side: SideStyle, ownPill: Boolean, set: (String, String?) -> Unit, p: String, only: String? = null) {
+private fun IconStyleTab(
+    night: Boolean, right: Boolean,item: IslandItem, side: SideStyle, ownPill: Boolean, set: (String, String?) -> Unit, p: String, only: String? = null) {
     if (only == null || only == "style") {
     SectionHead("Icon style")
     // Tonal is saved as its own choice (not "default"), so text options know you picked it
@@ -954,13 +996,15 @@ private fun IconStyleTab(item: IslandItem, side: SideStyle, ownPill: Boolean, se
     var fxGrid by remember { mutableStateOf(false) }
     SectionHead("Icon effect") { LinkText(if (fxGrid) "Row" else "List") { fxGrid = !fxGrid } }
     val fxNow = side.effect ?: "none"
+    val fxClock = rememberClock()
     ChoiceStrip(fxGrid) {
-        effectOptions.forEach { (fx, name, icon) ->
+        IconFx.all.forEach { (fx, name) ->
             RoundChoice(fx == fxNow, name, { set("${p}_effect", if (fx == "none") null else fx) }) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp))
+                LoopingArt(item, side, right, night, fxClock, fx)
             }
         }
     }
+    Hint("Effects work on every icon, battery, cover and text. The moving ones use a little more battery while the pill is showing.", Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
 }
 
 // ---------------------------------------------------------------- Colors
@@ -1042,10 +1086,22 @@ private fun EntryTab(entry: String?, onPick: (String?) -> Unit) {
     var grid by remember { mutableStateOf(false) }
     SectionHead("Entry animation") { LinkText(if (grid) "Row" else "List") { grid = !grid } }
     val now = entry ?: "none"
+    val clock = rememberClock()
+    val tint = MaterialTheme.colorScheme.primary.toArgb()
     ChoiceStrip(grid) {
-        entryOptions.forEach { (v, name, icon) ->
+        EntryArt.all.forEach { (v, name) ->
             RoundChoice(v == now, name, { onPick(if (v == "none") null else v) }) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(26.dp))
+                Canvas(Modifier.size(66.dp)) {
+                    // A little island playing this animation on a loop.
+                    val d = density * 0.62f
+                    val t = clock.value
+                    val rect = android.graphics.RectF(size.width / 2 - 21f * d, size.height / 2 - 9f * d, size.width / 2 + 21f * d, size.height / 2 + 9f * d)
+                    drawIntoCanvas {
+                        val q = (t % 1700L) / 1100f
+                        if (v != "none" && q < 1f) EntryArt.draw(it.nativeCanvas, v, rect, 9f * d, tint, q, 1f, d, t)
+                    }
+                    drawRoundRect(Color.Black, Offset(rect.left, rect.top), Size(rect.width(), rect.height()), CornerRadius(9f * d))
+                }
             }
         }
     }

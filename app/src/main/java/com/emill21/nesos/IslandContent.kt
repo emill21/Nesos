@@ -3,11 +3,9 @@ package com.emill21.nesos
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.text.TextPaint
 import kotlin.math.PI
 import kotlin.math.cos
@@ -98,6 +96,8 @@ class SideSpec {
     var text = ""
     var level = -1
     var app: Bitmap? = null
+    /** A flat version of [app] that takes the side's color whenever it has a tile. */
+    var mono: Bitmap? = null
     var color = Color.WHITE
     var iconStyle = "tonal"
     var shape = "squircle"
@@ -149,6 +149,8 @@ object SideArt {
         strokeJoin = Paint.Join.ROUND
     }
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val monoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var monoTint = 0
     private val path = Path()
     private val box = RectF()
     private val box2 = RectF()
@@ -183,14 +185,31 @@ object SideArt {
     private fun hasTextBg(s: SideSpec) = s.textBg && s.text.isNotBlank() && (s.kind == "label" || s.kind == "text" || s.kind == "iconlabel")
 
     /** True if this side keeps moving (effects that animate), so the caller keeps drawing frames. */
-    fun animates(s: SideSpec) = s.effect == "colorshift" || s.effect == "hologram" || s.effect == "particles"
+    fun animates(s: SideSpec) = IconFx.animates(s.effect)
 
-    private fun shifted(color: Int, now: Long): Int {
-        val hsv = FloatArray(3)
-        Color.colorToHSV(color, hsv)
-        if (hsv[1] < 0.15f) hsv[1] = 0.6f
-        hsv[0] = (hsv[0] + (now % 4000L) / 4000f * 360f) % 360f
-        return Color.HSVToColor(Color.alpha(color), hsv)
+    /** The side's color right now (Color shift keeps changing it). */
+    fun tint(s: SideSpec, now: Long) = if (s.effect == "colorshift") IconFx.shifted(s.color, now) else s.color
+
+    private val around = RectF()
+
+    /**
+     * For the parts the island draws itself (waves, timers, progress): puts the side's effect on
+     * whatever [art] draws inside [l], [t], [r], [b].
+     */
+    fun decorate(c: Canvas, s: SideSpec, l: Float, t: Float, r: Float, b: Float, onArt: Boolean, a: Float, now: Long, d: Float, art: (Float) -> Unit) {
+        around.set(l, t, r, b)
+        IconFx.wrap(c, s.effect, tint(s, now), around, onArt, a, now, d, art)
+    }
+
+    /** The flat color block behind words or a timer, with the side's effect on it. */
+    fun block(c: Canvas, s: SideSpec, l: Float, t: Float, r: Float, b: Float, radius: Float, a: Float, now: Long, d: Float) {
+        val col = tint(s, now)
+        path.reset()
+        path.addRoundRect(l, t, r, b, radius, radius, Path.Direction.CW)
+        fill.shader = null
+        fill.color = withAlpha(col, a * if (s.textBgFilled) 1f else 0.26f)
+        c.drawPath(path, fill)
+        IconFx.paint(c, s.effect, col, path, a, now, d)
     }
 
     private fun withAlpha(c: Int, a: Float) = (c and 0x00FFFFFF) or ((Color.alpha(c) * a.coerceIn(0f, 1f)).toInt() shl 24)
@@ -204,7 +223,22 @@ object SideArt {
         a: Float, now: Long, native: ((Canvas, Float, Float, Float, Int) -> Unit)? = null,
     ) {
         if (s.kind == "none" || a <= 0f) return
-        val color = if (s.effect == "colorshift") shifted(s.color, now) else s.color
+        val ts = tileSize(h, d)
+        val w = width(s, h, d, tp, textSize)
+        val solid = hasTextBg(s) || s.kind == "app" || s.kind == "ring" || s.kind == "disc" ||
+            (hasTile(s.kind) && s.iconStyle != "plain")
+        // Solid shapes paint their own effect; bare icons, batteries, dots and words get it on their pixels.
+        decorate(c, s, x, cy - ts / 2, x + w, cy + ts / 2, !solid, a, now, d) { va ->
+            drawPlain(c, s, x, cy, h, d, tp, textSize, va, now, native)
+        }
+    }
+
+    private fun drawPlain(
+        c: Canvas, s: SideSpec, x: Float, cy: Float, h: Float, d: Float, tp: TextPaint, textSize: Float,
+        a: Float, now: Long, native: ((Canvas, Float, Float, Float, Int) -> Unit)?,
+    ) {
+        val color = tint(s, now)
+        val fx = s.effect
         val ts = tileSize(h, d)
         val textBg = hasTextBg(s)
         val tile = hasTile(s.kind) && !textBg
@@ -216,27 +250,22 @@ object SideArt {
             val w = width(s, h, d, tp, textSize)
             // Stacked words are taller than one line, so the block grows to hold both.
             val bh = if (s.stack && twoLines(s.text) != null) maxOf(ts, h - 4f * d) else ts
-            box2.set(x, cy - bh / 2, x + w, cy + bh / 2)
-            fill.shader = null
-            fill.color = withAlpha(color, a * if (s.textBgFilled) 1f else 0.26f)
-            val rr = minOf(bh, ts) / 2
-            c.drawRoundRect(box2, rr, rr, fill)
+            block(c, s, x, cy - bh / 2, x + w, cy + bh / 2, minOf(bh, ts) / 2, a, now, d)
         }
         // Words on a solid block: black, or white if the color itself is dark.
         val onBlock = if (textBg && s.textBgFilled) withAlpha(onColor(color), a) else 0
+        val plainWords = if (fx == "colorshift") color else Color.WHITE
 
         // The tile behind the icon.
         if (styled) {
             Shapes.path(s.shape, box, path)
             fill.shader = null
-            fill.color = withAlpha(if (s.iconStyle == "filled") color else color, a * if (s.iconStyle == "filled") 1f else 0.26f)
+            fill.color = withAlpha(color, a * if (s.iconStyle == "filled") 1f else 0.26f)
             c.drawPath(path, fill)
-            drawEffect(c, s, color, a, now, d)
-        } else if (tile && s.effect == "particles") {
-            drawEffect(c, s, color, a, now, d)
+            if (s.kind != "app" || s.mono != null) IconFx.paint(c, fx, color, path, a, now, d)
         }
 
-        val iconCol = withAlpha(if (styled && s.iconStyle == "filled") DARK else color, a)
+        val iconCol = withAlpha(if (styled && s.iconStyle == "filled") onColor(color) else color, a)
         val iconSize = if (styled) ts * 0.6f else ts * 0.8f
         val ix = x + ts / 2 - iconSize / 2
 
@@ -246,14 +275,25 @@ object SideArt {
             "iconlabel" -> if (textBg) {
                 val g = ts * 0.6f
                 Glyphs.draw(c, s.glyph, x + bgPad(d) * 0.6f + (ts - g) / 2, cy, g, if (onBlock != 0) onBlock else withAlpha(color, a))
-                drawText(c, s, x + ts + 6f * d + bgPad(d) * 0.6f, cy, tp, textSize, if (onBlock != 0) onBlock else withAlpha(Color.WHITE, a), false, h, d)
+                drawText(c, s, x + ts + 6f * d + bgPad(d) * 0.6f, cy, tp, textSize, if (onBlock != 0) onBlock else withAlpha(plainWords, a), false, h, d)
             } else {
                 Glyphs.draw(c, s.glyph, ix, cy, iconSize, iconCol)
-                drawText(c, s, x + ts + 6f * d, cy, tp, textSize, withAlpha(Color.WHITE, a), false, h, d)
+                drawText(c, s, x + ts + 6f * d, cy, tp, textSize, withAlpha(plainWords, a), false, h, d)
             }
             "app" -> {
                 val bmp = s.app
-                if (bmp != null) {
+                val mono = s.mono
+                if (mono != null && styled) {
+                    // The app's flat icon, tinted, so it matches every other tonal or filled icon.
+                    val m = ts * 0.68f
+                    box2.set(box.centerX() - m / 2, cy - m / 2, box.centerX() + m / 2, cy + m / 2)
+                    if (monoTint != iconCol) {
+                        monoTint = iconCol
+                        monoPaint.colorFilter = android.graphics.PorterDuffColorFilter(iconCol or 0xFF000000.toInt(), android.graphics.PorterDuff.Mode.SRC_IN)
+                    }
+                    monoPaint.alpha = Color.alpha(iconCol)
+                    c.drawBitmap(mono, null, box2, monoPaint)
+                } else if (bmp != null) {
                     val pad = if (styled) ts * 0.14f else 0f
                     box2.set(box.left + pad, box.top + pad, box.right - pad, box.bottom - pad)
                     Shapes.path(s.shape, box2, path)
@@ -261,7 +301,14 @@ object SideArt {
                     c.clipPath(path)
                     bmpPaint.alpha = (a * 255).toInt()
                     c.drawBitmap(bmp, null, box2, bmpPaint)
+                    if (fx == "colorshift") {
+                        fill.shader = null
+                        fill.color = withAlpha(color, a * 0.35f)
+                        c.drawRect(box2, fill)
+                    }
                     c.restore()
+                    Shapes.path(s.shape, if (styled) box else box2, path)
+                    IconFx.paint(c, fx, color, path, a, now, d)
                 } else {
                     fill.color = iconCol
                     c.drawCircle(box.centerX(), cy, iconSize / 2, fill)
@@ -270,15 +317,21 @@ object SideArt {
             "ring" -> {
                 stroke.color = withAlpha(color, a)
                 stroke.strokeWidth = ts * 0.08f
-                c.drawCircle(x + ts / 2, cy, ts * 0.44f, stroke)
+                path.reset()
+                path.addCircle(x + ts / 2, cy, ts * 0.44f, Path.Direction.CW)
+                IconFx.paint(c, fx, color, path, a, now, d)
+                c.drawPath(path, stroke)
                 val g = ts * 0.5f
                 Glyphs.draw(c, s.glyph, x + ts / 2 - g / 2, cy, g, withAlpha(color, a))
             }
             "disc" -> {
                 fill.color = withAlpha(color, a)
-                c.drawCircle(x + ts / 2, cy, ts * 0.48f, fill)
+                path.reset()
+                path.addCircle(x + ts / 2, cy, ts * 0.48f, Path.Direction.CW)
+                c.drawPath(path, fill)
+                IconFx.paint(c, fx, color, path, a, now, d)
                 val g = ts * 0.52f
-                Glyphs.draw(c, s.glyph, x + ts / 2 - g / 2, cy, g, withAlpha(DARK, a))
+                Glyphs.draw(c, s.glyph, x + ts / 2 - g / 2, cy, g, withAlpha(onColor(color), a))
             }
             "battery" -> drawBattery(c, x + ts / 2, cy, ts * 0.66f, ts * 0.36f, s.level, iconCol, a, outline = false, d = d)
             "battery_o" -> drawBattery(c, x + ts * 0.5f, cy, ts * 0.9f, ts * 0.46f, s.level, withAlpha(color, a), a, outline = true, d = d)
@@ -286,7 +339,7 @@ object SideArt {
             "battery_vo" -> drawBatteryV(c, x + ts * 0.31f, cy, ts * 0.5f, ts * 0.86f, s.level, withAlpha(color, a), outline = true, d = d)
             "label", "text" -> drawText(
                 c, s, x + if (textBg) bgPad(d) else 0f, cy, tp, textSize,
-                if (onBlock != 0) onBlock else withAlpha(if (s.kind == "label") Color.WHITE else color, a), s.kind == "text", h, d,
+                if (onBlock != 0) onBlock else withAlpha(if (s.kind == "label") plainWords else color, a), s.kind == "text", h, d,
             )
             "dot" -> {
                 fill.color = withAlpha(color, a)
@@ -400,147 +453,25 @@ object SideArt {
      * [angle] spins it (for the record look).
      */
     fun drawCover(c: Canvas, s: SideSpec, bmp: android.graphics.Bitmap, dst: RectF, a: Float, now: Long, d: Float, angle: Float = 0f) {
-        box.set(dst)
-        Shapes.path(s.shape, box, path)
-        if (s.effect == "particles") drawEffect(c, s, s.color, a, now, d)
-        c.save()
-        c.clipPath(path)
-        // Centre-crop to a square so covers never stretch.
-        val side = minOf(bmp.width, bmp.height)
-        src.set((bmp.width - side) / 2, (bmp.height - side) / 2, (bmp.width + side) / 2, (bmp.height + side) / 2)
-        if (angle != 0f) c.rotate(angle, box.centerX(), box.centerY())
-        bmpPaintF.alpha = (a.coerceIn(0f, 1f) * 255).toInt()
-        c.drawBitmap(bmp, src, box, bmpPaintF)
-        if (s.effect == "colorshift") {
-            fill.shader = null
-            fill.color = withAlpha(shifted(s.color, now), a * 0.28f)
-            c.drawRect(box, fill)
-        }
-        c.restore()
-        if (s.effect != "particles") drawEffect(c, s, s.color, a, now, d)
-    }
-
-    /** Glass, hologram and particles over the tile in [box] (its path is in [path]). */
-    private fun drawEffect(c: Canvas, s: SideSpec, color: Int, a: Float, now: Long, d: Float) {
-        when (s.effect) {
-            "glass", "softglass" -> {
-                val strong = s.effect == "glass"
-                c.save()
-                c.clipPath(path)
-                fill.shader = LinearGradient(
-                    0f, box.top, 0f, box.centerY(),
-                    withAlpha(Color.WHITE, a * if (strong) 0.5f else 0.25f), withAlpha(Color.WHITE, 0f), Shader.TileMode.CLAMP,
-                )
-                c.drawRect(box, fill)
+        val color = tint(s, now)
+        decorate(c, s, dst.left, dst.top, dst.right, dst.bottom, false, a, now, d) { va ->
+            box.set(dst)
+            Shapes.path(s.shape, box, path)
+            c.save()
+            c.clipPath(path)
+            // Centre-crop to a square so covers never stretch.
+            val side = minOf(bmp.width, bmp.height)
+            src.set((bmp.width - side) / 2, (bmp.height - side) / 2, (bmp.width + side) / 2, (bmp.height + side) / 2)
+            if (angle != 0f) c.rotate(angle, box.centerX(), box.centerY())
+            bmpPaintF.alpha = (va.coerceIn(0f, 1f) * 255).toInt()
+            c.drawBitmap(bmp, src, box, bmpPaintF)
+            if (s.effect == "colorshift") {
                 fill.shader = null
-                c.restore()
-                stroke.strokeWidth = 1f * d
-                stroke.color = withAlpha(Color.WHITE, a * if (strong) 0.4f else 0.18f)
-                c.drawPath(path, stroke)
+                fill.color = withAlpha(color, va * 0.28f)
+                c.drawRect(box, fill)
             }
-            "hologram" -> {
-                c.save()
-                c.clipPath(path)
-                stroke.strokeWidth = box.width() * 0.12f
-                val off = (now % 1600L) / 1600f * box.width() * 2
-                for (i in -2..3) {
-                    val sx = box.left - box.width() + off + i * box.width() * 0.5f
-                    stroke.color = withAlpha(shifted(color, now + i * 300L), a * 0.35f)
-                    c.drawLine(sx, box.bottom, sx + box.height(), box.top, stroke)
-                }
-                c.restore()
-            }
-            "particles" -> {
-                val cx = box.centerX()
-                val cy = box.centerY()
-                val rr = box.width() * 0.62f
-                for (i in 0 until 5) {
-                    val ang = (now % 3000L) / 3000.0 * 2 * PI + i * 2 * PI / 5
-                    val px = cx + (cos(ang) * rr).toFloat()
-                    val py = cy + (sin(ang) * rr * 0.55f).toFloat()
-                    val tw = 0.5f + 0.5f * sin(now / 180.0 + i).toFloat()
-                    fill.color = withAlpha(color, a * (0.4f + 0.6f * tw))
-                    c.drawCircle(px, py, (0.9f + 0.7f * tw) * d, fill)
-                }
-            }
-        }
-    }
-}
-
-
-/** Entry animations played around the island as something arrives. Shared by the island and the editor preview. */
-object EntryArt {
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var glowBlur = 0f
-    private val path = Path()
-    private val tmp = RectF()
-
-    private fun withAlpha(c: Int, a: Float) = (c and 0x00FFFFFF) or ((255 * a.coerceIn(0f, 1f)).toInt() shl 24)
-
-    /** Draws [style] at progress [p] (0→1) around [isl] with corner [r]. */
-    fun draw(c: Canvas, style: String, isl: RectF, r: Float, color: Int, p: Float, a: Float, d: Float, now: Long) {
-        val e = 1f - (1f - p) * (1f - p)
-        val fade = (1f - p) * a
-        when (style) {
-            "radar" -> for (k in 0..1) {
-                val q = (p - k * 0.25f).coerceIn(0f, 1f)
-                if (q <= 0f) continue
-                val g = 16f * d * (1f - (1f - q) * (1f - q))
-                tmp.set(isl)
-                tmp.inset(-g, -g)
-                stroke.strokeWidth = 2f * d * (1f - q) + 0.5f * d
-                stroke.color = withAlpha(color, 0.7f * (1f - q) * a)
-                c.drawRoundRect(tmp, r + g, r + g, stroke)
-            }
-            "halo" -> {
-                val blur = 10f * d
-                if (glowBlur != blur) {
-                    glowBlur = blur
-                    glow.maskFilter = android.graphics.BlurMaskFilter(blur, android.graphics.BlurMaskFilter.Blur.NORMAL)
-                }
-                val g = 4f * d * e
-                tmp.set(isl)
-                tmp.inset(-g, -g)
-                glow.color = withAlpha(color, 0.75f * sin(PI * p).toFloat() * a)
-                c.drawRoundRect(tmp, r + g, r + g, glow)
-            }
-            "wavy" -> {
-                val g = 10f * d * e
-                stroke.strokeWidth = 1.6f * d
-                stroke.color = withAlpha(color, 0.8f * fade)
-                path.reset()
-                val n = 64
-                for (i in 0..n) {
-                    val ang = 2 * PI * i / n
-                    val wob = 2.5f * d * sin(ang * 10 + p * 12).toFloat()
-                    val px = isl.centerX() + cos(ang).toFloat() * (isl.width() / 2 + g + wob)
-                    val py = isl.centerY() + sin(ang).toFloat() * (isl.height() / 2 + g + wob)
-                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-                }
-                path.close()
-                c.drawPath(path, stroke)
-            }
-            "sprinkles" -> for (i in 0 until 14) {
-                val ang = 2 * PI * i / 14 + i * 0.37
-                val dist = 6f * d + 22f * d * e
-                val px = isl.centerX() + cos(ang).toFloat() * (isl.width() / 2 + dist * 0.6f)
-                val py = isl.centerY() + sin(ang).toFloat() * (isl.height() / 2 + dist * 0.45f)
-                fill.color = withAlpha(if (i % 3 == 0) Color.WHITE else color, fade)
-                c.drawCircle(px, py, 1.4f * d + 0.8f * d * (i % 2), fill)
-            }
-            "pixels" -> for (i in 0 until 22) {
-                val ang = 2 * PI * i / 22
-                val jitter = ((i * 37) % 11) / 11f
-                val dist = 3f * d + 14f * d * e * (0.5f + jitter)
-                val px = isl.centerX() + cos(ang).toFloat() * (isl.width() / 2 + dist)
-                val py = isl.centerY() + sin(ang).toFloat() * (isl.height() / 2 + dist * 0.6f)
-                val sz = 2.2f * d
-                val blink = if (((now / 60) + i) % 3 == 0L) 0.4f else 1f
-                fill.color = withAlpha(color, fade * blink)
-                c.drawRect(px - sz / 2, py - sz / 2, px + sz / 2, py + sz / 2, fill)
-            }
+            c.restore()
+            IconFx.paint(c, s.effect, color, path, va, now, d)
         }
     }
 }
