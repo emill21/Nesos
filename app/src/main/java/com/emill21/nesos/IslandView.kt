@@ -88,7 +88,15 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val ch: Float = h,
         /** Top edge on screen; -1 means "at the camera". */
         val y: Float = -1f,
+        /** How far the pill's middle sits right of the camera. Pills hug it, so their two ends differ. */
+        val off: Float = 0f,
     )
+
+    /** How far a pill reaches from the middle of the camera on each side. */
+    private class Reach(val left: Float, val right: Float) {
+        val w get() = left + right
+        val off get() = (right - left) / 2
+    }
 
     private val density = resources.displayMetrics.density
     private fun dp(v: Float) = v * density
@@ -121,6 +129,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var edgeMargin = dp(10f)
     private var avoidIcons = true
     private var iconGap = dp(6f)
+    private var camSpace = dp(2f)
     private var islandColor = Color.BLACK
     private var outline = "none"
     private var cardRadius = dp(40f)
@@ -274,6 +283,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         return kind to p
     }
 
+    /** The middle of the camera in this view, for whatever content is being drawn. */
+    private var camX = 0f
+
     /** Draws a side with its slide-in applied; [towardCamera] is the direction it slides from. */
     private fun drawSide(c: Canvas, spec: SideSpec, x: Float, cy: Float, h: Float, a: Float, id: String, right: Boolean,
                          native: ((Canvas, Float, Float, Float, Int) -> Unit)?) {
@@ -281,6 +293,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val (kind, p) = motionOf(id, right)
         val w = SideArt.width(spec, h, dp(1f), text, sp(13f))
         c.save()
+        // If status bar icons leave too little room, shrink the content so it never runs into the camera.
+        val room = if (right) x + w - (camX + holeW / 2 + dp(1f)) else camX - holeW / 2 - dp(1f) - x
+        if (w > room && room > 0f) (room / w).coerceAtLeast(0.45f).let { c.scale(it, it, if (right) x + w else x, cy) }
         val alpha = a * Motions.apply(c, kind, p, right, x + w / 2, cy, w, h, dp(1f))
         SideArt.draw(c, spec, x, cy, h, dp(1f), text, sp(13f), alpha, now(), native)
         c.restore()
@@ -698,6 +713,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         edgeMargin = dp(Prefs.float(c, Prefs.EDGE_MARGIN))
         avoidIcons = Prefs.bool(c, Prefs.AVOID_ICONS)
         iconGap = dp(Prefs.float(c, Prefs.ICON_GAP))
+        camSpace = dp(Prefs.float(c, Prefs.CAM_GAP))
 
         animStyle = Prefs.str(c, Prefs.ANIM_STYLE)
         speed = Prefs.float(c, Prefs.ANIM_SPEED).coerceIn(0.3f, 3f)
@@ -1049,8 +1065,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         return out
     }
 
-    /** Fits the pill plus a bubble into the free space. Returns (pill width, side) or null. */
-    private fun fitBubble(want: Float): Pair<Float, Int>? {
+    /** Fits the pill plus a bubble into the free space. Returns (pill, side) or null. */
+    private fun fitBubble(want: Reach): Pair<Reach, Int>? {
         val d = barH
         val gap = dp(6f)
         val known = avoidIcons && safeRight != Int.MAX_VALUE
@@ -1059,15 +1075,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val clear = iconGap + dp(4f)
         val halfL = min(centerX - edgeMargin, if (known) centerX - safeLeft - clear else unknownHalf)
         val halfR = min(screenW - centerX - edgeMargin, if (known) safeRight - centerX - clear else unknownHalf)
-        val minW = max(holeW + dp(52f), dp(70f))
-        fun right(): Pair<Float, Int>? {
-            val maxW = 2 * min(halfL, halfR - gap - d)
-            return if (maxW >= minW) min(want, maxW) to 1 else null
-        }
-        fun left(): Pair<Float, Int>? {
-            val maxW = 2 * min(halfR, halfL - gap - d)
-            return if (maxW >= minW) min(want, maxW) to -1 else null
-        }
+        // Each side needs room for at least an icon, unless it wants less than that.
+        val least = camGap() + dp(28f)
+        fun fit(maxL: Float, maxR: Float, side: Int): Pair<Reach, Int>? =
+            if (maxL >= min(want.left, least) && maxR >= min(want.right, least)) Reach(min(want.left, maxL), min(want.right, maxR)) to side else null
+        fun right() = fit(halfL, halfR - gap - d, 1)
+        fun left() = fit(halfL - gap - d, halfR, -1)
         return when (bubbleSidePref) {
             "right" -> right()
             "left" -> left()
@@ -1075,19 +1088,46 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         }
     }
 
-    private fun widthFor(k: Kind, payload: Any? = null): Float = when (k) {
-        Kind.LIVE -> (payload as? LiveActivity)?.let { liveWidthFor(it) } ?: liveWidth()
-        Kind.MEDIA -> (payload as? MediaInfo)?.let { mediaWidthFor(it) } ?: compactWidth()
+    private fun widthFor(k: Kind, payload: Any? = null): Reach = when (k) {
+        Kind.LIVE -> (payload as? LiveActivity)?.let { liveWidthFor(it) } ?: even(liveWidth())
+        Kind.MEDIA -> (payload as? MediaInfo)?.let { mediaWidthFor(it) } ?: even(compactWidth())
         Kind.BATTERY -> batteryWidth()
-        else -> pill(idleW + 2 * max(musicExtra, dp(26f)))
+        else -> even(pill(idleW + 2 * max(musicExtra, dp(26f))))
     }
+
+    private fun even(w: Float) = Reach(w / 2, w / 2)
 
     // ---- Pills hug the camera: just wide enough for what's on each side. ----
 
-    private fun camGap() = max(holeW / 2 + dp(6f), dp(8f))
+    /** From the middle of the camera to where a side's content starts. */
+    private fun camGap() = max(holeW / 2, dp(6f)) + camSpace
 
-    /** A pill as wide as its widest side needs, never narrower than the resting island. */
-    private fun hug(leftSide: Float, rightSide: Float) = pill(max(idleW, 2 * (camGap() + max(leftSide, rightSide))))
+    /** How far a pill may reach on each side before it touches status bar icons. */
+    private fun limits(): Reach {
+        val edgeL = min(centerX - edgeMargin, dp(220f))
+        val edgeR = min(screenW - centerX - edgeMargin, dp(220f))
+        if (!avoidIcons) return Reach(edgeL, edgeR)
+        val least = max(holeW + dp(8f), dp(30f)) / 2
+        if (safeRight == Int.MAX_VALUE) return Reach(min(edgeL, screenW * 0.23f), min(edgeR, screenW * 0.23f))
+        return Reach(
+            min(edgeL, max(least, centerX - safeLeft - iconGap)),
+            min(edgeR, max(least, safeRight - centerX - iconGap)),
+        )
+    }
+
+    /** A pill where each side is only as long as what's on it, so both sit right against the camera. */
+    private fun hug(leftSide: Float, rightSide: Float): Reach {
+        val lim = limits()
+        // An empty side still wraps round the camera.
+        val bare = max(holeW / 2 + dp(5f), barH / 2)
+        return Reach(
+            min(lim.left, max(bare, if (leftSide > 0f) camGap() + leftSide else 0f)),
+            min(lim.right, max(bare, if (rightSide > 0f) camGap() + rightSide else 0f)),
+        )
+    }
+
+    /** [w] of content plus its distance from the pill's end; nothing if there's no content. */
+    private fun side(edge: Float, w: Float) = if (w > 0f) edge + w else 0f
 
     /** Digits swapped for 8s so a ticking number doesn't make the pill twitch. */
     private fun digitTemplate(t: String) = t.map { if (it.isDigit()) '8' else it }.joinToString("")
@@ -1101,56 +1141,69 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         return w
     }
 
-    private fun mediaWidthFor(m: MediaInfo): Float {
+    private fun mediaWidthFor(m: MediaInfo): Reach {
         val s = barH - dp(8f)
         val inset = (barH - s) / 2
         val color = waveColor(m)
         val ls = resolveSide(leftSpec, Prefs.MEDIA, false, color, m.title, "", "", null, false)
         val rs = resolveSide(rightSpec, Prefs.MEDIA, true, color, m.title, "", "", null, false)
-        val leftW = if (ls.kind == "native") s else SideArt.width(ls, barH, dp(1f), text, sp(13f)) + dp(1f)
+        val leftW = if (ls.kind == "native") s else side(dp(1f), SideArt.width(ls, barH, dp(1f), text, sp(13f)))
         if (rs.kind != "native" && rs.kind != "time") {
-            return hug(inset + leftW, inset + dp(2f) + SideArt.width(rs, barH, dp(1f), text, sp(13f)))
+            return hug(side(inset, leftW), side(inset + dp(2f), SideArt.width(rs, barH, dp(1f), text, sp(13f))))
         }
         if (rs.kind == "time") return hug(
-            inset + leftW,
-            inset + dp(2f) + boldWidth("-" + digitTemplate(formatTime(m.duration)), sp(11.5f)) + if (rs.textBg) dp(12f) else 0f,
+            side(inset, leftW),
+            if (m.duration <= 0) 0f
+            else inset + dp(2f) + boldWidth("-" + digitTemplate(formatTime(m.duration)), sp(11.5f)) + if (rs.textBg) dp(8f) else 0f,
         )
         val right = when {
             pillRight == "time" && m.duration > 0 -> inset + dp(2f) + boldWidth("-" + digitTemplate(formatTime(m.duration)), sp(11.5f))
-            pillRight == "wave" && waveform -> inset + dp(2f) + dp(26f)
-            else -> inset + s * 0.6f
+            else -> inset + dp(2f) + waveWidth()
         }
-        return hug(inset + leftW, right)
+        return hug(side(inset, leftW), right)
     }
 
-    private fun batteryWidth(): Float {
+    /** How wide each compact wave style draws (see [drawWave]). */
+    private fun waveWidth() = when (waveStyle) {
+        "wave" -> dp(23f)
+        "dots" -> dp(20.4f)
+        "mirror" -> dp(19.1f)
+        else -> dp(12.2f)
+    }
+
+    private fun batteryWidth(): Reach {
         val inset = (barH - SideArt.tileSize(barH, dp(1f))) / 2 + dp(1f)
         val lv = batteryLevel.coerceAtLeast(0)
         val l = resolveSide(leftSpec, Prefs.CHARGE_PILL, false, GREEN, "Charging", "$lv%", "bolt", null, false)
-        val r = resolveSide(rightSpec, Prefs.CHARGE_PILL, true, GREEN, "Charging", "100%", "bolt", null, false)
+        val r = resolveSide(rightSpec, Prefs.CHARGE_PILL, true, GREEN, "Charging", digitTemplate("$lv%"), "bolt", null, false)
         if (l.kind == "native") l.kind = "glyph"
-        return hug(inset + SideArt.width(l, barH, dp(1f), text, sp(13f)), inset + SideArt.width(r, barH, dp(1f), text, sp(13f)))
+        return hug(side(inset, SideArt.width(l, barH, dp(1f), text, sp(13f))), side(inset, SideArt.width(r, barH, dp(1f), text, sp(13f))))
     }
 
-    private fun liveWidthFor(l: LiveActivity): Float {
+    private fun liveWidthFor(l: LiveActivity): Reach {
         val h = barH
         if (l.isNav || l.isRecord) {
             val s = h - dp(9f)
             val inset = (h - s) / 2 + dp(1f)
             val txt = if (l.isNav) l.title else digitTemplate(l.timerText() ?: l.title)
-            return hug(inset + s, inset + dp(4f) + boldWidth(txt, sp(12.5f)))
+            // The dot and the arrow are smaller than their box, so the box may reach under the camera's edge.
+            val iconW = if (l.isRecord) s * 0.84f else if (l.icon == null) s * 0.84f else s
+            return hug(inset + iconW, inset + dp(3f) + boldWidth(txt, sp(12.5f)))
         }
         val color = liveColor(l)
         val left = resolveSide(leftSpec, l.item, false, color, l.title, l.title, l.glyph, l.icon, true, l.mono)
         val right = resolveSide(rightSpec, l.item, true, color, l.title, l.title, l.glyph, null, true)
-        val inset = (h - SideArt.tileSize(h, dp(1f))) / 2
-        val leftSide = inset + SideArt.width(left, h, dp(1f), text, sp(13f))
+        val inset = (h - SideArt.tileSize(h, dp(1f))) / 2 + dp(1f)
+        val leftSide = side(inset, SideArt.width(left, h, dp(1f), text, sp(13f)))
+        val known = !l.indeterminate && l.progressMax > 0
+        // Room for as many digits as it has now, so 5% doesn't leave a hole for 100%.
+        val percent = if (known) digitTemplate("${(l.progress * 100f / l.progressMax).coerceIn(0f, 100f).roundToInt()}%") else ""
         val pad = pillPad(h)
         val rightSide = when (right.kind) {
-            "timer" -> if (l.isTimer) pad + boldWidth(l.timerText()?.let { digitTemplate(it) } ?: l.title, sp(13f)) + if (right.textBg) dp(12f) else 0f
-                else if (right.textBg) inset + SideArt.tileSize(h, dp(1f)) + if (l.indeterminate || l.progressMax <= 0) 0f else dp(12f) + boldWidth("100%", sp(11.5f))
-                else pad + (h - dp(14f)) + dp(6f) + boldWidth("100%", sp(11.5f))
-            else -> inset + SideArt.width(right, h, dp(1f), text, sp(13f))
+            "timer" -> if (l.isTimer) pad + boldWidth(l.timerText()?.let { digitTemplate(it) } ?: l.title, sp(13f)) + dp(1f) + if (right.textBg) dp(8f) else 0f
+                else if (right.textBg) inset + SideArt.tileSize(h, dp(1f)) + if (known) dp(9f) + boldWidth(percent, sp(11.5f)) else 0f
+                else pad + (h - dp(14f)) + if (known) dp(6f) + boldWidth(percent, sp(11.5f)) else 0f
+            else -> side(inset, SideArt.width(right, h, dp(1f), text, sp(13f)))
         }
         return hug(leftSide, rightSide)
     }
@@ -1189,8 +1242,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             return Shape(Kind.NOTIF, fullWidth(), h, cardR(h), 1f, tr, y = cy)
         }
         if (tr is AlertInfo) {
-            val w = if (tr.kind == AlertKind.UNLOCK && tr.label.isEmpty()) pill(idleW + dp(36f)) else alertWidthFor(tr)
-            return Shape(Kind.ALERT, w, barH, barH / 2, 1f, tr)
+            val w = alertWidthFor(tr)
+            return Shape(Kind.ALERT, w.w, barH, barH / 2, 1f, tr, off = w.off)
         }
         val list = persistentList()
         val prim = list.firstOrNull()
@@ -1202,11 +1255,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         if (second != null && twoMode == "split") {
             // One on each side of the camera; music goes on the left.
             val (l, rgt) = if (second.first == Kind.MEDIA) second to prim else prim to second
-            val minSplit = holeW + 2 * max(barH + dp(8f), dp(44f))
+            val lim = limits()
+            val least = camGap() + dp(28f)
             // Two halves need room on both sides; if the status bar icons are too close, show one.
-            if (minSplit <= safeWidth()) {
-                val w = min(max(pill(idleW), minSplit), fullWidth())
-                return Shape(Kind.SPLIT, w, barH, barH / 2, 1f, l to rgt)
+            if (lim.left >= least && lim.right >= least) {
+                val w = hug(halfWidth(l), halfWidth(rgt))
+                return Shape(Kind.SPLIT, w.w, barH, barH / 2, 1f, l to rgt, off = w.off)
             }
         }
         var w = widthFor(prim.first, prim.second)
@@ -1218,7 +1272,22 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 pendingBub = Triple(sec.first, sec.second, fit.second)
             }
         }
-        return Shape(prim.first, w, barH, barH / 2, 1f, prim.second)
+        return Shape(prim.first, w.w, barH, barH / 2, 1f, prim.second, off = w.off)
+    }
+
+    /** What one half of a split pill needs, measured the way [drawHalf] draws it. */
+    private fun halfWidth(item: Pair<Kind, Any>): Float {
+        val h = barH
+        val s = h - dp(9f)
+        val inset = (h - s) / 2 + dp(1f)
+        val l = item.second as? LiveActivity
+        return when {
+            item.first == Kind.BATTERY -> inset + dp(13f) + boldWidth(digitTemplate("${batteryLevel.coerceAtLeast(0)}%"), sp(12.5f))
+            l == null -> inset + s
+            l.isNav -> inset + dp(3f) + boldWidth(l.title, sp(12.5f))
+            l.isTimer -> inset + dp(3f) + boldWidth(l.timerText()?.let { digitTemplate(it) } ?: l.title, sp(12.5f))
+            else -> inset + (h - dp(14f)) + dp(2.5f)
+        }
     }
 
     private fun applyBubble() {
@@ -1259,13 +1328,13 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     /** Just wide enough for what each side of the camera shows. */
-    private fun alertWidthFor(al: AlertInfo): Float {
+    private fun alertWidthFor(al: AlertInfo): Reach {
         val l = resolveSide(leftSpec, al.item, false, al.color, al.label, al.value, al.glyph, null, false)
         val r = resolveSide(rightSpec, al.item, true, al.color, al.label, al.value, al.glyph, null, false)
-        val pad = pillPad(barH) - dp(4f)
+        val pad = (barH - SideArt.tileSize(barH, dp(1f))) / 2 + dp(1f)
         val lw = SideArt.width(l, barH, dp(1f), text, sp(13f))
         val rw = SideArt.width(r, barH, dp(1f), text, sp(13f))
-        return hug(pad + lw, pad + rw)
+        return hug(side(pad, lw), side(pad, rw))
     }
 
     /** Shrinks the text size (down to a floor) until [str] fits [room]. */
@@ -1325,8 +1394,21 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         return floatArrayOf(sl, st, sr, sb, min((sb - st) / 2, cardRadius), centerX - ew / 2, et, ew, cardRadius)
     }
 
+    /** True if both show the same download, song or timer, even if its numbers moved on. */
+    private fun sameThing(a: Shape, b: Shape) = a.kind == b.kind && sameItem(a.payload, b.payload)
+
+    private fun sameItem(a: Any?, b: Any?): Boolean = when {
+        a === b -> true
+        a is LiveActivity && b is LiveActivity -> a.key == b.key
+        a is MediaInfo && b is MediaInfo -> a.title == b.title && a.artist == b.artist
+        a is Int && b is Int -> true // the charging level
+        a is Pair<*, *> && b is Pair<*, *> -> sameItem(a.first, b.first) && sameItem(a.second, b.second)
+        a is Kind && b is Kind -> a == b
+        else -> false
+    }
+
     private fun sameShape(a: Shape, b: Shape) =
-        a.kind == b.kind && a.w == b.w && a.h == b.h && a.r == b.r && a.alpha == b.alpha && a.y == b.y
+        a.kind == b.kind && a.w == b.w && a.off == b.off && a.h == b.h && a.r == b.r && a.alpha == b.alpha && a.y == b.y
 
     private fun durations(): Pair<Long, Long> = when (curAnim) {
         "bouncy" -> 560L to 460L
@@ -1354,7 +1436,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         curContent = contentAnim
         val itemSpeed = 1f
         // Something new arrived: its sides slide in, and its entry animation plays.
-        if (target.kind != to.kind || target.payload !== to.payload) {
+        if (!sameThing(target, to)) {
             contentAt = now() + 120L
             val entry = curStyle?.entry ?: "none"
             if (entry != "none") {
@@ -1380,6 +1462,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             to.cw,
             to.ch,
             lerp(yOf(from), yOf(to), yT()),
+            lerp(from.off, to.off, wT()),
         )
         growing = target.w * target.h >= cur.w * cur.h
         from = cur
@@ -1462,8 +1545,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val touchable = !suppressed && ((b.alpha > 0f && b.kind != Kind.HIDDEN) || hiddenIdleGesture)
         val pad = dp(8f)
         val top = yOf(b)
-        var left = centerX - b.w / 2 - pad
-        var right = centerX + b.w / 2 + pad
+        var left = centerX + b.off - b.w / 2 - pad
+        var right = centerX + b.off + b.w / 2 + pad
         if (bubTarget > 0f) {
             val extra = dp(6f) + barH
             if (bubSide > 0) right += extra else left -= extra
@@ -1560,7 +1643,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val r = min(lerp(from.r, to.r, hT()), h / 2).let { if (h < barH * 1.8f) min(it, dp(islandRadius)) else it }
         val tc = t.coerceIn(0f, 1f)
         val a = lerp(from.alpha, to.alpha, smooth(0f, 0.6f, tc))
-        island.set(cx - w / 2, top, cx + w / 2, top + h)
+        val mid = cx + lerp(from.off, to.off, wT())
+        island.set(mid - w / 2, top, mid + w / 2, top + h)
 
         var needFrames = wiggling || squishing
         val keepDrawing = frameAgain
@@ -1646,7 +1730,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             clip.addRoundRect(island, r, r, Path.Direction.CW)
             c.clipPath(clip)
 
-            val changed = from.kind != to.kind || from.payload !== to.payload
+            val changed = !sameThing(from, to)
             if (changed && animating) {
                 val outP = smooth(0f, 0.28f, tc)
                 val oldA = (1f - outP) * a
@@ -2094,9 +2178,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     /** Two things at once: one on each side of the camera. */
     private fun drawSplit(c: Canvas, r: RectF, pair: Pair<Pair<Kind, Any>, Pair<Kind, Any>>, a: Float) {
-        val hole = max(holeW / 2 + dp(5f), dp(8f))
-        drawHalf(c, RectF(r.left, r.top, r.centerX() - hole, r.bottom), pair.first, true, a)
-        drawHalf(c, RectF(r.centerX() + hole, r.top, r.right, r.bottom), pair.second, false, a)
+        val hole = camGap()
+        drawHalf(c, RectF(r.left, r.top, camX - hole, r.bottom), pair.first, true, a)
+        drawHalf(c, RectF(camX + hole, r.top, r.right, r.bottom), pair.second, false, a)
     }
 
     private fun drawHalf(c: Canvas, r: RectF, item: Pair<Kind, Any>, left: Boolean, a: Float, iconOnly: Boolean = false) {
@@ -2138,7 +2222,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     text.color = alphaOf(BLUE, a)
                     text.textAlign = if (left) Paint.Align.LEFT else Paint.Align.RIGHT
                     val x = if (left) r.left + inset + dp(2f) else r.right - inset - dp(2f)
-                    val label = TextUtils.ellipsize(l.title, text, max(0f, r.width() - inset - dp(4f)), TextUtils.TruncateAt.END)
+                    val label = TextUtils.ellipsize(l.title, text, max(0f, r.width() - inset - dp(2f)), TextUtils.TruncateAt.END)
                     c.drawText(label, 0, label.length, x, r.centerY() - (text.ascent() + text.descent()) / 2, text)
                     text.textAlign = Paint.Align.LEFT
                 } else if (l.isTimer) {
@@ -2148,7 +2232,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     text.color = alphaOf(col, a)
                     text.textAlign = if (left) Paint.Align.LEFT else Paint.Align.RIGHT
                     val x = if (left) r.left + inset + dp(2f) else r.right - inset - dp(2f)
-                    val label = TextUtils.ellipsize(l.timerText() ?: l.title, text, max(0f, r.width() - inset - dp(4f)), TextUtils.TruncateAt.END)
+                    val label = TextUtils.ellipsize(l.timerText() ?: l.title, text, max(0f, r.width() - inset - dp(2f)), TextUtils.TruncateAt.END)
                     c.drawText(label, 0, label.length, x, r.centerY() - (text.ascent() + text.descent()) / 2, text)
                     text.textAlign = Paint.Align.LEFT
                     text.fontFeatureSettings = null
@@ -2520,7 +2604,9 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     private fun drawContent(c: Canvas, s: Shape, cx: Float, top: Float, alpha: Float, scale: Float, dy: Float, record: Boolean) {
-        val r = RectF(cx - s.cw / 2, top, cx + s.cw / 2, top + s.ch)
+        // Content belongs beside the camera, wherever the pill's own middle is.
+        camX = cx
+        val r = RectF(cx + s.off - s.cw / 2, top, cx + s.off + s.cw / 2, top + s.ch)
         c.save()
         if (dy != 0f) c.translate(0f, dy)
         if (scale != 1f) c.scale(scale, scale, cx, top + min(s.ch, island.height()) / 2)
@@ -2769,8 +2855,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun drawLivePill(c: Canvas, r: RectF, l: LiveActivity, a: Float) {
         if (l.isNav || l.isRecord) {
-            drawHalf(c, RectF(r.left, r.top, r.centerX() - max(holeW / 2 + dp(5f), dp(8f)), r.bottom), Kind.LIVE to l, true, a, iconOnly = true)
-            drawHalf(c, RectF(r.centerX() + max(holeW / 2 + dp(5f), dp(8f)), r.top, r.right, r.bottom), Kind.LIVE to l, false, a)
+            drawHalf(c, RectF(r.left, r.top, camX - camGap(), r.bottom), Kind.LIVE to l, true, a, iconOnly = true)
+            drawHalf(c, RectF(camX + camGap(), r.top, r.right, r.bottom), Kind.LIVE to l, false, a)
             return
         }
         val h = r.height()
@@ -2790,7 +2876,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         // Words and rings on a solid block turn black or white; otherwise they keep the color.
         val ink = if (right.textBg) SideArt.inkOn(right, color, right.textBgFilled) else color
         val outer = r.right - pillPad(h)
-        val inner = r.centerX() + holeW / 2 + dp(6f)
+        val inner = camX + camGap() + if (right.textBg) dp(8f) else 0f
         val bh = SideArt.tileSize(h, dp(1f))
         val (mk, mp) = motionOf(l.item, true)
         if (l.isTimer) {
@@ -4506,7 +4592,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             Kind.SPLIT -> {
                 @Suppress("UNCHECKED_CAST")
                 val pair = to.payload as? Pair<Pair<Kind, Any>, Pair<Kind, Any>>
-                if (pair != null) itemTap(if (x < island.centerX()) pair.first else pair.second)
+                if (pair != null) itemTap(if (x < centerX - loc[0]) pair.first else pair.second)
             }
             Kind.ALERT -> if (isChargeAlert() && batteryDetailsOn) openCard(Kind.BATTERY_INFO) else dismissTransient()
             Kind.LIVE -> {

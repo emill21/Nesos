@@ -504,7 +504,7 @@ val searchIndex = listOf(
     SearchItem("Width and height", "size bigger smaller", Page.LAYOUT),
     SearchItem("Move the island", "position offset camera align", Page.LAYOUT),
     SearchItem("Stay clear of status bar icons", "overlap icons gap", Page.LAYOUT),
-    SearchItem("Music pill width", "music size", Page.LAYOUT),
+    SearchItem("Space around the camera", "gap tight close pill width size", Page.LAYOUT),
     SearchItem("Animation style", "smooth bouncy jelly snappy gentle", Page.ANIMATION),
     SearchItem("Animation speed", "fast slow", Page.ANIMATION),
     SearchItem("Effects", "ripple squish wiggle sweep unlock", Page.ANIMATION),

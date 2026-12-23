@@ -38,6 +38,7 @@ object Prefs {
     const val EDGE_MARGIN = "edge_margin"
     const val AVOID_ICONS = "avoid_icons"
     const val ICON_GAP = "icon_gap"
+    const val CAM_GAP = "cam_gap"                 // dp between the camera and what is beside it
 
     // ---- Animation ----
     const val ANIM_STYLE = "anim_style"           // smooth | bouncy | jelly | snappy | gentle
@@ -210,7 +211,7 @@ object Prefs {
 
     val floatDefaults = mapOf(
         TEXT_SCALE to 1f, CARD_RADIUS to 40f, ISLAND_RADIUS to 48f, DROP_GAP to 8f,
-        WIDTH to 80f, HEIGHT to 30f, OFFSET_X to 0f, OFFSET_Y to 0f, MUSIC_EXTRA to 14f, EDGE_MARGIN to 10f, ICON_GAP to 6f,
+        WIDTH to 80f, HEIGHT to 30f, OFFSET_X to 0f, OFFSET_Y to 0f, MUSIC_EXTRA to 14f, EDGE_MARGIN to 10f, ICON_GAP to 6f, CAM_GAP to 2f,
         ANIM_SPEED to 1f,
         PLAYER_SECONDS to 10f, PAUSE_LINGER to 20f,
         NOTIF_SECONDS to 4f,

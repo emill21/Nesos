@@ -287,9 +287,7 @@ private fun LayoutPage(onReset: () -> Unit) {
         ScanReadout()
     }
     Section("Pills") {
-        PrefSlider("Music pill width", Prefs.MUSIC_EXTRA, 10f..70f, desc = "Extra width on each side of the camera") {
-            "+${it.roundToInt()} dp"
-        }
+        PrefSlider("Space around the camera", Prefs.CAM_GAP, 0f..12f, desc = "How close icons and text sit to the camera") { "${it.roundToInt()} dp" }
     }
     Section("Cards") {
         PrefSwitch(
@@ -323,7 +321,7 @@ private fun LayoutPage(onReset: () -> Unit) {
     }
     ResetButton(
         "Reset size & position",
-        listOf(Prefs.WIDTH, Prefs.HEIGHT, Prefs.OFFSET_X, Prefs.OFFSET_Y, Prefs.MUSIC_EXTRA, Prefs.EDGE_MARGIN, Prefs.ICON_GAP, Prefs.AVOID_ICONS,
+        listOf(Prefs.WIDTH, Prefs.HEIGHT, Prefs.OFFSET_X, Prefs.OFFSET_Y, Prefs.MUSIC_EXTRA, Prefs.EDGE_MARGIN, Prefs.ICON_GAP, Prefs.CAM_GAP, Prefs.AVOID_ICONS,
             Prefs.DROP_CARDS, Prefs.DROP_GAP, Prefs.TWO_MODE, Prefs.BUBBLE, Prefs.BUBBLE_SIDE),
         onReset,
     )

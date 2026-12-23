@@ -632,13 +632,15 @@ internal fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, s
         val lw = SideArt.width(l, h, d, previewText, ts)
         val rw = SideArt.width(r, h, d, previewText, ts)
         val inset = (h - SideArt.tileSize(h, d)) / 2 + 1f * d
-        val gap = 16.dp.toPx()
-        val half = maxOf(gap + inset + maxOf(lw, rw), 44.dp.toPx())
+        // Each side is as long as its own content, the same as on the phone.
+        val gap = 13.dp.toPx()
+        val reachL = if (lw > 0f) gap + inset + lw else 17.dp.toPx()
+        val reachR = if (rw > 0f) gap + inset + rw else 17.dp.toPx()
         // Drawn as large as asked, but never so large that long words run off or overlap.
-        val z = minOf(zoom, size.width / (half * 2))
+        val z = minOf(zoom, size.width / (reachL + reachR))
         drawContext.canvas.save()
         drawContext.transform.scale(z, z, Offset(size.width / 2, size.height / 2))
-        val fullW = half * 2
+        val fullW = reachL + reachR
         val idleW = 80.dp.toPx()
         val w = (idleW + (fullW - idleW) * open).coerceAtLeast(h * 0.8f)
         val hh = h * (0.88f + 0.12f * open.coerceIn(0f, 1.3f))
