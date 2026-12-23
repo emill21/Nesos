@@ -67,6 +67,12 @@ import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.ViewColumn
+import androidx.compose.material.icons.rounded.ViewDay
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -239,6 +245,10 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
     var night by remember { mutableStateOf(systemNight) }
     var right by remember { mutableStateOf(false) }
     var enabled by remember { mutableStateOf(Prefs.bool(ctx, key)) }
+    // Two ways to lay the editor out: one side at a time with tabs, or both sides next to each other.
+    var both by remember { mutableStateOf(Prefs.str(ctx, Prefs.EDITOR_LAYOUT) == "both") }
+    // In the side by side layout: which setting is open in the sheet, and for which side.
+    var sheet by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     val ownPill = false
     val pager = rememberPagerState(pageCount = { 4 })
     val onEntry = pager.currentPage == 3
@@ -288,128 +298,278 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
     }
 
     Box(Modifier.fillMaxSize().background(scheme.surface)) {
-        Column(Modifier.fillMaxSize()) {
-            // The preview sits on a scene in your wallpaper's colors, with the header over it.
-            val onScene = if (night) Color.White else Color(0xFF14151C)
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(bottomStart = 36.dp, bottomEnd = 36.dp))) {
-                WallpaperScene(night, Modifier.matchParentSize())
-                Column(Modifier.fillMaxWidth().statusBarsPadding()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", scheme.surface, scheme.onSurface) { onBack() }
-                        Spacer(Modifier.width(14.dp))
-                        Text(
-                            item.title,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = onScene,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Row(
-                            Modifier.clip(CircleShape).background(scheme.surface).padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            ThemeDot(Icons.Rounded.WbSunny, "Day colors", !night) { night = false }
-                            ThemeDot(Icons.Rounded.DarkMode, "Night colors", night) { night = true }
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        CheckSwitch(checked = enabled, onCheckedChange = {
-                            enabled = it
-                            Prefs.setBool(ctx, key, it)
-                        })
-                    }
-                    Box(
-                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 22.dp).alpha(if (enabled) 1f else 0.55f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        IslandPreview(item, style, night, slideL.value, slideR.value, open.value, entry.value, frame)
-                        // Tapping a half of the pill picks that side.
-                        Row(Modifier.matchParentSize()) {
-                            listOf(false, true).forEach { r ->
-                                Box(
-                                    Modifier.weight(1f).fillMaxSize().clickable(
-                                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                        indication = null,
-                                        onClickLabel = if (r) "Edit the right side" else "Edit the left side",
-                                    ) { pickSide(r) },
-                                )
-                            }
-                        }
-                    }
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            // Header: back, title, day/night, on/off.
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", scheme.surfaceContainerHigh, scheme.onSurface) { onBack() }
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    item.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Row(
+                    Modifier.clip(CircleShape).background(scheme.surfaceContainerHigh).padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    ThemeDot(Icons.Rounded.WbSunny, "Day colors", !night) { night = false }
+                    ThemeDot(Icons.Rounded.DarkMode, "Night colors", night) { night = true }
+                }
+                Spacer(Modifier.width(8.dp))
+                RoundButton(
+                    Icons.Rounded.PowerSettingsNew, if (enabled) "Turn off" else "Turn on",
+                    if (enabled) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                    if (enabled) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                ) {
+                    enabled = !enabled
+                    Prefs.setBool(ctx, key, enabled)
                 }
             }
 
-            // What you're editing, then which part of it.
-            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ConnectedButtons(listOf("Left" to null, "Right" to null, "Entry" to null), if (onEntry) 2 else if (right) 1 else 0) { i ->
-                    if (i == 2) scope.launch { pager.animateScrollToPage(3) } else pickSide(i == 1)
-                }
-                androidx.compose.animation.AnimatedVisibility(visible = !onEntry) {
-                    ConnectedButtons(
-                        listOf("Content" to Icons.Rounded.Home, "Icon" to Icons.Rounded.Category, "Color" to Icons.Rounded.Palette),
-                        pager.currentPage, height = 44.dp,
-                    ) { i -> scope.launch { pager.animateScrollToPage(i) } }
+            Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (night) "Night preview" else "Day preview",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = scheme.primary,
+                    modifier = Modifier.weight(1f),
+                )
+                // Switches the layout, and remembers it for every item.
+                Row(
+                    Modifier
+                        .clip(CircleShape)
+                        .clickable(onClickLabel = "Change the editor's layout") {
+                            both = !both
+                            Prefs.setStr(ctx, Prefs.EDITOR_LAYOUT, if (both) "both" else "tabs")
+                        }
+                        .height(48.dp)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(if (both) Icons.Rounded.ViewDay else Icons.Rounded.ViewColumn, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                    Text(if (both) "One side at a time" else "Both sides", style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
                 }
             }
 
-            HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.Top) { page ->
+            if (both) {
+                Surface(
+                    shape = RoundedCornerShape(40.dp),
+                    color = if (night) scheme.surfaceContainer else Color(0xFFE8E6EE),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).alpha(if (enabled) 1f else 0.55f),
+                ) {
+                    Box(Modifier.fillMaxWidth().height(136.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                        IslandPreview(item, style, night, slideL.value, slideR.value, open.value, entry.value, frame, zoom = 1.9f)
+                    }
+                }
                 Column(
                     Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
+                        .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .padding(start = 14.dp, end = 14.dp, bottom = 120.dp),
+                        .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 120.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    when (page) {
-                        0 -> ContentTab(item, side, right, night, ownPill, set, p) {
-                            ItemStyles.resetContent(ctx, key, right)
-                            tick++
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SideCard(item, style.left, false, night, Modifier.weight(1f)) { sheet = false to it }
+                        SideCard(item, style.right, true, night, Modifier.weight(1f)) { sheet = true to it }
+                    }
+                    Surface(onClick = { sheet = false to "entry" }, shape = RoundedCornerShape(26.dp), color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Box(Modifier.size(44.dp).background(Tiles.lilac, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = Color(0xFF1C1B22))
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text("Entry animation", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    entryOptions.firstOrNull { it.first == (style.entry ?: "none") }?.second ?: "None",
+                                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
+                                )
+                            }
+                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = scheme.onSurfaceVariant)
                         }
-                        1 -> IconStyleTab(item, side, ownPill, set, p)
-                        2 -> ColorsTab(item, side, night, set, p)
-                        else -> EntryTab(style.entry) { set("entry", it) }
+                    }
+                }
+            } else {
+                // Preview card with the Left / Right side pickers.
+                Surface(
+                    shape = RoundedCornerShape(40.dp),
+                    color = if (night) scheme.surfaceContainer else Color(0xFFE8E6EE),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).alpha(if (enabled) 1f else 0.55f),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().height(170.dp).padding(horizontal = 26.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SideButton("L", !right && !onEntry, night) { pickSide(false) }
+                        Box(Modifier.weight(1f).height(120.dp), contentAlignment = Alignment.Center) {
+                            IslandPreview(item, style, night, slideL.value, slideR.value, open.value, entry.value, frame)
+                            // Which part you're editing.
+                            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 22.dp)) {
+                                if (onEntry) {
+                                    Box(Modifier.width(18.dp).height(4.dp).background(scheme.primary, CircleShape))
+                                } else {
+                                    Box(
+                                        Modifier
+                                            .padding(start = if (right) 44.dp else 0.dp, end = if (right) 0.dp else 44.dp)
+                                            .size(5.dp)
+                                            .background(scheme.primary, CircleShape),
+                                    )
+                                }
+                            }
+                        }
+                        SideButton("R", right && !onEntry, night) { pickSide(true) }
+                    }
+                }
+
+                // Tabs: content, icon style, colors | entry animation.
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        Modifier.weight(3f).clip(RoundedCornerShape(26.dp)).background(scheme.surfaceContainer).padding(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        TabPill(Icons.Rounded.Home, "Content", pager.currentPage == 0, Modifier.weight(1f)) { scope.launch { pager.animateScrollToPage(0) } }
+                        TabPill(Icons.Rounded.Category, "Icon style", pager.currentPage == 1, Modifier.weight(1f)) { scope.launch { pager.animateScrollToPage(1) } }
+                        TabPill(Icons.Rounded.Palette, "Colors", pager.currentPage == 2, Modifier.weight(1f)) { scope.launch { pager.animateScrollToPage(2) } }
+                    }
+                    Row(Modifier.weight(1f).clip(RoundedCornerShape(26.dp)).background(scheme.surfaceContainer).padding(6.dp)) {
+                        TabPill(Icons.Rounded.AutoAwesome, "Entry animation", onEntry, Modifier.weight(1f)) { scope.launch { pager.animateScrollToPage(3) } }
+                    }
+                }
+
+                HorizontalPager(state = pager, modifier = Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.Top) { page ->
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 14.dp, end = 14.dp, bottom = 120.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        when (page) {
+                            0 -> ContentTab(item, side, right, night, ownPill, set, p) {
+                                ItemStyles.resetContent(ctx, key, right)
+                                tick++
+                            }
+                            1 -> IconStyleTab(item, side, ownPill, set, p)
+                            2 -> ColorsTab(item, side, night, set, p)
+                            else -> EntryTab(style.entry) { set("entry", it) }
+                        }
                     }
                 }
             }
         }
 
-        // Floating actions in one bar: reset, show on the island, done.
-        Surface(
-            shape = RoundedCornerShape(36.dp),
-            color = scheme.primaryContainer,
-            contentColor = scheme.onPrimaryContainer,
-            shadowElevation = 8.dp,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp),
+        // Floating actions: reset, show on the island, done.
+        Row(
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = {
-                        ItemStyles.reset(ctx, key)
-                        tick++
-                    },
-                    modifier = Modifier.size(56.dp),
-                ) { Icon(Icons.Rounded.Refresh, contentDescription = "Reset everything") }
-                Surface(
-                    onClick = { IslandService.instance?.previewItem(key) },
-                    enabled = IslandService.instance != null,
-                    shape = CircleShape,
-                    color = scheme.primary,
-                    contentColor = scheme.onPrimary,
-                    modifier = Modifier.height(56.dp),
-                ) {
-                    Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Visibility, contentDescription = null)
-                        Spacer(Modifier.width(10.dp))
-                        Text(if (item.alert) "Show event" else "Show pill", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    }
+            BarButton(Icons.Rounded.Refresh, "Reset everything", scheme.primaryContainer, scheme.onPrimaryContainer) {
+                ItemStyles.reset(ctx, key)
+                tick++
+            }
+            Surface(
+                onClick = { IslandService.instance?.previewItem(key) },
+                enabled = IslandService.instance != null,
+                shape = CircleShape,
+                color = scheme.tertiaryContainer,
+                contentColor = scheme.onTertiaryContainer,
+                modifier = Modifier.height(64.dp),
+            ) {
+                Row(Modifier.padding(horizontal = 26.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Visibility, contentDescription = null)
+                    Spacer(Modifier.width(10.dp))
+                    Text(if (item.alert) "Show event" else "Show pill", style = MaterialTheme.typography.titleMedium)
                 }
-                IconButton(onClick = onBack, modifier = Modifier.size(56.dp)) { Icon(Icons.Rounded.Check, contentDescription = "Done") }
+            }
+            BarButton(Icons.Rounded.Check, "Done", scheme.primaryContainer, scheme.onPrimaryContainer) { onBack() }
+        }
+    }
+
+    // Side by side: a row opens just its own choices, low enough that the preview stays in view.
+    sheet?.let { (r, what) ->
+        val q = if (r) "R" else "L"
+        val maxH = (ctx.resources.configuration.screenHeightDp * 0.52f).dp
+        ModalBottomSheet(
+            onDismissRequest = { sheet = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = scheme.surfaceContainerLow,
+            scrimColor = Color.Transparent,
+        ) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = maxH).verticalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (what != "entry") {
+                    Text(if (r) "Right side" else "Left side", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
+                }
+                val st = style.side(r)
+                when (what) {
+                    "shows", "motion" -> ContentTab(item, st, r, night, false, set, q, what) {
+                        ItemStyles.resetContent(ctx, key, r)
+                        tick++
+                    }
+                    "style", "shape", "effect" -> IconStyleTab(item, st, false, set, q, what)
+                    "color" -> ColorsTab(item, st, night, set, q)
+                    else -> EntryTab(style.entry) { set("entry", it) }
+                }
             }
         }
+    }
+}
+
+/** One side's settings as a short list, for the side by side layout. */
+@Composable
+private fun SideCard(item: IslandItem, side: SideStyle, right: Boolean, night: Boolean, modifier: Modifier, onOpen: (String) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val spec = previewSpec(item, side, right, night)
+    val variant = side.variant ?: ItemDefaults.variant(item, right)
+    val shows = (ItemDefaults.iconVariants(item, right) + ItemDefaults.textVariants(item, right)).firstOrNull { it.first == variant }?.second
+        ?: Glyphs.all.firstOrNull { "glyph:${it.first}" == variant }?.second ?: "Icon"
+    Surface(shape = RoundedCornerShape(32.dp), color = scheme.surfaceContainer, modifier = modifier) {
+        Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 14.dp, bottom = 6.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(46.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (right) "Right" else "Left", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Canvas(Modifier.size(width = 64.dp, height = 46.dp)) {
+                    // Long words shrink to fit the corner.
+                    val w = SideArt.width(spec, size.height, density, previewText, 13f * density)
+                    if (w > size.width) spec.textScale *= size.width / w
+                    if (spec.kind != "none") drawSpec(spec, size.width - minOf(w, size.width) / 2, size.height / 2, size.height)
+                }
+            }
+            SideRow("Shows", shows) { onOpen("shows") }
+            SideRow("Style", (side.iconStyle ?: "tonal").replaceFirstChar { it.uppercase() }) { onOpen("style") }
+            SideRow("Shape", Shapes.all.firstOrNull { it.first == (side.shape ?: "squircle") }?.second ?: "Squircle") { onOpen("shape") }
+            SideRow("Effect", effectOptions.firstOrNull { it.first == (side.effect ?: "none") }?.second ?: "Default") { onOpen("effect") }
+            SideRow("Color", null, Color(spec.color)) { onOpen("color") }
+            SideRow("Motion", when (side.motion) { "still" -> "Still"; "cross" -> "Cross"; else -> "Motion" }) { onOpen("motion") }
+        }
+    }
+}
+
+@Composable
+private fun SideRow(label: String, value: String?, swatch: Color? = null, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).height(50.dp).padding(start = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            if (swatch != null) Box(Modifier.size(24.dp).background(swatch, RoundedCornerShape(9.dp)))
+            else Text(value ?: "", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
     }
 }
 
@@ -441,34 +601,43 @@ private fun ThemeDot(icon: ImageVector, desc: String, selected: Boolean, onClick
     }
 }
 
-/** A still preview of an item's pill in its current styling. Moving effects keep moving. */
 @Composable
-fun ItemPillPreview(item: IslandItem, night: Boolean, art: android.graphics.Bitmap? = null) {
-    val ctx = LocalContext.current
-    val style = remember(rememberStyleTick(), item.key) { ItemStyles.get(ctx, item.key) }
-    val moves = listOf(style.left.effect, style.right.effect).any { it != null && it != "none" }
-    var frame by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(moves) {
-        while (moves) withFrameMillis { frame = it }
+private fun SideButton(label: String, selected: Boolean, night: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) scheme.primaryContainer else if (night) scheme.surfaceContainerHigh else Color(0xFFD9D6E2),
+        contentColor = if (selected) scheme.onPrimaryContainer else if (night) scheme.onSurface else Color(0xFF1C1B22),
+        modifier = Modifier.size(48.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Medium)
+        }
     }
-    IslandPreview(item, style, night, 1f, 1f, 1f, 1f, frame, art)
+}
+
+@Composable
+private fun TabPill(icon: ImageVector, desc: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = if (selected) scheme.primaryContainer else Color.Transparent,
+        contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+        modifier = modifier.height(48.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = desc) }
+    }
 }
 
 /** The island as it will look, with both sides, opening and playing its entry animation. */
 @Composable
-private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, slideL: Float, slideR: Float, open: Float, entry: Float, frame: Long, art: android.graphics.Bitmap? = null) {
+private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, slideL: Float, slideR: Float, open: Float, entry: Float, frame: Long, zoom: Float = 1f) {
     val l = previewSpec(item, style.left, false, night)
-    // With a real song on, its cover stands in for the sample icon.
-    if (art != null && (style.left.variant ?: "native") == "native") {
-        l.kind = "app"
-        l.app = art
-        l.iconStyle = "plain" // the real pill shows the whole cover, with no tile behind it
-    }
     val r = previewSpec(item, style.right, true, night)
-    Canvas(Modifier.fillMaxWidth().height(124.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(100.dp)) {
         @Suppress("UNUSED_EXPRESSION") frame // redraw every frame so effects move
-        // Drawn larger than life so small details are easy to see.
-        val zoom = 1.7f
         drawContext.canvas.save()
         drawContext.transform.scale(zoom, zoom, Offset(size.width / 2, size.height / 2))
         val h = 34.dp.toPx()
@@ -565,10 +734,10 @@ private fun RoundChoice(selected: Boolean, label: String?, onClick: () -> Unit, 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
             onClick = onClick,
-            shape = RoundedCornerShape(if (selected) 30.dp else 18.dp),
-            color = if (selected) scheme.primaryContainer else scheme.surfaceContainer,
-            contentColor = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
-            modifier = Modifier.size(74.dp),
+            shape = if (selected) RoundedCornerShape(24.dp) else CircleShape,
+            color = if (selected) scheme.secondaryContainer else scheme.surfaceContainer,
+            contentColor = scheme.onSurface,
+            modifier = Modifier.size(70.dp),
         ) { Box(contentAlignment = Alignment.Center) { art() } }
         if (label != null) {
             Text(
@@ -584,7 +753,28 @@ private fun RoundChoice(selected: Boolean, label: String?, onClick: () -> Unit, 
 
 @Composable
 private fun Segmented(options: List<Triple<String?, String, ImageVector>>, selected: String?, onPick: (String?) -> Unit) {
-    ConnectedButtons(options.map { it.second to null }, options.indexOfFirst { it.first == selected }) { onPick(options[it].first) }
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(scheme.surfaceContainer).padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        options.forEach { (v, name, icon) ->
+            val on = v == selected
+            Surface(
+                onClick = { onPick(v) },
+                shape = RoundedCornerShape(20.dp),
+                color = if (on) scheme.secondaryContainer else Color.Transparent,
+                contentColor = if (on) scheme.primary else scheme.onSurface,
+                modifier = Modifier.weight(1f),
+            ) {
+                Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.height(4.dp))
+                    Text(name, style = MaterialTheme.typography.titleSmall)
+                }
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- Content
@@ -592,7 +782,7 @@ private fun Segmented(options: List<Triple<String?, String, ImageVector>>, selec
 @Composable
 private fun ContentTab(
     item: IslandItem, side: SideStyle, right: Boolean, night: Boolean, ownPill: Boolean,
-    set: (String, String?) -> Unit, p: String, resetContent: () -> Unit,
+    set: (String, String?) -> Unit, p: String, only: String? = null, resetContent: () -> Unit,
 ) {
     if (ownPill) {
         Hint(
@@ -612,6 +802,7 @@ private fun ContentTab(
     }
     val texts = ItemDefaults.textVariants(item, right)
     val changed = side.variant != null || side.motion != null || side.speed != null
+    if (only != "motion") {
     SectionHead("Content variant") {
         LinkText(if (grid) "Row" else "List") { grid = !grid }
         if (changed) LinkText("Reset") { resetContent() }
@@ -653,6 +844,8 @@ private fun ContentTab(
     }
 
     if (current in ItemDefaults.textVariants) TextOptions(item, side, right, current, set, p)
+    }
+    if (only == "shows") return
 
     SectionHead("Content animation")
     val anims = mutableListOf<Triple<String?, String, ImageVector>>(
@@ -712,7 +905,8 @@ private object KeepScroll : androidx.compose.ui.input.nestedscroll.NestedScrollC
 // ---------------------------------------------------------------- Icon style
 
 @Composable
-private fun IconStyleTab(item: IslandItem, side: SideStyle, ownPill: Boolean, set: (String, String?) -> Unit, p: String) {
+private fun IconStyleTab(item: IslandItem, side: SideStyle, ownPill: Boolean, set: (String, String?) -> Unit, p: String, only: String? = null) {
+    if (only == null || only == "style") {
     SectionHead("Icon style")
     // Tonal is saved as its own choice (not "default"), so text options know you picked it
     // and get their flat color background.
@@ -725,18 +919,20 @@ private fun IconStyleTab(item: IslandItem, side: SideStyle, ownPill: Boolean, se
         side.iconStyle ?: "tonal",
     ) { set("${p}_iconStyle", it) }
     Hint("On text options, Tonal gives the words a soft color background and Filled a solid one with black words (white on dark colors). Plain shows just the words.", Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+    }
     if (ownPill) {
         Hint("The ${item.title.lowercase()} pill keeps its own icon. Its text, colors and entry animation can change.", Modifier.padding(8.dp))
         return
     }
 
+    if (only == null || only == "shape") {
     var shapeGrid by remember { mutableStateOf(false) }
     SectionHead("Icon shape") { LinkText(if (shapeGrid) "Row" else "List") { shapeGrid = !shapeGrid } }
     val shapeNow = side.shape ?: "squircle"
     val tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f).toArgb()
     ChoiceStrip(shapeGrid) {
-        Shapes.all.forEach { (sh, name) ->
-            RoundChoice(sh == shapeNow, name, { set("${p}_shape", if (sh == "squircle") null else sh) }) {
+        Shapes.all.forEach { (sh, _) ->
+            RoundChoice(sh == shapeNow, null, { set("${p}_shape", if (sh == "squircle") null else sh) }) {
                 Canvas(Modifier.size(40.dp)) {
                     drawIntoCanvas {
                         val path = android.graphics.Path()
@@ -750,6 +946,9 @@ private fun IconStyleTab(item: IslandItem, side: SideStyle, ownPill: Boolean, se
         }
     }
 
+    }
+
+    if (only != null && only != "effect") return
     var fxGrid by remember { mutableStateOf(false) }
     SectionHead("Icon effect") { LinkText(if (fxGrid) "Row" else "List") { fxGrid = !fxGrid } }
     val fxNow = side.effect ?: "none"
@@ -814,8 +1013,7 @@ private fun ColorsTab(item: IslandItem, side: SideStyle, night: Boolean, set: (S
 
 @Composable
 private fun ColorDot(c: Color, selected: Boolean, auto: Boolean = false, onClick: () -> Unit) {
-    val shape = if (selected) remember { GlyphShape("cookie") } else CircleShape
-    val dark = 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue < 0.5f
+    val shape = if (selected) RoundedCornerShape(20.dp) else CircleShape
     Box(
         Modifier
             .size(60.dp)
@@ -826,7 +1024,9 @@ private fun ColorDot(c: Color, selected: Boolean, auto: Boolean = false, onClick
         contentAlignment = Alignment.Center,
     ) {
         if (selected) {
-            Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = if (dark) Color.White else Color(0xFF14151C), modifier = Modifier.size(28.dp))
+            Box(Modifier.size(34.dp).background(Color(0xFF2E3045), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Check, contentDescription = "Selected", tint = Color(0xFFC5C8F5), modifier = Modifier.size(20.dp))
+            }
         } else if (auto) {
             Text("Auto", style = MaterialTheme.typography.labelMedium, color = Color(0xFF1C1B22), fontWeight = FontWeight.Bold)
         }

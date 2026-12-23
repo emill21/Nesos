@@ -49,6 +49,7 @@ object Prefs {
     const val CHARGE_SWEEP = "charge_sweep"
     const val CHARGE_ANIM = "charge_anim"
     const val APP_GLOW = "app_glow"
+    const val EDITOR_LAYOUT = "editor_layout"     // tabs | both
     const val PET = "pet"
     const val PET_KIND = "pet_kind"               // cat | bunny | blob | ghost
     const val SCREEN_TIME = "screen_time"
@@ -215,7 +216,7 @@ object Prefs {
         ANIM_STYLE to "smooth", CONTENT_ANIM to "fade",
         WAVE_STYLE to "bars", TAP_MUSIC to "player",
         TEMP_UNIT to "f",
-        HAPTIC_STRENGTH to "light", LONG_PRESS to "note", MEDIA_LONG_PRESS to "app", CHARGE_ANIM to "sweep", PET_KIND to "cat", SCREEN_TIME_MIN to "30", DOUBLE_TAP to "none",
+        HAPTIC_STRENGTH to "light", LONG_PRESS to "note", MEDIA_LONG_PRESS to "app", CHARGE_ANIM to "sweep", EDITOR_LAYOUT to "tabs", PET_KIND to "cat", SCREEN_TIME_MIN to "30", DOUBLE_TAP to "none",
     )
 
     fun sp(c: Context): SharedPreferences = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)

@@ -199,6 +199,7 @@ fun EventRow(
     desc: String,
     key: String,
     onChanged: ((Boolean) -> Unit)? = null,
+    onOpen: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     var on by remember { mutableStateOf(Prefs.bool(ctx, key)) }
@@ -210,7 +211,7 @@ fun EventRow(
     val fade = if (on) 1f else 0.55f
     val openItem = LocalOpenItem.current
     Surface(
-        onClick = { if (openItem != null) openItem(key) else set(!on) },
+        onClick = { if (onOpen != null) onOpen() else if (openItem != null) openItem(key) else set(!on) },
         shape = RoundedCornerShape(26.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth(),

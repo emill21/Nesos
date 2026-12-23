@@ -49,6 +49,10 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.SwipeDown
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -106,40 +110,119 @@ import kotlin.math.sin
 // ================================================================ Home tab
 
 @Composable
-fun HomeTab(pad: PaddingValues, resumeTick: Int, refresh: Int, pick: Int, onPick: (Int) -> Unit, open: (Page) -> Unit) {
+fun HomeTab(
+    pad: PaddingValues, resumeTick: Int, refresh: Int, pick: Int, onPick: (Int) -> Unit,
+    scroll: androidx.compose.foundation.ScrollState, open: (Page) -> Unit, goTab: (Tab) -> Unit,
+) {
     val ctx = LocalContext.current
+    val scheme = MaterialTheme.colorScheme
     val a11y = remember(resumeTick) { accessibilityOn(ctx) }
     val notif = remember(resumeTick) { notificationsOn(ctx) }
     var islandOn by remember(resumeTick, refresh) { mutableStateOf(Prefs.bool(ctx, Prefs.ENABLED)) }
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(pad)
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp, start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp, start = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
-                Text("Nesos", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                Text(
-                    if (islandOn) "Island is on" else "Island is off",
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text("Nesos", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                if (!islandOn) Text("Island is off", style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             }
-            CheckSwitch(checked = islandOn, onCheckedChange = {
-                islandOn = it
-                Prefs.setBool(ctx, Prefs.ENABLED, it)
-            })
+            Surface(onClick = { goTab(Tab.SETTINGS) }, shape = CircleShape, color = scheme.surfaceContainerHigh, modifier = Modifier.size(48.dp)) {
+                Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Search, contentDescription = "Search settings") }
+            }
+            Surface(
+                onClick = {
+                    islandOn = !islandOn
+                    Prefs.setBool(ctx, Prefs.ENABLED, islandOn)
+                },
+                shape = CircleShape,
+                color = if (islandOn) scheme.primary else scheme.surfaceContainerHigh,
+                contentColor = if (islandOn) scheme.onPrimary else scheme.onSurfaceVariant,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.PowerSettingsNew, contentDescription = if (islandOn) "Turn the island off" else "Turn the island on")
+                }
+            }
         }
 
         if (!a11y || !notif) SetupBanner(a11y, notif) { open(Page.ABOUT) }
 
-        androidx.compose.runtime.key(resumeTick, refresh) { PickAndChange(a11y, pick, onPick, open) }
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(scheme.surfaceContainer).padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf("Live", "Alerts", "Island").forEachIndexed { i, name ->
+                val on = i == pick
+                val bg by animateColorAsState(if (on) scheme.primary else Color.Transparent, tween(200), label = "tab")
+                Surface(
+                    onClick = { onPick(i) },
+                    shape = RoundedCornerShape(20.dp),
+                    color = bg,
+                    contentColor = if (on) scheme.onPrimary else scheme.onSurface,
+                    modifier = Modifier.weight(1f).height(48.dp).semantics { selected = on },
+                ) {
+                    Box(contentAlignment = Alignment.Center) { Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+                }
+            }
+        }
 
-        Spacer(Modifier.height(16.dp))
+        // Re-read the switches after coming back or closing a pill's editor.
+        androidx.compose.runtime.key(resumeTick, refresh, pick) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (pick) {
+                    0 -> {
+                        EventRow(
+                            Icons.Rounded.Notifications, Tiles.orange, "Notifications", "When a message or alert comes in",
+                            Prefs.NOTIFICATIONS, onOpen = { open(Page.NOTIFICATIONS) },
+                        )
+                        LivePage()
+                    }
+                    1 -> AlertsPage()
+                    else -> IslandList(open)
+                }
+            }
+        }
+    }
+}
+
+/** The Island tab: the bigger settings pages, how it rests, and buttons to try it. */
+@Composable
+private fun IslandList(open: (Page) -> Unit) {
+    PageRow(Page.MUSIC, Tiles.pink, "Waveform, player, lyrics, gestures", open)
+    PageRow(Page.NOTIFICATIONS, Tiles.orange, Page.NOTIFICATIONS.subtitle, open)
+    PageRow(Page.BATTERY, Tiles.green, Page.BATTERY.subtitle, open)
+    EventRow(Page.WEATHER.icon, Tiles.yellow, Page.WEATHER.title, Page.WEATHER.subtitle, Prefs.WEATHER_ON, onOpen = { open(Page.WEATHER) })
+    GroupLabel("When it's resting")
+    EventRow(Page.RESTING.icon, Tiles.lilac, "Island pet", "A tiny friend lives on it", Prefs.PET, onOpen = { open(Page.RESTING) })
+    EventRow(Icons.Rounded.SwipeDown, Tiles.sky, "Quick toggles", "Swipe down on the island", Prefs.TOGGLES_DRAWER, onOpen = { open(Page.RESTING) })
+    PageRow(Page.RESTING, Tiles.mint, "What it shows beside the camera", open)
+    GroupLabel("Try it")
+    TryRow()
+}
+
+/** A card like [EventRow] that only opens a page. */
+@Composable
+private fun PageRow(page: Page, tile: Color, desc: String, open: (Page) -> Unit) {
+    Surface(onClick = { open(page) }, shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(46.dp).background(tile, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                Icon(page.icon, contentDescription = null, tint = Color(0xFF1C1B22), modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(page.title, style = MaterialTheme.typography.titleMedium)
+                Text(desc, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

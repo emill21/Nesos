@@ -72,6 +72,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -226,7 +227,9 @@ fun NesosApp(resumeTick: Int) {
     item?.let { lastItem = it }
     // Goes up when the customizer closes, so Home shows any switch changed in there.
     var closes by remember { mutableIntStateOf(0) }
-    // What's picked along the top of Home.
+    // Home's open tab and scroll spot, kept here so coming back from a page lands where you were.
+    val homeScroll = androidx.compose.foundation.rememberScrollState()
+    val homeScope = androidx.compose.runtime.rememberCoroutineScope()
     var homePick by rememberSaveable { mutableIntStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(item) { if (item == null) closes++ }
     BackHandler(enabled = page != Page.HOME) { page = Page.HOME }
@@ -261,7 +264,14 @@ fun NesosApp(resumeTick: Int) {
                 ) { t ->
                     androidx.compose.runtime.key(resetKey) {
                         when (t) {
-                            Tab.HOME -> HomeTab(pad, resumeTick, closes, homePick, onPick = { homePick = it }, open = { page = it })
+                            Tab.HOME -> HomeTab(
+                                pad, resumeTick, closes, homePick,
+                                onPick = {
+                                    homePick = it
+                                    homeScope.launch { homeScroll.scrollTo(0) }
+                                },
+                                scroll = homeScroll, open = { page = it }, goTab = { tab = it },
+                            )
                             Tab.CUSTOMISE -> CustomiseTab(pad) { page = it }
                             Tab.NOTES -> NotesTab(pad, resumeTick)
                             Tab.SETTINGS -> GroupTab(pad, "Settings", "How the island looks and works. What it shows is on Home. Search finds everything.", settingsGroups) { page = it }

@@ -64,7 +64,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.sin
 
-// The app's Material 3 Expressive pieces: shaped icons, wavy progress, connected buttons,
+// The app's Material 3 Expressive pieces: shaped icons, wavy progress,
 // segmented lists and the floating bottom bar.
 
 /** One of the island's own icon shapes (cookie, clover, sunny…) as a Compose shape. */
@@ -191,40 +191,6 @@ fun WavyProgress(
     }
 }
 
-/** Buttons joined into one strip; the picked one turns into a full pill. */
-@Composable
-fun ConnectedButtons(options: List<Pair<String, ImageVector?>>, selected: Int, modifier: Modifier = Modifier, height: Dp = 48.dp, onPick: (Int) -> Unit) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        options.forEachIndexed { i, (name, icon) ->
-            ConnectedButton(name, icon, i == selected, i == 0, i == options.size - 1, height) { onPick(i) }
-        }
-    }
-}
-
-@Composable
-private fun RowScope.ConnectedButton(name: String, icon: ImageVector?, on: Boolean, first: Boolean, last: Boolean, height: Dp, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    val start by animateDpAsState(if (on || first) height / 2 else 8.dp, spring(stiffness = 500f), label = "start")
-    val end by animateDpAsState(if (on || last) height / 2 else 8.dp, spring(stiffness = 500f), label = "end")
-    val bg by animateColorAsState(if (on) scheme.primary else scheme.surfaceContainerHighest, label = "bg")
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end),
-        color = bg,
-        contentColor = if (on) scheme.onPrimary else scheme.onSurface,
-        modifier = Modifier.weight(1f).heightIn(min = height).semantics { this.selected = on },
-    ) {
-        Row(
-            Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(19.dp))
-            Text(name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
 /** How much room tab content leaves at the bottom so the floating bar never covers the last item. */
 val FloatingBarSpace = 104.dp
 
@@ -234,8 +200,8 @@ fun FloatingBar(tabs: List<Tab>, selected: Tab, modifier: Modifier = Modifier, o
     val scheme = MaterialTheme.colorScheme
     Surface(
         shape = RoundedCornerShape(34.dp),
-        color = scheme.primaryContainer,
-        contentColor = scheme.onPrimaryContainer,
+        color = scheme.surfaceContainerHighest,
+        contentColor = scheme.onSurface,
         shadowElevation = 8.dp,
         modifier = modifier.navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 14.dp).widthIn(max = 420.dp).height(68.dp),
     ) {
@@ -247,7 +213,7 @@ fun FloatingBar(tabs: List<Tab>, selected: Tab, modifier: Modifier = Modifier, o
                     onClick = { onPick(t) },
                     shape = RoundedCornerShape(27.dp),
                     color = bg,
-                    contentColor = if (on) scheme.onPrimary else scheme.onPrimaryContainer,
+                    contentColor = if (on) scheme.onPrimary else scheme.onSurface,
                     modifier = Modifier.height(54.dp).semantics {
                         this.selected = on
                         if (!on) contentDescription = t.label
@@ -272,45 +238,3 @@ fun FloatingBar(tabs: List<Tab>, selected: Tab, modifier: Modifier = Modifier, o
     }
 }
 
-/** A mountain scene in the colors of the phone's wallpaper, behind the customizer's preview. */
-@Composable
-fun WallpaperScene(night: Boolean, modifier: Modifier = Modifier) {
-    val primary = MaterialTheme.colorScheme.primary
-    val hsv = FloatArray(3)
-    android.graphics.Color.colorToHSV(primary.toArgb(), hsv)
-    // A gray wallpaper stays gray; otherwise keep the hue and set the depth ourselves.
-    val k = if (hsv[1] < 0.08f) 0.15f else 1f
-    fun c(s: Float, v: Float) = Color(android.graphics.Color.HSVToColor(floatArrayOf(hsv[0], s * k, v)))
-    val sky = if (night) c(0.75f, 0.44f) else c(0.22f, 0.96f)
-    val far = if (night) c(0.55f, 0.68f) else c(0.40f, 0.84f)
-    val near = if (night) c(0.76f, 0.32f) else c(0.55f, 0.62f)
-    val snow = if (night) c(0.10f, 1f) else Color.White
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        fun ridge(col: Color, vararg pts: Float) {
-            val p = Path()
-            p.moveTo(0f, h)
-            for (i in pts.indices step 2) p.lineTo(w * pts[i], h * pts[i + 1])
-            p.lineTo(w, h)
-            p.close()
-            drawPath(p, col)
-        }
-        drawRect(sky)
-        if (night) {
-            val stars = floatArrayOf(.08f, .30f, .17f, .16f, .42f, .10f, .62f, .24f, .80f, .14f, .93f, .32f)
-            for (i in stars.indices step 2) drawCircle(snow, 1.2.dp.toPx(), Offset(w * stars[i], h * stars[i + 1]))
-        }
-        ridge(far, 0f, .74f, .20f, .50f, .34f, .62f, .57f, .38f, .78f, .58f, 1f, .46f)
-        val cap = Path()
-        cap.moveTo(w * .57f, h * .38f)
-        cap.lineTo(w * .64f, h * .447f)
-        cap.lineTo(w * .595f, h * .485f)
-        cap.lineTo(w * .56f, h * .45f)
-        cap.lineTo(w * .52f, h * .495f)
-        cap.lineTo(w * .487f, h * .467f)
-        cap.close()
-        drawPath(cap, snow)
-        ridge(near, 0f, .86f, .26f, .70f, .52f, .82f, .80f, .68f, 1f, .78f)
-    }
-}

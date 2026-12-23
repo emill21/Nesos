@@ -386,7 +386,7 @@ private fun ScanReadout() {
 }
 
 @Composable
-private fun TryRow() {
+fun TryRow() {
     val ready = IslandService.instance != null
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
         FilledTonalButton(enabled = ready, onClick = { IslandService.instance?.demoNotification() }) { Text("Try notification") }
@@ -537,7 +537,7 @@ private fun NotificationsPage() {
 // ---------------------------------------------------------------- Live activities
 
 @Composable
-private fun LivePage() {
+fun LivePage() {
     Hint(
         "Ongoing things stay on the island until they end. Tap a row to change its color, icon and animation.",
         Modifier.padding(horizontal = 8.dp),
@@ -859,7 +859,7 @@ private fun StatGrid(items: List<Pair<String, String>>) {
 // ---------------------------------------------------------------- Events
 
 @Composable
-private fun AlertsPage() {
+fun AlertsPage() {
     val ctx = LocalContext.current
     val btLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     Hint(
