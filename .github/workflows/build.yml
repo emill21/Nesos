@@ -1,15 +1,9 @@
-name: Build APK
-
+name: Render check
 on:
   push:
-    branches: [main, redesign]
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
+    branches: [render-check]
 jobs:
-  build:
+  render:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,25 +14,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
-      - name: Build
-        run: gradle assembleRelease --no-daemon --stacktrace
-      - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk Nesos.apk
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Nesos
-          path: Nesos.apk
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          if [ "${{ github.ref_name }}" = "main" ]; then
-            gh release create "v1.0.${{ github.run_number }}" Nesos.apk \
-              --title "Nesos build ${{ github.run_number }}" \
-              --notes "Automatic build from ${{ github.sha }}. Download Nesos.apk below and install it on your phone."
-          else
-            gh release create "${{ github.ref_name }}-${{ github.run_number }}" Nesos.apk --prerelease \
-              --target "${{ github.sha }}" \
-              --title "Nesos ${{ github.ref_name }} test build ${{ github.run_number }}" \
-              --notes "Test build from the ${{ github.ref_name }} branch (${{ github.sha }}). Download Nesos.apk below and install it over your current Nesos."
-          fi
+      - run: gradle testDebugUnitTest --no-daemon -Proborazzi.test.record=true || (cat app/build/test-results/testDebugUnitTest/*.xml | grep -v "^IMG" | head -150; true)
+      - run: |
+          sudo apt-get install -y -q imagemagick >/dev/null 2>&1 || true
+          for f in app/out/*.png; do n=$(basename $f .png); convert "$f" -quality 82 /tmp/$n.jpg; echo "IMGSTART $n"; base64 -w 3000 /tmp/$n.jpg | sed 's/^/IMG /'; echo "IMGEND $n"; done
