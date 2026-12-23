@@ -29,6 +29,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Animation
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Info
@@ -95,7 +98,7 @@ class MainActivity : ComponentActivity() {
                 onDispose { sp.unregisterOnSharedPreferenceChangeListener(listener) }
             }
             NesosTheme(themeTick) {
-                NesosApp(resumeTick)
+                NesosApp(resumeTick, Page.entries.firstOrNull { it.name == intent.getStringExtra("page") } ?: Page.HOME)
             }
         }
     }
@@ -196,6 +199,9 @@ enum class Page(val title: String, val subtitle: String, val icon: ImageVector, 
     PHONE("Privacy", "Camera & mic dots, timer chip", Icons.Rounded.Videocam, Color(0xFF5E9CF2)),
     BEHAVIOUR("Behavior", "When to hide, screen time, haptics", Icons.Rounded.Tune, Color(0xFF7C8796)),
     GESTURES("Gestures", "Double-tap, long-press, swipes", Icons.Rounded.TouchApp, Color(0xFF4FA3E8)),
+    MODES("Automatic modes", "Change by time, place or app", Icons.Rounded.Schedule, Color(0xFF9A8CF5)),
+    DOCK("App dock & calculator", "Your apps and a calculator in the island", Icons.Rounded.Apps, Color(0xFF3FB6A8)),
+    BUILDER("Animation builder", "Make your own, then use it anywhere", Icons.Rounded.Animation, Color(0xFFE2739F)),
     ABOUT("About & help", "Permissions, app theme, reset", Icons.Rounded.Info, Color(0xFF8E8E93)),
 }
 
@@ -207,7 +213,7 @@ enum class Tab(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-fun NesosApp(resumeTick: Int) {
+fun NesosApp(resumeTick: Int, startPage: Page = Page.HOME) {
     val ctx = LocalContext.current
     var onboarded by remember { mutableStateOf(Prefs.bool(ctx, Prefs.ONBOARDED)) }
     if (!onboarded) {
@@ -219,7 +225,7 @@ fun NesosApp(resumeTick: Int) {
     }
 
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
-    var page by rememberSaveable { mutableStateOf(Page.HOME) }
+    var page by rememberSaveable { mutableStateOf(startPage) }
     var resetKey by remember { mutableIntStateOf(0) }
     // An item's own settings page (opened by tapping an event or live activity row).
     var item by rememberSaveable { mutableStateOf<String?>(null) }
@@ -314,9 +320,9 @@ fun NesosApp(resumeTick: Int) {
     }
 }
 
-val islandPages = listOf(Page.APPEARANCE, Page.RESTING, Page.LAYOUT, Page.ANIMATION)
+val islandPages = listOf(Page.APPEARANCE, Page.RESTING, Page.LAYOUT, Page.ANIMATION, Page.BUILDER)
 val featurePages = listOf(Page.MUSIC, Page.NOTIFICATIONS, Page.LIVE, Page.ALERTS, Page.BATTERY, Page.WEATHER)
-val settingsPages = listOf(Page.GESTURES, Page.BEHAVIOUR, Page.PHONE, Page.ABOUT)
+val settingsPages = listOf(Page.MODES, Page.DOCK, Page.GESTURES, Page.BEHAVIOUR, Page.PHONE, Page.ABOUT)
 
 /** Pages for the Settings tab. What the island shows ([featurePages]) lives on Home; search still finds it. */
 val settingsGroups = listOf(

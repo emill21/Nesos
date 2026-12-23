@@ -375,7 +375,7 @@ fun ActionRow(title: String, desc: String?, actionLabel: String, onClick: () -> 
     }
 }
 
-private class AppEntry(val pkg: String, val label: String, val icon: ImageBitmap?)
+class AppEntry(val pkg: String, val label: String, val icon: ImageBitmap?)
 
 private fun loadApps(ctx: Context): List<AppEntry> {
     val pm = ctx.packageManager
@@ -406,6 +406,16 @@ private fun loadApps(ctx: Context): List<AppEntry> {
 fun AppPicker(title: String, key: String, onDone: () -> Unit) {
     val ctx = LocalContext.current
     var chosen by remember { mutableStateOf(Prefs.set(ctx, key)) }
+    AppChooser(title, chosen, { pkg, on ->
+        chosen = if (on) chosen + pkg else chosen - pkg
+        Prefs.setSet(ctx, key, chosen)
+    }, onDone)
+}
+
+/** Dialog listing installed apps with checkboxes. [onChange] gets each app as it's ticked or unticked. */
+@Composable
+fun AppChooser(title: String, chosen: Set<String>, onChange: (String, Boolean) -> Unit, onDone: () -> Unit) {
+    val ctx = LocalContext.current
     val apps by produceState<List<AppEntry>?>(initialValue = null) {
         value = withContext(Dispatchers.Default) { loadApps(ctx) }
     }
@@ -422,10 +432,7 @@ fun AppPicker(title: String, key: String, onDone: () -> Unit) {
                 LazyColumn(Modifier.heightIn(max = 460.dp)) {
                     items(list, key = { it.pkg }) { app ->
                         val on = app.pkg in chosen
-                        val toggle = {
-                            chosen = if (on) chosen - app.pkg else chosen + app.pkg
-                            Prefs.setSet(ctx, key, chosen)
-                        }
+                        val toggle = { onChange(app.pkg, !on) }
                         Row(
                             Modifier
                                 .fillMaxWidth()

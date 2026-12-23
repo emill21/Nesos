@@ -28,74 +28,60 @@ class RenderTest {
     private val lab = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 22f }
     private fun save(b: Bitmap, n: String) { File("out").mkdirs(); File("out/$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
 
-    @Test fun effects() {
-        val kinds = listOf(
-            "tonal", "filled", "plain", "ring", "disc", "battery_o", "text", "textplain", "app",
-        )
-        val app = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).also { Canvas(it).apply { drawColor(0xFF1B6EF3.toInt()); drawCircle(48f, 48f, 26f, Paint().apply { color = Color.WHITE }) } }
-        val b = Bitmap.createBitmap(1300, IconFx.all.size * 104, Bitmap.Config.ARGB_8888)
-        val c = Canvas(b); c.drawColor(Color.BLACK)
-        IconFx.all.forEachIndexed { i, (fx, name) ->
-            val cy = i * 104f + 52f
-            c.drawText(name, 10f, cy + 8, lab)
-            kinds.forEachIndexed { k, kd ->
-                val s = SideSpec().apply {
-                    color = 0xFF86DE8A.toInt(); effect = fx; glyph = "bolt"; level = 60; iconStyle = if (kd == "filled") "filled" else if (kd in setOf("plain", "textplain")) "plain" else "tonal"
-                    kind = when (kd) { "tonal", "filled", "plain" -> "glyph"; "text", "textplain" -> "text"; else -> kd }
-                    text = "50%"; textBg = kd == "text"; this.app = app
-                }
-                SideArt.draw(c, s, 180f + k * 122f, cy, 34f * d, d, tp, 13f * d, 1f, 100_730L)
-            }
-        }
-        save(b, "effects")
-    }
 
-    @Test fun entries() {
-        val n = EntryArt.all.size
-        val b = Bitmap.createBitmap(4 * 400, n * 230 / 2 + 230, Bitmap.Config.ARGB_8888)
-        val c = Canvas(b); c.drawColor(0xFF1B2A44.toInt())
-        EntryArt.all.forEachIndexed { i, (st, name) ->
-            val row = i / 2; val x0 = (i % 2) * 800f
-            listOf(0.3f, 0.6f).forEachIndexed { k, p ->
-                val cx = x0 + 230f + k * 370f; val cy = row * 230f + 115f
-                val r = RectF(cx - 130, cy - 45, cx + 130, cy + 45)
-                EntryArt.draw(c, st, r, 45f, 0xFF86DE8A.toInt(), p, 1f, 2.4f, 5000L + (p * 900).toLong())
-                c.drawRoundRect(r, 45f, 45f, Paint().apply { color = Color.BLACK })
-                if (k == 0) c.drawText(name, cx - 70, cy + 8, lab)
-            }
-        }
-        save(b, "entries")
-    }
-
-    @Test fun icons() {
-        IconLibrary.start(RuntimeEnvironment.getApplication())
-        val all = IconLibrary.entries
-        println("LIB " + all.size + " " + IconLibrary.categories)
-        val pick = all.filterIndexed { i, _ -> i % 20 == 0 }
-        val b = Bitmap.createBitmap(1300, (pick.size / 24 + 1) * 54, Bitmap.Config.ARGB_8888)
-        val c = Canvas(b); c.drawColor(Color.BLACK)
-        pick.forEachIndexed { i, e -> Glyphs.draw(c, e.key, (i % 24) * 54f + 5, (i / 24) * 54f + 27, 44f, Color.WHITE) }
-        save(b, "icons")
-        val bad = all.filter { runCatching { Glyphs.draw(c, it.key, 0f, 0f, 24f, 0) }.isFailure }
-        println("BAD " + bad.map { it.key })
-    }
-
-    private fun shot(n: String, key: String, layout: String) {
+    private fun page(n: String, h: String = "", body: @androidx.compose.runtime.Composable () -> Unit) {
         val app = RuntimeEnvironment.getApplication()
-        IconLibrary.start(app); IconLibrary.entries.size
-        Prefs.setStr(app, Prefs.EDITOR_LAYOUT, layout)
+        IconLibrary.start(app); PicStore.start(app)
+        if (h.isNotEmpty()) RuntimeEnvironment.setQualifiers(h)
         rule.mainClock.autoAdvance = false
-        rule.setContent { NesosTheme { ItemScreen(key) {} } }
-        repeat(60) { rule.mainClock.advanceTimeBy(50) }
+        rule.setContent { NesosTheme { androidx.compose.material3.Surface(modifier = androidx.compose.ui.Modifier) { body() } } }
+        repeat(60) { rule.mainClock.advanceTimeBy(50); Thread.sleep(8); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
         rule.onRoot().captureRoboImage("out/$n.png")
     }
+    private val pad = androidx.compose.foundation.layout.PaddingValues()
+    private val app get() = RuntimeEnvironment.getApplication()
 
-    @Test fun editorTabs() = shot("editor_tabs", Prefs.LIVE_PROGRESS, "tabs")
-    @Test fun editorMedia() = shot("editor_both", Prefs.MEDIA, "both")
-    @Test fun tutorial() {
-        rule.mainClock.autoAdvance = false
-        rule.setContent { NesosTheme { Onboarding(0) {} } }
-        repeat(20) { rule.mainClock.advanceTimeBy(50) }
-        rule.onRoot().captureRoboImage("out/tutorial.png")
+    @Test fun builder() {
+        Mixes.put(app, Mix("a", "Launch", CustomMotion(0, 30, 90, 40, true, "spring").toString(), 1.2f, "sparkle", "comet"))
+        page("builder", "w393dp-h1900dp-night-xhdpi") { SettingsPage(Page.BUILDER, pad, 0) {} }
+    }
+    @Test fun modes() {
+        Modes.save(app, listOf(Mode("1", "Night", changes = mapOf("notifs" to "off")), Mode("2", "Work", trigger = "place", lat = 1.0, lon = 2.0, place = "123 Main St", changes = mapOf("words" to "off")), Mode("3", "Gaming", on = false, trigger = "app", apps = setOf("a.b", "c.d"))))
+        page("modes") { SettingsPage(Page.MODES, pad, 0) {} }
+    }
+    @Test fun dock() { Dock.save(app, listOf(app.packageName)); page("dock") { SettingsPage(Page.DOCK, pad, 0) {} } }
+    @Test fun drawerDock() { Dock.save(app, listOf(app.packageName)); page("drawer_dock") { TogglesCard(null, "dock") {} } }
+    @Test fun drawerCalc() { Prefs.setStr(app, Prefs.CALC_LAST, "1250×(3+4)−10%"); page("drawer_calc") { TogglesCard(null, "calc") {} } }
+    @Test fun drawerToggles() { page("drawer_toggles") { TogglesCard(null, "toggles") {} } }
+    @Test fun picture() {
+        PicStore.start(app)
+        val b = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888); Canvas(b).apply { drawColor(0xFFFF7A59.toInt()); drawCircle(150f, 100f, 60f, Paint().apply { color = Color.YELLOW }) }
+        val f = File(app.cacheDir, "x.png"); f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val id = PicStore.add(app, android.net.Uri.fromFile(f)); println("PIC $id")
+        if (id != null) ItemStyles.set(app, Prefs.EV_BT_ON, "L_variant", PicStore.PREFIX + id)
+        page("picture", "w393dp-h1100dp-night-xhdpi") { ItemScreen(Prefs.EV_BT_ON) {} }
+    }
+
+    @Test fun calc() {
+        fun t(s: String, want: String?) { val g = Calc.eval(s)?.let { Calc.show(it) }; println((if (g == want) "OK  " else "WRONG ") + s + " = " + g + " want " + want) }
+        t("0.1+0.2", "0.3"); t("50−10%", "45"); t("200+15%", "230"); t("200×15%", "30"); t("2+3×4", "14"); t("(2+3)×4", "20"); t("2(3+1)", "8")
+        t("−5+3", "−2"); t("6×−2", "−12"); t("10÷4", "2.5"); t("10÷3", "3.33333333333"); t("1000000×3", "3,000,000"); t("12+", "12"); t("(4+5", "9"); t("5+(", "5"); t("", null); t("7", "7"); t("100−10%−10%", "81"); t("99999999999×99999999999", "9.9999999998e21"); t("(50+10%)×2", "110")
+        println("DIV " + runCatching { Calc.eval("5÷0") }.exceptionOrNull())
+        var x = ""; for (k in listOf("5", "+", "×", "3", ".", ".", "2", "( )", "4", "+", "1", "( )", "%", "2")) x = Calc.press(x, k)
+        println("PRESS $x = " + Calc.eval(x))
+    }
+    @Test fun times() {
+        fun t(n: String, a: Boolean, w: Boolean) = println((if (a == w) "OK  " else "WRONG ") + n)
+        val wk = (1..5).toSet()
+        t("fri 11pm", Modes.timeFits(1320, 420, wk, 5, 1380), true); t("sat 3am from fri", Modes.timeFits(1320, 420, wk, 6, 180), true)
+        t("sun 3am", Modes.timeFits(1320, 420, wk, 7, 180), false); t("mon 3am", Modes.timeFits(1320, 420, wk, 1, 180), false); t("sat 11pm", Modes.timeFits(1320, 420, wk, 6, 1380), false)
+        t("day end", Modes.timeFits(540, 1020, wk, 1, 1020), false); t("day start", Modes.timeFits(540, 1020, wk, 1, 540), true)
+        val m = listOf(Mode("1", "N", days = wk, lat = 1.5, lon = -2.5, apps = setOf("a"), changes = mapOf("skin" to "neon", "events" to "off")), Mode("2", "B", changes = mapOf("skin" to "glass", "pet" to "on")))
+        t("round trip", Modes.parse(Modes.write(m)) == m, true)
+        val o = Modes.overrides(m); t("top wins", o[Prefs.SKIN] == "neon" && o[Prefs.PET] == true && o[Prefs.EV_WIFI_ON] == false, true)
+        Prefs.overrides = o
+        val svc = org.robolectric.Robolectric.buildService(VoiceNoteService::class.java).get()
+        t("app sees saved", Prefs.str(app, Prefs.SKIN) == "classic", true); t("service sees mode", Prefs.str(svc, Prefs.SKIN) == "neon" && !Prefs.bool(svc, Prefs.EV_WIFI_ON), true); Prefs.overrides = emptyMap()
+        t("custom motion", CustomMotion.parse(CustomMotion(-5, 3, 90, 40, false, "over").toString()) == CustomMotion(-5, 3, 90, 40, false, "over"), true)
     }
 }

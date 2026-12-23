@@ -9,6 +9,7 @@ class NesosApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         IconLibrary.start(this)
+        PicStore.start(this)
     }
 }
 

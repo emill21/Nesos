@@ -174,7 +174,16 @@ object Prefs {
     const val TOGGLES_DRAWER = "toggles_drawer"
     const val DOUBLE_TAP = "double_tap"           // none | playpause | torch | note
 
+    const val DRAWER_FIRST = "drawer_first"       // toggles | dock | calc | last
+    const val DRAWER_LAST = "drawer_last"
+    const val DOCK_APPS = "dock_apps"             // package names in order, one per line
+    const val CALC_LAST = "calc_last"
+    const val MIXES = "mixes"                     // saved animations, see Mixes
+    const val MODES = "modes"                     // automatic modes, see Modes
+    const val MODE_PILL = "mode_pill"
+
     val boolDefaults = mapOf(
+        MODE_PILL to true,
         ENABLED to true, GLOW to false, BUBBLE to true, DROP_CARDS to true, GOO to true, CARD_SHADOW to true,
         PLAYER_VOLUME to true, PLAYER_QUEUE to true, AUDIO_REACTIVE to true,
         AVOID_ICONS to true,
@@ -211,6 +220,7 @@ object Prefs {
     )
 
     val stringDefaults = mapOf(
+        DRAWER_FIRST to "toggles", DRAWER_LAST to "toggles",
         OUTLINE to "none", ISLAND_COLOR to "black", FONT to "default", BUBBLE_SIDE to "auto", TWO_MODE to "split", ACCENT to "auto", IDLE_SHOWS to "nothing",
         APP_THEME to "system", SKIN to "classic", COUNTDOWN_LABEL to "Countdown", COUNTDOWN_AT to "0", WEATHER_LAT to "", WEATHER_LON to "", WEATHER_PLACE to "", APP_COLORS to "wallpaper", PLAYER_BG to "blur", PLAYER_STYLE to "classic", PILL_RIGHT to "wave",
         ANIM_STYLE to "smooth", CONTENT_ANIM to "fade",
@@ -221,9 +231,22 @@ object Prefs {
 
     fun sp(c: Context): SharedPreferences = c.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    fun bool(c: Context, key: String): Boolean = sp(c).getBoolean(key, boolDefaults[key] ?: false)
+    /**
+     * What the active modes change right now. Only the running services see these; the settings
+     * screens keep showing what you saved.
+     */
+    @Volatile var overrides: Map<String, Any> = emptyMap()
+    @Volatile var overrideMix: Mix? = null
+
+    /** Set while many settings are saved at once, so the island refreshes once and not for each. */
+    @Volatile var quiet = false
+
+    private inline fun <reified T> over(c: Context, key: String): T? =
+        if (c is android.app.Service && overrides.isNotEmpty()) overrides[key] as? T else null
+
+    fun bool(c: Context, key: String): Boolean = over<Boolean>(c, key) ?: sp(c).getBoolean(key, boolDefaults[key] ?: false)
     fun float(c: Context, key: String): Float = sp(c).getFloat(key, floatDefaults[key] ?: 0f)
-    fun str(c: Context, key: String): String = sp(c).getString(key, stringDefaults[key] ?: "") ?: ""
+    fun str(c: Context, key: String): String = over<String>(c, key) ?: sp(c).getString(key, stringDefaults[key] ?: "") ?: ""
     fun set(c: Context, key: String): Set<String> = sp(c).getStringSet(key, emptySet())?.toSet() ?: emptySet()
 
     fun setBool(c: Context, key: String, v: Boolean) = sp(c).edit().putBoolean(key, v).apply()

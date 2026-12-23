@@ -305,10 +305,11 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
         override fun toggleTorch() = this@IslandService.toggleTorch()
 
-        override fun openToggles() {
+        override fun openToggles(tab: String) {
             try {
                 startActivity(
                     Intent(this@IslandService, TogglesActivity::class.java)
+                        .putExtra("tab", tab)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
                 )
             } catch (_: Exception) {
@@ -676,6 +677,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     restartScreenTime()
                     startSpeed()
                     updateLock()
+                    modes?.wake()
                 }
                 Intent.ACTION_USER_PRESENT -> updateLock()
             }
@@ -819,6 +821,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (pkg == packageName || pkg == "android" || pkg in imePackages) return
             onForegroundApp(pkg)
+            modes?.check()
             view?.setForegroundHidden(pkg in Prefs.set(this, Prefs.HIDDEN_IN_APPS))
             requestScan()
         } else if (e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
@@ -960,6 +963,8 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         updateLock()
         main.postDelayed(periodicScan, 500L)
         main.postDelayed(screenTimeLoop, 30_000L)
+        modes = ModeEngine(this, { fgPkg }) { started -> modesChanged(started) }
+        main.post(modeLoop)
     }
 
     private fun currentLevel(): Int {
@@ -991,7 +996,44 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         updateGeometry()
     }
 
+    private var modes: ModeEngine? = null
+    private val modeLoop = object : Runnable {
+        override fun run() {
+            modes?.check()
+            main.postDelayed(this, 20_000L)
+        }
+    }
+
+    /** The automatic modes that are on right now. */
+    fun activeModes(): Set<String> = modes?.active?.map { it.id }?.toSet() ?: emptySet()
+
+    private fun modesChanged(started: List<Mode>) {
+        refresh()
+        val m = started.firstOrNull() ?: return
+        if (!Prefs.bool(this, Prefs.MODE_PILL)) return
+        val glyph = when (m.trigger) {
+            "place" -> "m-map-marker"
+            "app" -> "m-apps"
+            else -> "m-clock"
+        }
+        view?.showAlert(AlertInfo(AlertKind.NOTE, m.name, "On", 0xFFB9B4FF.toInt(), glyph = glyph))
+    }
+
+    /** Settings changed in bulk: read them all again. */
+    fun refresh() {
+        view?.prefsChanged()
+        updateAudio()
+        requestScan()
+    }
+
+    fun redraw() {
+        view?.invalidate()
+    }
+
     override fun onSharedPreferenceChanged(sp: SharedPreferences?, key: String?) {
+        if (Prefs.quiet) return
+        if (key == Prefs.MODES || key == Prefs.MIXES) modes?.reload()
+        if (key == Prefs.CALC_LAST || key == Prefs.DRAWER_LAST) return
         view?.prefsChanged()
         updateAudio()
         when (key) {
@@ -1078,6 +1120,8 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private fun cleanup() {
         if (instance === this) instance = null
         main.removeCallbacksAndMessages(null)
+        modes?.stop()
+        modes = null
         events?.stop()
         events = null
         Prefs.sp(this).unregisterOnSharedPreferenceChangeListener(this)

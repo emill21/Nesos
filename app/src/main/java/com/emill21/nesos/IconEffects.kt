@@ -404,10 +404,15 @@ object Motions {
         "glitch" to "Glitch",
     )
 
-    fun label(key: String?) = all.firstOrNull { it.first == (key ?: "motion") }?.second ?: "Slide"
+    fun label(key: String?) = if (key != null && CustomMotion.isCustom(key)) "Your own"
+        else all.firstOrNull { it.first == (key ?: "motion") }?.second ?: "Slide"
+
+    private val mine = HashMap<String, CustomMotion?>()
 
     /** How long one takes at normal speed. The springy ones need room to settle. */
-    fun ms(kind: String) = when (kind) {
+    fun ms(kind: String) = if (CustomMotion.isCustom(kind)) {
+        if (kind.endsWith(",smooth")) 480f else 760f
+    } else when (kind) {
         "pop", "bounce", "elastic", "swing", "jelly", "shake", "glitch", "blink" -> 720f
         "spin", "roll", "flip", "fold", "wipe", "iris" -> 540f
         else -> 420f
@@ -441,6 +446,22 @@ object Motions {
         if (p >= 1f) return 1f
         val e = 1f - (1f - p) * (1f - p) * (1f - p)
         val dir = if (right) -1f else 1f
+        if (CustomMotion.isCustom(kind)) {
+            val m = mine.getOrPut(kind) { CustomMotion.parse(kind) } ?: return e
+            val left = 1f - when (m.curve) {
+                "spring" -> spring(p)
+                "bounce" -> dropBounce(p)
+                "over" -> back(p)
+                else -> e
+            }
+            c.translate(dir * m.x * d * left, m.y * d * left)
+            // Words are too wide to turn far inside the island.
+            val turn = if (w > h * 1.4f) m.turn.coerceIn(-14, 14) else m.turn
+            if (turn != 0) c.rotate(dir * turn * left, cx, cy)
+            val size = max(0.01f, 1f + (m.size / 100f - 1f) * left)
+            if (m.size != 100) c.scale(size, size, cx, cy)
+            return if (m.fade) min(1f, p * 1.6f) else 1f
+        }
         val quick = min(1f, p * 3f)
         when (kind) {
             "glide" -> c.translate(-dir * (1f - e) * 16f * d, 0f)
@@ -513,6 +534,33 @@ object Motions {
             else -> c.translate(dir * (1f - e) * 10f * d, 0f) // slide
         }
         return e
+    }
+}
+
+/** A motion made in the animation builder: where content starts from, and how it settles. */
+data class CustomMotion(
+    /** Where it starts, in dp: plus is from the camera, minus from the edge. */
+    val x: Int = 10,
+    /** Plus is from below, minus from above. */
+    val y: Int = 0,
+    val turn: Int = 0,
+    /** Starting size in percent. */
+    val size: Int = 100,
+    val fade: Boolean = true,
+    /** smooth | spring | bounce | over */
+    val curve: String = "smooth",
+) {
+    override fun toString() = "$PRE$x,$y,$turn,$size,${if (fade) 1 else 0},$curve"
+
+    companion object {
+        private const val PRE = "custom:"
+        fun isCustom(kind: String) = kind.startsWith(PRE)
+        fun parse(kind: String): CustomMotion? = try {
+            val f = kind.removePrefix(PRE).split(',')
+            CustomMotion(f[0].toInt(), f[1].toInt(), f[2].toInt(), f[3].toInt(), f[4] == "1", f[5])
+        } catch (_: Exception) {
+            null
+        }
     }
 }
 

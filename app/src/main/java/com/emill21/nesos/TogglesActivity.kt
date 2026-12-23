@@ -112,7 +112,9 @@ class TogglesActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 34) overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
         overridePendingTransition(0, 0)
         val geo = IslandService.instance?.noteGeometry()
-        setContent { NesosTheme { TogglesCard(geo) { finish() } } }
+        val asked = intent.getStringExtra("tab").orEmpty().ifEmpty { Prefs.str(this, Prefs.DRAWER_FIRST) }
+        val tab = if (asked == "last") Prefs.str(this, Prefs.DRAWER_LAST) else asked
+        setContent { NesosTheme { TogglesCard(geo, tab) { finish() } } }
     }
 
     override fun onStop() {
@@ -239,7 +241,7 @@ private val toggles = listOf(
 )
 
 @Composable
-private fun TogglesCard(geo: FloatArray?, onClosed: () -> Unit) {
+internal fun TogglesCard(geo: FloatArray?, startTab: String, onClosed: () -> Unit) {
     val ctx = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -256,6 +258,9 @@ private fun TogglesCard(geo: FloatArray?, onClosed: () -> Unit) {
     var originX by remember { mutableFloatStateOf(0f) }
     var originY by remember { mutableFloatStateOf(0f) }
     var contentH by remember { mutableFloatStateOf(with(density) { 260.dp.toPx() }) }
+    // Moving between panels stretches the drawer instead of snapping it.
+    val tall by androidx.compose.animation.core.animateFloatAsState(contentH, spring(dampingRatio = 0.85f, stiffness = 380f), label = "tall")
+    var tab by remember { mutableStateOf(startTab) }
     val progress = remember { Animatable(0f) }
     var closing by remember { mutableStateOf(false) }
     var gone by remember { mutableStateOf(false) }
@@ -293,7 +298,7 @@ private fun TogglesCard(geo: FloatArray?, onClosed: () -> Unit) {
     val x = lerp(g[0], g[5], pc) - originX
     val y = lerp(g[1], g[6], pc) - originY
     val w = lerp(g[2] - g[0], endW, pc).coerceAtLeast(1f)
-    val h = lerp(g[3] - g[1], contentH, pc).coerceAtLeast(1f)
+    val h = lerp(g[3] - g[1], tall, pc).coerceAtLeast(1f)
     val r = lerp(g[4], g[8], p.coerceIn(0f, 1f))
     val contentAlpha = ((p - 0.45f) / 0.5f).coerceIn(0f, 1f)
     val noRipple = remember { MutableInteractionSource() }
@@ -331,6 +336,9 @@ private fun TogglesCard(geo: FloatArray?, onClosed: () -> Unit) {
                         .padding(horizontal = 12.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    if (tab == "dock") DockPanel { close() }
+                    else if (tab == "calc") CalcPanel()
+                    else {
                     val tap: (Toggle) -> Unit = { t -> if (t.tap(ctx)) close() else tick++ }
                     fun long(t: Toggle): (() -> Unit)? = t.settings?.let { act ->
                         {
@@ -356,6 +364,11 @@ private fun TogglesCard(geo: FloatArray?, onClosed: () -> Unit) {
                         color = Color.White.copy(alpha = 0.4f), fontSize = 11.sp,
                         modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
                     )
+                    }
+                    DrawerTabs(tab) {
+                        tab = it
+                        Prefs.setStr(ctx, Prefs.DRAWER_LAST, it)
+                    }
                 }
             }
         }
