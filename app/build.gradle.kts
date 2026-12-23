@@ -41,7 +41,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
-    testOptions { unitTests { isIncludeAndroidResources = true; all { it.testLogging.showStandardStreams = true; it.maxHeapSize = "3g" } } }
+    testOptions { unitTests { isIncludeAndroidResources = true; all { it.systemProperty("roborazzi.test.record", "true"); it.testLogging.showStandardStreams = true; it.maxHeapSize = "3g" } } }
 }
 
 dependencies {
