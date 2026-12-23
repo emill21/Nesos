@@ -37,6 +37,10 @@ class RenderTest {
         rule.setContent { NesosTheme { androidx.compose.material3.Surface(modifier = androidx.compose.ui.Modifier) { body() } } }
         repeat(80) { rule.mainClock.advanceTimeBy(50); Thread.sleep(25); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
         rule.onRoot().captureRoboImage("out/$n.png")
+        if (n == "picture") {
+            repeat(60) { rule.mainClock.advanceTimeBy(50); Thread.sleep(25); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+            rule.onRoot().captureRoboImage("out/$n.png")
+        }
     }
     private val pad = androidx.compose.foundation.layout.PaddingValues()
     private val app get() = RuntimeEnvironment.getApplication()
@@ -89,6 +93,17 @@ class RenderTest {
         val cut = gif("noise").copyOf(9000); var n = 0; println("GIF cut " + runCatching { Gif(cut).frames { _, _ -> n++ } } + " frames=$n")
         println("GIF junk " + runCatching { Gif(ByteArray(50) { 7 }).frames { _, _ -> } })
     }
+    @Test fun picDraw() {
+        PicStore.start(app)
+        File(File(app.filesDir, "pictures").apply { mkdirs() }, "p5.gif").writeBytes(File("src/test/gifs/ball.gif").readBytes()); waitFor("p5")
+        val b = Bitmap.createBitmap(1100, 480, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(Color.BLACK)
+        listOf("tonal", "filled", "plain").forEachIndexed { r, st -> listOf("none", "glass", "rainbow", "hologram", "fire", "sparkle", "swing").forEachIndexed { k, fx ->
+            val sp = SideSpec().apply { kind = "image"; glyph = "p5"; iconStyle = st; effect = fx; shape = if (k % 2 == 0) "squircle" else "flower"; color = 0xFF86DE8A.toInt() }
+            SideArt.draw(c, sp, 20f + k * 150f, 80f + r * 160f, 50f * d, d, tp, 13f * d, 1f, 100_160L * k)
+        } }
+        save(b, "pic_draw")
+    }
+
     @Test fun calc() {
         fun t(s: String, want: String?) { val g = Calc.eval(s)?.let { Calc.show(it) }; println((if (g == want) "OK  " else "WRONG ") + s + " = " + g + " want " + want) }
         t("0.1+0.2", "0.3"); t("50−10%", "45"); t("200+15%", "230"); t("200×15%", "30"); t("2+3×4", "14"); t("(2+3)×4", "20"); t("2(3+1)", "8")
