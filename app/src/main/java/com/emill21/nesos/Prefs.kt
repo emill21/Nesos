@@ -183,7 +183,10 @@ object Prefs {
     const val MODES = "modes"                     // automatic modes, see Modes
     const val MODE_PILL = "mode_pill"
 
+    const val PROGRESS_DETAILS = "progress_details"
+
     val boolDefaults = mapOf(
+        PROGRESS_DETAILS to true,
         MODE_PILL to true,
         ENABLED to true, GLOW to false, BUBBLE to true, DROP_CARDS to true, GOO to true, CARD_SHADOW to true,
         PLAYER_VOLUME to true, PLAYER_QUEUE to true, AUDIO_REACTIVE to true,

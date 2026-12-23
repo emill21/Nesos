@@ -265,6 +265,10 @@ class NotifListener : NotificationListenerService() {
                 intent = n.contentIntent,
                 frozenMs = frozen,
                 timeUnknown = unknown,
+                detail = if (!wantProgress) "" else listOf(
+                    Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_INFO_TEXT, Notification.EXTRA_TITLE,
+                ).mapNotNull { ex.getCharSequence(it)?.toString()?.trim()?.ifEmpty { null } }.distinct().joinToString("  "),
+                actions = if (wantProgress) actionsOf(n) else emptyList(),
                 item = if (wantTimer) Prefs.LIVE_TIMERS else Prefs.LIVE_PROGRESS,
             )
         )
