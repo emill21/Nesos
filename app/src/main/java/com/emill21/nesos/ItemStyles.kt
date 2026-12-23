@@ -75,7 +75,8 @@ object ItemStyles {
             text = s("${p}_text"),
             stack = s("${p}_stack")?.let { it == "true" },
         )
-        return ItemStyle(left = side("L"), right = side("R"), entry = s("entry"))
+        val st = ItemStyle(left = side("L"), right = side("R"), entry = s("entry"))
+        return if (c is android.app.Service) Prefs.overrideMix?.on(st) ?: st else st
     }
 
     /** Sets one field (like "L_shape" or "entry"); null or "" puts it back to the default. */
@@ -83,6 +84,16 @@ object ItemStyles {
         val e = Prefs.sp(c).edit()
         if (value.isNullOrEmpty()) e.remove(k(id, field)) else e.putString(k(id, field), value)
         e.apply()
+    }
+
+    /** Sets the same [fields] on many items, refreshing the island once at the end. */
+    fun setMany(c: Context, ids: Collection<String>, fields: List<Pair<String, String?>>) {
+        val e = Prefs.sp(c).edit()
+        ids.forEach { id -> fields.forEach { (f, v) -> if (v.isNullOrEmpty()) e.remove(k(id, f)) else e.putString(k(id, f), v) } }
+        Prefs.quiet = true
+        e.apply()
+        Prefs.quiet = false
+        IslandService.instance?.refresh()
     }
 
     fun reset(c: Context, id: String) {

@@ -69,7 +69,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         fun micInUse(): Boolean
         fun openReply(n: NotifInfo, action: NotifAction)
         fun openNote()
-        fun openToggles()
+        /** Opens the drawer on [tab] (toggles, dock or calc), or on the one picked in settings if empty. */
+        fun openToggles(tab: String)
     }
 
     enum class Kind { HIDDEN, IDLE, BATTERY, MEDIA, LIVE, SPLIT, ALERT, NOTIF, PLAYER, BATTERY_INFO, CALL }
@@ -205,6 +206,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                         out.mono = mono
                     } else out.kind = if (glyph.isNotEmpty()) "glyph" else "dot"
                 } else out.kind = "native"
+            }
+            // Your own picture. If it was deleted, the item's usual icon stands in.
+            variant.startsWith(PicStore.PREFIX) -> {
+                val id = variant.substringAfter(':')
+                if (PicStore.exists(id)) {
+                    out.kind = "image"
+                    out.glyph = id
+                } else out.kind = "glyph"
             }
             variant.startsWith("glyph:") || variant.startsWith("ring:") || variant.startsWith("disc:") -> {
                 out.kind = variant.substringBefore(':')
@@ -4344,6 +4353,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 "playpause" -> host.media()?.playPause()
                 "torch" -> host.toggleTorch()
                 "note" -> host.openNote()
+                "toggles", "dock", "calc" -> host.openToggles(doubleTap)
             }
             ripple()
             buzz()
@@ -4385,6 +4395,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 else -> when (longPress) {
                     "settings" -> host.openSettings()
                     "note" -> host.openNote()
+                    "toggles", "dock", "calc" -> host.openToggles(longPress)
                     else -> return
                 }
             }
@@ -4421,7 +4432,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 if (!swipeFired) {
                     swipeFired = true
                     buzz()
-                    host.openToggles()
+                    host.openToggles("")
                 }
             } else if (to.kind == Kind.MEDIA || to.kind == Kind.SPLIT || (to.kind == Kind.IDLE && media != null && showMedia)) {
                 openCard(Kind.PLAYER)
@@ -4673,7 +4684,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 swipeFired = true
                 pressTarget = 1f
                 buzz()
-                host.openToggles()
+                host.openToggles("")
                 return true
             } else if (volDragging) {
                 setVolumeAt(e.x)

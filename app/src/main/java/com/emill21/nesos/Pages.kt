@@ -121,6 +121,9 @@ fun SettingsPage(page: Page, pad: PaddingValues, resumeTick: Int, onResetAll: ()
                 Page.PHONE -> PhonePage()
                 Page.GESTURES -> GesturesPage()
                 Page.ABOUT -> AboutPage(resumeTick, onResetAll)
+                Page.MODES -> ModesPage()
+                Page.DOCK -> DockPage()
+                Page.BUILDER -> BuilderPage()
                 Page.HOME -> Unit
             }
             Spacer(Modifier.height(28.dp))
@@ -253,7 +256,7 @@ private fun RestingPage(onReset: () -> Unit) {
         )
     }
     Section("Swipe down") {
-        PrefSwitch("Quick toggles", "Swipe down on the resting island for flashlight, Wi-Fi, Do Not Disturb and more", Prefs.TOGGLES_DRAWER)
+        PrefSwitch("Swipe down", "On the resting island, for quick toggles, your apps and a calculator", Prefs.TOGGLES_DRAWER)
     }
     ResetButton("Reset resting island", listOf(Prefs.IDLE_SHOWS, Prefs.HIDE_IDLE, Prefs.PET, Prefs.PET_KIND, Prefs.TOGGLES_DRAWER), onReset)
 }
@@ -938,17 +941,17 @@ private fun GesturesPage() {
     Section("Actions") {
         PrefChoice(
             "Double-tap", Prefs.DOUBLE_TAP,
-            listOf("none" to "Nothing", "playpause" to "Play / pause", "torch" to "Flashlight", "note" to "Quick note"),
+            listOf("none" to "Nothing", "playpause" to "Play / pause", "torch" to "Flashlight", "note" to "Quick note", "dock" to "App dock", "calc" to "Calculator", "toggles" to "Quick toggles"),
             desc = "Works on the idle island and pills",
         )
         RowDivider()
         PrefChoice(
             "Long-press", Prefs.LONG_PRESS,
-            listOf("note" to "Quick note", "settings" to "Open Nesos", "none" to "Nothing"),
+            listOf("note" to "Quick note", "dock" to "App dock", "calc" to "Calculator", "toggles" to "Quick toggles", "settings" to "Open Nesos", "none" to "Nothing"),
             desc = "On the idle island and other pills",
         )
         RowDivider()
-        PrefSwitch("Quick toggles", "Swipe down on the resting island for flashlight, Wi-Fi, Do Not Disturb and more", Prefs.TOGGLES_DRAWER)
+        PrefSwitch("Swipe down", "On the resting island, for quick toggles, your apps and a calculator", Prefs.TOGGLES_DRAWER)
         Hint(
             "Music pill gestures (tap, long-press, swipe to skip) are on the Music page.",
             Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
@@ -957,7 +960,7 @@ private fun GesturesPage() {
     Section("Cheat sheet") {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Tip("Tap the music pill", "to open the player")
-            Tip("Swipe down", "on the resting island for quick toggles, or on a pill to open the player or charging card")
+            Tip("Swipe down", "on the resting island for toggles, apps and a calculator, or on a pill to open the player or charging card")
             Tip("Swipe sideways", "on the music pill to skip songs")
             Tip("Drag the progress bar", "to skip through a song")
             Tip("Tap while charging", "to see speed, temperature and more")

@@ -128,6 +128,13 @@ private fun previewSpec(item: IslandItem, st: SideStyle, right: Boolean, night: 
             out.kind = "text"
             out.text = "-" + item.value
         }
+        variant.startsWith(PicStore.PREFIX) -> {
+            val id = variant.substringAfter(':')
+            if (PicStore.exists(id)) {
+                out.kind = "image"
+                out.glyph = id
+            } else out.kind = "glyph"
+        }
         variant.startsWith("glyph:") || variant.startsWith("ring:") || variant.startsWith("disc:") -> {
             out.kind = variant.substringBefore(':')
             out.glyph = variant.substringAfter(':')
@@ -428,7 +435,13 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
                             }
                             1 -> IconStyleTab(night, right, item, side, ownPill, set, p)
                             2 -> ColorsTab(item, side, night, set, p)
-                            else -> EntryTab(style.entry) { set("entry", it) }
+                            else -> {
+                                MixStrip(item, night) { m ->
+                                    Mixes.apply(ctx, m, listOf(key))
+                                    tick++
+                                }
+                                EntryTab(style.entry) { set("entry", it) }
+                            }
                         }
                     }
                 }
@@ -489,7 +502,13 @@ fun ItemScreen(key: String, onBack: () -> Unit) {
                     }
                     "style", "shape", "effect" -> IconStyleTab(night, r, item, st, false, set, q, what)
                     "color" -> ColorsTab(item, st, night, set, q)
-                    else -> EntryTab(style.entry) { set("entry", it) }
+                    else -> {
+                        MixStrip(item, night) { m ->
+                            Mixes.apply(ctx, m, listOf(key))
+                            tick++
+                        }
+                        EntryTab(style.entry) { set("entry", it) }
+                    }
                 }
             }
         }
@@ -503,7 +522,7 @@ private fun SideCard(item: IslandItem, side: SideStyle, right: Boolean, night: B
     val spec = previewSpec(item, side, right, night)
     val variant = side.variant ?: ItemDefaults.variant(item, right)
     val shows = (ItemDefaults.iconVariants(item, right) + ItemDefaults.textVariants(item, right)).firstOrNull { it.first == variant }?.second
-        ?: Glyphs.label(variant.substringAfter(':')) ?: "Icon"
+        ?: if (variant.startsWith(PicStore.PREFIX)) "Picture" else Glyphs.label(variant.substringAfter(':')) ?: "Icon"
     Surface(shape = RoundedCornerShape(32.dp), color = scheme.surfaceContainer, modifier = modifier) {
         Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 14.dp, bottom = 6.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(46.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -602,7 +621,7 @@ private fun TabPill(icon: ImageVector, desc: String, selected: Boolean, modifier
 
 /** The island as it will look, with both sides, opening and playing its entry animation. */
 @Composable
-private fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, slideL: Float, slideR: Float, open: Float, entry: Float, frame: Long, zoom: Float = 2.5f) {
+internal fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, slideL: Float, slideR: Float, open: Float, entry: Float, frame: Long, zoom: Float = 2.5f) {
     val l = previewSpec(item, style.left, false, night)
     val r = previewSpec(item, style.right, true, night)
     Canvas(Modifier.fillMaxWidth().height(140.dp)) {
@@ -680,9 +699,132 @@ private fun LinkText(text: String, onClick: () -> Unit) {
     )
 }
 
+/** Every way content can come in, each playing on this side's own icon. */
+@Composable
+internal fun MotionStrip(
+    item: IslandItem, side: SideStyle, right: Boolean, night: Boolean, now: String, clock: androidx.compose.runtime.State<Long>, grid: Boolean = false, onPick: (String) -> Unit,
+) {
+    // One from the animation builder comes first while it's in use.
+    val all = if (CustomMotion.isCustom(now)) listOf(now to "Your own") + Motions.all else Motions.all
+    ChoiceStrip(grid) {
+        all.forEach { (m, name) ->
+            RoundChoice(m == now, name, { onPick(m) }) {
+                LoopingArt(item, side, right, night, clock) { nc, t, cx, cy, w, h, d ->
+                    Motions.apply(nc, m, ((t % 2200L - 150f) / (Motions.ms(m) * 1.3f)).coerceIn(0f, 1f), right, cx, cy, w, h, d)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun EffectStrip(
+    item: IslandItem, side: SideStyle, right: Boolean, night: Boolean, now: String, clock: androidx.compose.runtime.State<Long>, grid: Boolean = false, onPick: (String) -> Unit,
+) {
+    ChoiceStrip(grid) {
+        IconFx.all.forEach { (fx, name) -> RoundChoice(fx == now, name, { onPick(fx) }) { LoopingArt(item, side, right, night, clock, fx) } }
+    }
+}
+
+@Composable
+internal fun EntryStrip(grid: Boolean, now: String, clock: androidx.compose.runtime.State<Long>, onPick: (String) -> Unit) {
+    val tint = MaterialTheme.colorScheme.primary.toArgb()
+    ChoiceStrip(grid) {
+        EntryArt.all.forEach { (v, name) ->
+            RoundChoice(v == now, name, { onPick(v) }) {
+                Canvas(Modifier.size(66.dp)) {
+                    // A little island playing this animation on a loop.
+                    val d = density * 0.62f
+                    val t = clock.value
+                    val rect = android.graphics.RectF(size.width / 2 - 21f * d, size.height / 2 - 9f * d, size.width / 2 + 21f * d, size.height / 2 + 9f * d)
+                    drawIntoCanvas {
+                        val q = (t % 1700L) / 1100f
+                        if (v != "none" && q < 1f) EntryArt.draw(it.nativeCanvas, v, rect, 9f * d, tint, q, 1f, d, t)
+                    }
+                    drawRoundRect(Color.Black, Offset(rect.left, rect.top), Size(rect.width(), rect.height()), CornerRadius(9f * d))
+                }
+            }
+        }
+    }
+}
+
+/** Animations saved in the builder. Picking one sets both sides, the effect and the entry in one go. */
+@Composable
+private fun MixStrip(item: IslandItem, night: Boolean, onPick: (Mix) -> Unit) {
+    val ctx = LocalContext.current
+    val mixes = remember { Mixes.load(ctx) }
+    if (mixes.isEmpty()) return
+    val clock = rememberClock()
+    SectionHead("Your animations")
+    ChoiceStrip(false) {
+        mixes.forEach { m ->
+            RoundChoice(false, m.name, { onPick(m) }) {
+                LoopingArt(item, SideStyle(), false, night, clock, m.effect) { nc, t, cx, cy, w, h, d ->
+                    Motions.apply(nc, m.motion, ((t % 2200L - 150f) / (Motions.ms(m.motion) / m.speed)).coerceIn(0f, 1f), false, cx, cy, w, h, d)
+                }
+            }
+        }
+    }
+}
+
+/** Your own pictures and GIFs. [onPick] gets a picture's variant, or null to go back to the usual icon. */
+@Composable
+private fun PictureRow(item: IslandItem, side: SideStyle, right: Boolean, night: Boolean, current: String, onPick: (String?) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var ids by remember { mutableStateOf(PicStore.ids()) }
+    var note by remember { mutableStateOf("") }
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            note = "Adding…"
+            scope.launch {
+                val id = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PicStore.add(ctx.applicationContext, uri) }
+                ids = PicStore.ids()
+                note = if (id == null) "That one couldn't be used. Try a different picture, or a GIF under 25 MB." else ""
+                if (id != null) onPick(PicStore.PREFIX + id)
+            }
+        }
+    }
+    Surface(
+        onClick = {
+            launcher.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+        },
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Add, contentDescription = null)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Use your own picture or GIF", style = MaterialTheme.typography.titleMedium)
+                Text(note.ifEmpty { "Pick one from your phone" }, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+    if (ids.isEmpty()) return
+    val clock = rememberClock()
+    ChoiceStrip(false) {
+        ids.forEach { id ->
+            val v = PicStore.PREFIX + id
+            RoundChoice(v == current, null, { onPick(v) }) { LoopingArt(item, side, right, night, clock, variant = v) }
+        }
+    }
+    if (current.startsWith(PicStore.PREFIX)) {
+        Row {
+            LinkText("Delete this picture") {
+                PicStore.delete(current.substringAfter(':'))
+                ids = PicStore.ids()
+                onPick(null)
+            }
+        }
+        Hint("Set the icon style to Plain to show it without the tile and without cutting it to a shape.", Modifier.padding(horizontal = 8.dp))
+    }
+}
+
 /** The time, ticking every frame. Read it only while drawing, so just the drawing repeats. */
 @Composable
-private fun rememberClock(): androidx.compose.runtime.State<Long> {
+internal fun rememberClock(): androidx.compose.runtime.State<Long> {
     val t = remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) withFrameMillis { t.longValue = System.currentTimeMillis() }
@@ -692,12 +834,13 @@ private fun rememberClock(): androidx.compose.runtime.State<Long> {
 
 /** This side's own icon or words in a round choice, with an [effect] or a repeating [motion]. */
 @Composable
-private fun LoopingArt(
+internal fun LoopingArt(
     item: IslandItem, side: SideStyle, right: Boolean, night: Boolean, clock: androidx.compose.runtime.State<Long>, effect: String? = null,
+    variant: String? = null,
     motion: ((android.graphics.Canvas, Long, Float, Float, Float, Float, Float) -> Float)? = null,
 ) {
-    val spec = remember(item, side, right, night, effect) {
-        previewSpec(item, side, right, night).also {
+    val spec = remember(item, side, right, night, effect, variant) {
+        previewSpec(item, side, right, night, variant).also {
             if (it.kind == "none") {
                 it.kind = "glyph"
                 it.glyph = item.glyph
@@ -726,7 +869,7 @@ private fun LoopingArt(
 
 /** A row of round choices that scrolls sideways, or wraps into a grid in list mode. */
 @Composable
-private fun ChoiceStrip(grid: Boolean, content: @Composable () -> Unit) {
+internal fun ChoiceStrip(grid: Boolean, content: @Composable () -> Unit) {
     if (grid) {
         FlowRow(
             Modifier.fillMaxWidth(),
@@ -739,7 +882,7 @@ private fun ChoiceStrip(grid: Boolean, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun RoundChoice(selected: Boolean, label: String?, onClick: () -> Unit, art: @Composable () -> Unit) {
+internal fun RoundChoice(selected: Boolean, label: String?, onClick: () -> Unit, art: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Surface(
@@ -811,7 +954,7 @@ private fun ContentTab(
         Glyphs.all.forEach { (g, name) -> if (icons.none { it.first == "glyph:$g" }) icons.add("glyph:$g" to name) }
     }
     // An icon picked from the library shows first, so you can see what's chosen.
-    if (':' in current && icons.none { it.first == current }) icons.add(0, current to (Glyphs.label(current.substringAfter(':')) ?: "Icon"))
+    if (':' in current && !current.startsWith(PicStore.PREFIX) && icons.none { it.first == current }) icons.add(0, current to (Glyphs.label(current.substringAfter(':')) ?: "Icon"))
     val texts = ItemDefaults.textVariants(item, right)
     var library by remember { mutableStateOf(false) }
     val changed = side.variant != null || side.motion != null || side.speed != null
@@ -877,6 +1020,7 @@ private fun ContentTab(
         set("${p}_variant", if (v == defaultVariant) null else v)
         library = false
     }
+    PictureRow(item, side, right, night, current) { pick(it ?: defaultVariant) }
 
     if (current in ItemDefaults.textVariants) TextOptions(item, side, right, current, set, p)
     }
@@ -886,17 +1030,7 @@ private fun ContentTab(
     SectionHead("Content animation") { LinkText(if (animGrid) "Row" else "List") { animGrid = !animGrid } }
     val motionNow = side.motion ?: "motion"
     val clock = rememberClock()
-    ChoiceStrip(animGrid) {
-        Motions.all.forEach { (m, name) ->
-            RoundChoice(m == motionNow, name, { set("${p}_motion", if (m == "motion") null else m) }) {
-                // Each choice plays its own animation, over and over.
-                LoopingArt(item, side, right, night, clock) { nc, now, cx, cy, w, h, d ->
-                    val ms = Motions.ms(m) * 1.3f
-                    Motions.apply(nc, m, ((now % 2200L - 150f) / ms).coerceIn(0f, 1f), right, cx, cy, w, h, d)
-                }
-            }
-        }
-    }
+    MotionStrip(item, side, right, night, motionNow, clock, animGrid) { set("${p}_motion", if (it == "motion") null else it) }
 
     val speed = side.speed ?: 1f
     val speedText = if (speed == speed.toInt().toFloat()) speed.toInt().toString() else speed.toString()
@@ -997,13 +1131,7 @@ private fun IconStyleTab(
     SectionHead("Icon effect") { LinkText(if (fxGrid) "Row" else "List") { fxGrid = !fxGrid } }
     val fxNow = side.effect ?: "none"
     val fxClock = rememberClock()
-    ChoiceStrip(fxGrid) {
-        IconFx.all.forEach { (fx, name) ->
-            RoundChoice(fx == fxNow, name, { set("${p}_effect", if (fx == "none") null else fx) }) {
-                LoopingArt(item, side, right, night, fxClock, fx)
-            }
-        }
-    }
+    EffectStrip(item, side, right, night, fxNow, fxClock, fxGrid) { set("${p}_effect", if (it == "none") null else it) }
     Hint("Effects work on every icon, battery, cover and text. The moving ones use a little more battery while the pill is showing.", Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
 }
 
@@ -1087,24 +1215,7 @@ private fun EntryTab(entry: String?, onPick: (String?) -> Unit) {
     SectionHead("Entry animation") { LinkText(if (grid) "Row" else "List") { grid = !grid } }
     val now = entry ?: "none"
     val clock = rememberClock()
-    val tint = MaterialTheme.colorScheme.primary.toArgb()
-    ChoiceStrip(grid) {
-        EntryArt.all.forEach { (v, name) ->
-            RoundChoice(v == now, name, { onPick(if (v == "none") null else v) }) {
-                Canvas(Modifier.size(66.dp)) {
-                    // A little island playing this animation on a loop.
-                    val d = density * 0.62f
-                    val t = clock.value
-                    val rect = android.graphics.RectF(size.width / 2 - 21f * d, size.height / 2 - 9f * d, size.width / 2 + 21f * d, size.height / 2 + 9f * d)
-                    drawIntoCanvas {
-                        val q = (t % 1700L) / 1100f
-                        if (v != "none" && q < 1f) EntryArt.draw(it.nativeCanvas, v, rect, 9f * d, tint, q, 1f, d, t)
-                    }
-                    drawRoundRect(Color.Black, Offset(rect.left, rect.top), Size(rect.width(), rect.height()), CornerRadius(9f * d))
-                }
-            }
-        }
-    }
+    EntryStrip(grid, now, clock) { onPick(if (it == "none") null else it) }
     Hint("Plays around the island as it opens. Tap Show event to see it for real.", Modifier.padding(8.dp))
 }
 

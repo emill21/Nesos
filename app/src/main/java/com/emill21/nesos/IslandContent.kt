@@ -159,14 +159,14 @@ object SideArt {
 
     fun tileSize(h: Float, d: Float) = h - 8f * d
 
-    private fun hasTile(kind: String) = kind == "native" || kind == "glyph" || kind == "app" || kind == "iconlabel" || kind == "battery"
+    private fun hasTile(kind: String) = kind == "native" || kind == "glyph" || kind == "app" || kind == "iconlabel" || kind == "battery" || kind == "image"
 
     fun width(s: SideSpec, h: Float, d: Float, tp: TextPaint, textSize: Float): Float {
         val ts = tileSize(h, d)
         return when (s.kind) {
             "none" -> 0f
             "dot" -> 8f * d
-            "native", "glyph", "ring", "disc", "app", "battery" -> ts
+            "native", "glyph", "ring", "disc", "app", "battery", "image" -> ts
             "battery_o" -> ts * 1.05f
             "battery_v", "battery_vo" -> ts * 0.62f
             "label", "text" -> textWidth(tp, s, s.text, textSize, h, d, s.kind == "text") + if (hasTextBg(s)) 2 * bgPad(d) else 0f
@@ -185,7 +185,7 @@ object SideArt {
     private fun hasTextBg(s: SideSpec) = s.textBg && s.text.isNotBlank() && (s.kind == "label" || s.kind == "text" || s.kind == "iconlabel")
 
     /** True if this side keeps moving (effects that animate), so the caller keeps drawing frames. */
-    fun animates(s: SideSpec) = IconFx.animates(s.effect)
+    fun animates(s: SideSpec) = IconFx.animates(s.effect) || (s.kind == "image" && PicStore.moving(s.glyph))
 
     /** The side's color right now (Color shift keeps changing it). */
     fun tint(s: SideSpec, now: Long) = if (s.effect == "colorshift") IconFx.shifted(s.color, now) else s.color
@@ -269,7 +269,7 @@ object SideArt {
             fill.shader = null
             fill.color = withAlpha(color, a * if (s.iconStyle == "filled") 1f else 0.26f)
             c.drawPath(path, fill)
-            if (s.kind != "app" || s.mono != null) IconFx.paint(c, fx, color, path, a, now, d)
+            if (s.kind != "image" && (s.kind != "app" || s.mono != null)) IconFx.paint(c, fx, color, path, a, now, d)
         }
 
         val iconCol = withAlpha(if (styled) inkOn(s, color, s.iconStyle == "filled") else color, a)
@@ -320,6 +320,22 @@ object SideArt {
                     fill.color = iconCol
                     c.drawCircle(box.centerX(), cy, iconSize / 2, fill)
                 }
+            }
+            "image" -> PicStore.frame(s.glyph, now)?.let { pic ->
+                bmpPaint.alpha = (a.coerceIn(0f, 1f) * 255).toInt()
+                if (styled) {
+                    // Cut to the side's shape, with the tile showing through any clear parts.
+                    c.save()
+                    c.clipPath(path)
+                    c.drawBitmap(pic, null, box, bmpPaint)
+                    if (fx == "colorshift") {
+                        fill.shader = null
+                        fill.color = withAlpha(color, a * 0.35f)
+                        c.drawRect(box, fill)
+                    }
+                    c.restore()
+                    IconFx.paint(c, fx, color, path, a, now, d)
+                } else c.drawBitmap(pic, null, box, bmpPaint)
             }
             "ring" -> {
                 stroke.color = withAlpha(color, a)
