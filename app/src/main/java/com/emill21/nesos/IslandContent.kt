@@ -190,6 +190,13 @@ object SideArt {
     /** The side's color right now (Color shift keeps changing it). */
     fun tint(s: SideSpec, now: Long) = if (s.effect == "colorshift") IconFx.shifted(s.color, now) else s.color
 
+    /** The color for words or an icon sitting on this side's block or tile. */
+    fun inkOn(s: SideSpec, color: Int, filled: Boolean) = when {
+        filled -> onColor(color)
+        IconFx.recolors(s.effect) -> Color.WHITE
+        else -> color
+    }
+
     private val around = RectF()
 
     /**
@@ -253,7 +260,7 @@ object SideArt {
             block(c, s, x, cy - bh / 2, x + w, cy + bh / 2, minOf(bh, ts) / 2, a, now, d)
         }
         // Words on a solid block: black, or white if the color itself is dark.
-        val onBlock = if (textBg && s.textBgFilled) withAlpha(onColor(color), a) else 0
+        val onBlock = if (textBg && (s.textBgFilled || IconFx.recolors(fx))) withAlpha(inkOn(s, color, s.textBgFilled), a) else 0
         val plainWords = if (fx == "colorshift") color else Color.WHITE
 
         // The tile behind the icon.
@@ -265,7 +272,7 @@ object SideArt {
             if (s.kind != "app" || s.mono != null) IconFx.paint(c, fx, color, path, a, now, d)
         }
 
-        val iconCol = withAlpha(if (styled && s.iconStyle == "filled") onColor(color) else color, a)
+        val iconCol = withAlpha(if (styled) inkOn(s, color, s.iconStyle == "filled") else color, a)
         val iconSize = if (styled) ts * 0.6f else ts * 0.8f
         val ix = x + ts / 2 - iconSize / 2
 
@@ -322,7 +329,7 @@ object SideArt {
                 IconFx.paint(c, fx, color, path, a, now, d)
                 c.drawPath(path, stroke)
                 val g = ts * 0.5f
-                Glyphs.draw(c, s.glyph, x + ts / 2 - g / 2, cy, g, withAlpha(color, a))
+                Glyphs.draw(c, s.glyph, x + ts / 2 - g / 2, cy, g, withAlpha(inkOn(s, color, false), a))
             }
             "disc" -> {
                 fill.color = withAlpha(color, a)

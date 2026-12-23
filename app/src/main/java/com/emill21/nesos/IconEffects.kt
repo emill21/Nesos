@@ -56,6 +56,9 @@ object IconFx {
     /** True if this effect paints over the art itself. */
     fun paints(fx: String) = fx in painted
 
+    /** True if this paint changes a tile's color so much that an icon in the old color would get lost on it. */
+    fun recolors(fx: String) = fx == "chrome" || fx == "duotone" || fx == "rainbow" || fx == "aurora" || fx == "fire" || fx == "water"
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
