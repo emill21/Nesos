@@ -280,7 +280,7 @@ object Prefs {
         val keepA = set(c, EXCLUDED)
         val keepB = set(c, HIDDEN_IN_APPS)
         // Things you made are kept too: losing them to a settings reset would hurt.
-        val made = listOf(MIXES, MODES, DOCK_APPS, WEATHER_LAT, WEATHER_LON, WEATHER_PLACE).associateWith { sp(c).getString(it, null) }
+        val made = listOf("note_draft", MIXES, MODES, DOCK_APPS, WEATHER_LAT, WEATHER_LON, WEATHER_PLACE).associateWith { sp(c).getString(it, null) }
         val done = bool(c, ONBOARDED)
         val e = sp(c).edit().clear().putBoolean(ONBOARDED, done)
         made.forEach { (k, v) -> if (v != null) e.putString(k, v) }

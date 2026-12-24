@@ -303,6 +303,7 @@ internal fun TogglesCard(geo: FloatArray?, startTab: String, onClosed: () -> Uni
     val contentAlpha = ((p - 0.45f) / 0.5f).coerceIn(0f, 1f)
     val noRipple = remember { MutableInteractionSource() }
     val dark = if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(ctx) else darkColorScheme()
+    val cardBack = remember { cardBackdrop(ctx, dark.primary) }
 
     Box(
         Modifier
@@ -320,7 +321,7 @@ internal fun TogglesCard(geo: FloatArray?, startTab: String, onClosed: () -> Uni
                 .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                 .size(with(density) { w.toDp() }, with(density) { h.toDp() })
                 .clip(RoundedCornerShape(with(density) { r.toDp() }))
-                .background(Color.Black)
+                .background(androidx.compose.ui.graphics.lerp(Color.Black, cardBack, p.coerceIn(0f, 1f)))
                 .clickable(interactionSource = noRipple, indication = null) {},
         ) {
             MaterialTheme(colorScheme = dark.copy(surface = Color.Black, background = Color.Black)) {

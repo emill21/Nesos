@@ -80,6 +80,8 @@ object NotesStore {
                 )
             }.sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.updated })
         } catch (_: Exception) {
+            // Can't be read. Set a copy aside, so saving the next note doesn't wipe the old ones for good.
+            runCatching { f.copyTo(File(f.parentFile, "notes-damaged-${System.currentTimeMillis()}.json"), true) }
             emptyList()
         }
     }

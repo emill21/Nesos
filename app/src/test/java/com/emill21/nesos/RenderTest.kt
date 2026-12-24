@@ -261,4 +261,19 @@ class RenderTest {
         fun n(t: String, a: String?, b: String?, c: String?) { val i = NavText.parse(t); check("nav '$t'", i.left == a && i.distance == b && i.arrival == c, "${i.left}|${i.distance}|${i.arrival}") }
         n("12 min · 3.4 mi · 1:05 PM ETA", "12 min", "3.4 mi", "1:05 PM"); n("1 hr 5 min · 62 mi · 14:05", "1 hr 5 min", "62 mi", "14:05"); n("ETA 9:41 AM • 800 m", null, null, "9:41 AM"); n("Arrive at 3:30 p.m.", null, null, "3:30 p.m."); n("", null, null, null); n("toward Main St", null, null, null); n("5h 20m · 340 km · 11:50 PM", "5h 20m", "340 km", "11:50 PM")
     }
+
+    private fun many(n: String, h: String, p: Page) = page(n, h) { SettingsPage(p, pad, 0) {} }
+    @Test fun pageLook() = many("p_look", "h2600dp", Page.APPEARANCE)
+    @Test fun pageAbout() = many("p_about", "h1700dp", Page.ABOUT)
+    @Test fun pageWeather() = many("p_weather", "h1000dp", Page.WEATHER)
+    @Test fun banner() { Prefs.sp(app).edit().putString(Prefs.UPDATE_FOUND, """{"build":999999,"name":"Nesos build 90","url":"https://github.com/x","notes":"New timer, weather and directions cards"}""").commit(); page("p_home", "h1000dp") { HomeTab(pad, 0, 0, 0, {}, androidx.compose.foundation.rememberScrollState(), {}, {}) } }
+    @Test fun drawer() { Prefs.setStr(app, Prefs.CARD_LOOK, "tonal"); page("p_drawer") { TogglesCard(null, "toggles") {} } }
+    @Test fun notes() {
+        fun check(n: String, ok: Boolean) = println((if (ok) "OK  " else "WRONG ") + n)
+        val d = NoteDraft(null).apply { body = "milk" }; val a = d.save(app)!!; Thread.sleep(5); val b = NoteDraft(a).save(app)!!; check("looking keeps date", b.updated == a.updated)
+        val e = NoteDraft(a).apply { body = "eggs" }; Thread.sleep(5); check("editing moves date", e.save(app)!!.updated > a.updated && NotesStore.all(app).size == 1)
+        NoteDraft(NotesStore.get(app, a.id)).apply { body = "" }.save(app); check("erased note goes", NotesStore.all(app).isEmpty())
+        java.io.File(app.filesDir, "notes.json").writeText("{broken"); NotesStore.all(app); check("damaged file kept", app.filesDir.list()!!.any { it.startsWith("notes-damaged") })
+        Prefs.setStr(app, Prefs.MODES, "[x]"); Prefs.setStr(app, Prefs.SKIN, "neon"); Prefs.setBool(app, Prefs.ONBOARDED, true); Prefs.resetAll(app); check("reset keeps modes", Prefs.str(app, Prefs.MODES) == "[x]" && Prefs.str(app, Prefs.SKIN) == "classic" && Prefs.bool(app, Prefs.ONBOARDED))
+    }
 }

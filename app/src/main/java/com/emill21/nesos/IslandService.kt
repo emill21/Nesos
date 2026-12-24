@@ -201,9 +201,10 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         main.postDelayed(weatherLoop, (20 * 60_000L - age).coerceIn(1500L, 20 * 60_000L))
         // A countdown that ended while the phone was asleep still gets its moment.
         val at = Prefs.str(this, Prefs.COUNTDOWN_AT).toLongOrNull() ?: 0L
-        if (Prefs.bool(this, Prefs.COUNTDOWN_ON) && at in 1..System.currentTimeMillis()) {
+        if (Prefs.bool(this, Prefs.COUNTDOWN_ON) && at > 0) {
+            // This clock stops while the phone sleeps, so set it again from the real time.
             main.removeCallbacks(countdownDone)
-            main.postDelayed(countdownDone, 800L)
+            main.postDelayed(countdownDone, max(800L, at - System.currentTimeMillis()))
         }
         checkUpdate()
     }
@@ -219,15 +220,21 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             Updater.check(applicationContext)
             main.post {
                 checkingUpdate = false
-                val f = Updater.waiting(this) ?: return@post
-                // Once per build is enough. After that it waits on the home screen.
-                if (Prefs.sp(this).getString(Prefs.UPDATE_SEEN, "") == f.build.toString()) return@post
-                Prefs.setStr(this, Prefs.UPDATE_SEEN, f.build.toString())
-                view?.showAlert(
-                    AlertInfo(AlertKind.NOTE, "Nesos update", "Get", 0xFFB9B4FF.toInt(), glyph = "m-download", onTap = { Updater.download(this, f) }),
-                )
+                tellUpdate()
             }
         }.start()
+    }
+
+    /** One pill per build, and only when you can act on it. After that it waits on the home screen. */
+    private fun tellUpdate() {
+        val v = view ?: return
+        if (locked || !screenOn || !Prefs.bool(this, Prefs.UPDATE_AUTO)) return
+        val f = Updater.waiting(this) ?: return
+        if (Prefs.sp(this).getString(Prefs.UPDATE_SEEN, "") == f.build.toString()) return
+        Prefs.setStr(this, Prefs.UPDATE_SEEN, f.build.toString())
+        v.showAlert(
+            AlertInfo(AlertKind.NOTE, "Nesos update", "Get", 0xFFB9B4FF.toInt(), glyph = "m-download", onTap = { Updater.download(this, f) }),
+        )
     }
 
     private var lastMedia: MediaInfo? = null
@@ -677,7 +684,11 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     lastLevel = pct
                     view?.setBattery(plugged, pct)
                     updateSaver()
-                    if (isInitialStickyBroadcast) return
+                    if (isInitialStickyBroadcast) {
+                        // Already full when Nesos started: that's not news.
+                        fullShown = plugged && pct >= 100
+                        return
+                    }
                     if (!plugged && prev > 0 && pct >= 0 && Prefs.bool(ctx, Prefs.LOW_BATTERY)) {
                         val threshold = Prefs.float(ctx, Prefs.LOW_LEVEL).toInt()
                         val crossed = listOf(threshold, 10, 5).firstOrNull { it in 1 until prev && pct <= it }
@@ -749,7 +760,10 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     screenChanged(true)
                     modes?.wake()
                 }
-                Intent.ACTION_USER_PRESENT -> updateLock()
+                Intent.ACTION_USER_PRESENT -> {
+                    updateLock()
+                    main.postDelayed({ tellUpdate() }, 2500L)
+                }
                 PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
                     powerSave = getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
                     updateSaver()
@@ -1114,7 +1128,11 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         updateAudio()
         when (key) {
             Prefs.COUNTDOWN_ON, Prefs.COUNTDOWN_AT, Prefs.COUNTDOWN_LABEL -> updateCountdown()
-            Prefs.WEATHER_ON, Prefs.WEATHER_LAT, Prefs.WEATHER_LON, Prefs.TEMP_UNIT -> refreshWeather()
+            // Picking a place changes several of these at once; ask only once, after the last.
+            Prefs.WEATHER_ON, Prefs.WEATHER_LAT, Prefs.WEATHER_LON, Prefs.WEATHER_PLACE, Prefs.TEMP_UNIT -> {
+                main.removeCallbacks(weatherLoop)
+                main.postDelayed(weatherLoop, 300L)
+            }
             Prefs.LIVE_SPEED -> startSpeed()
             Prefs.SAVER -> updateSaver()
             Prefs.LIVE_TORCH -> updateTorchPill()
