@@ -547,6 +547,9 @@ fun LivePage() {
         GroupLabel(group.title)
         group.items.forEach { item ->
             EventRow(item.icon, item.tile, item.title, item.desc, item.key)
+            if (item.key == Prefs.LIVE_PROGRESS) {
+                Section { PrefSwitch("Tap for details", "Tap the pill to see speed, time left and a graph. Turn off to open the app instead", Prefs.PROGRESS_DETAILS) }
+            }
             if (item.key == Prefs.LIVE_SPEED) {
                 Section {
                     PrefSlider("Show network speed above", Prefs.SPEED_THRESHOLD, 100f..5000f, steps = 48) {

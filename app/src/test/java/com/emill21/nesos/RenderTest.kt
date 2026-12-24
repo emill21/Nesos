@@ -104,10 +104,58 @@ class RenderTest {
         }
         save(b, "island")
     }
-    private fun page2(h: String, n: String, body: @androidx.compose.runtime.Composable () -> Unit) {
-        RuntimeEnvironment.setQualifiers(h); IconLibrary.start(RuntimeEnvironment.getApplication())
-        rule.mainClock.autoAdvance = false; rule.setContent { NesosTheme { body() } }
-        repeat(60) { rule.mainClock.advanceTimeBy(50) }; rule.onRoot().captureRoboImage("out/$n.png")
+    private fun dl(k: String, t: String, detail: String, prog: Int, max: Int = 100, ind: Boolean = false, acts: List<String> = emptyList(), open: Boolean = true): LiveActivity {
+        val app = RuntimeEnvironment.getApplication()
+        val pi = android.app.PendingIntent.getActivity(app, 0, android.content.Intent(app, MainActivity::class.java), android.app.PendingIntent.FLAG_IMMUTABLE)
+        return LiveActivity(k, "a.b", "Chrome", t, null, 0L, false, false, false, prog, max, ind, if (open) pi else null, detail = detail, actions = acts.map { LiveAction(it, pi) }, glyph = "download", item = Prefs.LIVE_PROGRESS)
     }
-    @Test fun editor() = page2("w393dp-h600dp-night-xhdpi", "editor") { ItemScreen(Prefs.LIVE_PROGRESS) {} }
+    @Test fun words() {
+        fun t(s: String, sz: String?, sp: String?, l: Long?) {
+            val a = ProgressText.sizes(s)?.let { "${it.first?.toLong()}/${it.second.toLong()}" }; val b = ProgressText.speed(s)?.toLong()?.toString(); val c = ProgressText.timeLeft(s)?.div(1000)
+            println((if (a == sz && b == sp && c == l) "OK  " else "WRONG ") + "'$s' -> $a | $b | $c")
+        }
+        t("12.3 MB / 80 MB", "12300000/80000000", null, null); t("12.3/80 MB", "12300000/80000000", null, null); t("900 KB of 1.5 GB", "900000/1500000000", null, null)
+        t("45% of 80 MB", "null/80000000", null, null); t("12,5 MB/80,25 MB • 2 minutes left", "12500000/80250000", null, 120); t("1 hr 5 min left", null, null, 3900)
+        t("2.4 MB/s - 10 MB of 20 MB, 30 secs left", "10000000/20000000", "2400000", 30); t("3 of 10 files", null, null, null); t("5 MB/s", null, "5000000", null); t("Downloading…", null, null, null)
+        t("1,234 KB / 5,678 KB", "1234000/5678000", null, null); t("Page 3 of 10 books", null, null, null); t("10 MB / 20 MB/s", null, "20000000", null); t("2 left", null, null, null); t("10 Mbps", null, "10000000", null); t("1 MiB/4 MiB", "1000000/4000000", null, null)
+        val tr = DownloadTrack(); var now = 1000L
+        for (i in 0..20) { tr.update(dl("a", "f.zip", "${i * 2} MB / 100 MB", i * 2), now); now += 1000 }
+        println("TRK steady speed=${tr.speed(now - 1000)} left=${tr.left(now - 1000)} amount=${tr.amount()} (want 2000000, 30000)")
+        val p = DownloadTrack(); now = 0; for (i in 0..5) { p.update(dl("a", "app", "Downloading", i * 10), now); now += 4000 }
+        println("TRK percent only speed=${p.speed(now)} left=${p.left(20000)} after 3s=${p.left(23000)} stalled@60s=${p.stalled(60000)} (want null 20000 17000 true)")
+        p.update(dl("a", "app", "Installing", 0), 24000); println("TRK restart left=${p.left(24000)} frac=${p.frac} (want null 0)")
+        tr.update(dl("a", "f.zip", "40 MB / 100 MB", 40, acts = listOf("Resume")), now); println("TRK paused=${tr.paused} speed=${tr.speed(now)} left=${tr.left(now)}")
+    }
+    @Test fun card() {
+        val app = RuntimeEnvironment.getApplication(); IconLibrary.start(app)
+        val dm = app.resources.displayMetrics; val d = dm.density; val sw = dm.widthPixels
+        val hole = android.graphics.Rect(sw / 2 - (13 * d).toInt(), (8 * d).toInt(), sw / 2 + (13 * d).toInt(), (34 * d).toInt())
+        val host = java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(IslandView.Host::class.java)) { _, m, _ -> when (m.returnType) { Boolean::class.javaPrimitiveType -> false; Long::class.javaPrimitiveType -> 0L; String::class.java -> ""; else -> null } } as IslandView.Host
+        val rh = (400 * d).toInt(); val b = Bitmap.createBitmap(sw * 3, rh * 2, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(0xFF33507A.toInt())
+        val cases = listOf<(Int) -> LiveActivity>(
+            { i -> dl("a", "holiday-photos-2026-final-version.zip", "${i * 2}.4 MB / 120 MB", i * 2, 120, acts = listOf("Pause", "Cancel")) },
+            { i -> dl("a", "Minecraft", "Downloading", i * 2, acts = listOf("Cancel")) },
+            { i -> dl("a", "holiday.zip", "40.0 MB / 1.20 GB", 3, acts = listOf("Resume", "Cancel")) },
+            { i -> dl("a", "Uploading video.mp4", "${i * 3} MB of 900 MB", i * 3, 900, open = false) },
+            { i -> dl("a", "Chrome", "", 0, 0, ind = true) },
+            { i -> dl("a", "holiday.zip", "${i * 2} MB / 120 MB", i * 2, 120, acts = listOf("Pause", "Cancel")) },
+        )
+        cases.forEachIndexed { k, f ->
+            Prefs.setBool(app, Prefs.DROP_CARDS, k != 5)
+            val v = IslandView(app, host); var rx = 0L; var tx = 0L; var s = 0
+            v.traffic = { s++; rx += (2_400_000 + 1_900_000 * kotlin.math.sin(s * 0.7) * kotlin.math.cos(s * 0.23)).toLong(); tx += (260_000 + 200_000 * kotlin.math.sin(s * 0.5)).toLong(); rx to tx }
+            v.configure(sw, hole, false); v.setStatusBar((sw * .12f).toInt(), (sw * .86f).toInt(), true, false)
+            v.measure(android.view.View.MeasureSpec.makeMeasureSpec(sw, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(2000, android.view.View.MeasureSpec.EXACTLY)); v.layout(0, 0, sw, 2000)
+            val one = Bitmap.createBitmap(sw, rh, Bitmap.Config.ARGB_8888); val oc = Canvas(one)
+            fun run(n: Int) = repeat(n) { org.robolectric.shadows.ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); oc.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR); v.draw(oc) }
+            for (i in 1..30) { v.putLive(f(i)); run(20) }
+            val tap = IslandView::class.java.getDeclaredMethod("onTap", Float::class.java, Float::class.java).apply { isAccessible = true }
+            tap.invoke(v, sw / 2f, hole.exactCenterY()); run(40); v.putLive(f(31)); run(10)
+            c.drawBitmap(one, (k % 3 * sw).toFloat(), (k / 3 * rh).toFloat(), null)
+            c.drawCircle(k % 3 * sw + hole.exactCenterX(), k / 3 * rh + hole.exactCenterY(), hole.width() / 2f, Paint(1).apply { color = 0xFF3A3A40.toInt() })
+            val kind = { val to = IslandView::class.java.getDeclaredField("to").apply { isAccessible = true }.get(v); to.javaClass.getDeclaredField("kind").apply { isAccessible = true }.get(to).toString() }
+            val before = kind(); v.removeLive("a"); println("CARD $k open=$before after finish=${kind()}")
+        }
+        save(b, "card")
+    }
 }

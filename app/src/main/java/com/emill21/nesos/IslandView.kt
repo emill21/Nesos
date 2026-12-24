@@ -73,7 +73,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         fun openToggles(tab: String)
     }
 
-    enum class Kind { HIDDEN, IDLE, BATTERY, MEDIA, LIVE, SPLIT, ALERT, NOTIF, PLAYER, BATTERY_INFO, CALL }
+    enum class Kind { HIDDEN, IDLE, BATTERY, MEDIA, LIVE, SPLIT, ALERT, NOTIF, PLAYER, BATTERY_INFO, CALL, DOWNLOAD }
     private enum class Btn { NONE, PREV, PLAY, NEXT }
 
     /** w/h/r/alpha = geometry; cw/ch = the size its content is laid out for. */
@@ -321,6 +321,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var liveFirst = true
     private var chargePill = false
     private var batteryDetailsOn = true
+    private var progressDetails = true
     private var fahrenheit = true
     private var hideIdle = false
     private var hideLandscape = true
@@ -745,6 +746,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         liveFirst = Prefs.bool(c, Prefs.LIVE_FIRST)
         chargePill = Prefs.bool(c, Prefs.CHARGE_PILL)
         batteryDetailsOn = Prefs.bool(c, Prefs.BATTERY_DETAILS)
+        progressDetails = Prefs.bool(c, Prefs.PROGRESS_DETAILS)
         fahrenheit = Prefs.str(c, Prefs.TEMP_UNIT) != "c"
 
         hideIdle = Prefs.bool(c, Prefs.HIDE_IDLE)
@@ -779,7 +781,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         topY = max(0f, baseTop + offY)
         if (!showMedia && card == Kind.PLAYER) card = null
         // One big drawing window that never moves, so nothing can jump.
-        val tallest = max(max(batteryCardHeight(), playerMaxHeight()), barH + dp(140f))
+        val tallest = max(max(max(batteryCardHeight(), playerMaxHeight()), downloadCardHeight(true)), barH + dp(140f))
         val dw = screenW
         val cardY = if (dropCards) cardTop() else topY
         val dh = (max(cardY, topY) + tallest * 1.15f + dp(40f)).toInt()
@@ -824,8 +826,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     fun putLive(raw: LiveActivity) {
         val a = raw
-        live.remove(a.key)
+        // Downloads keep their place as they update, so two at once don't keep trading spots.
+        if (!isProgress(a)) live.remove(a.key)
         live[a.key] = a // newest last
+        follow(a)
         evaluate()
     }
 
@@ -844,12 +848,15 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             return
         }
         live[raw.key] = raw
+        follow(raw)
         evaluate()
     }
 
     fun removeLive(key: String) {
         dismissedLive.remove(key)
-        if (live.remove(key) != null) evaluate()
+        tracks.remove(key)
+        val gone = live.remove(key) != null
+        if (card == Kind.DOWNLOAD && key == downloadKey) closeCard() else if (gone) evaluate()
     }
 
     private val stopWords = Regex("\\b(delete|reset|cancel|stop|dismiss|remove|done)\\b")
@@ -1025,6 +1032,281 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         listOf("lyrics", "waveform", "glass", "carousel").maxOf { styleBaseHeight(it) } + queueBlock(4),
     )
     private fun callCardHeight() = dp(176f) * (0.85f + 0.15f * textScale)
+
+    // ================= downloads =================
+
+    private val tracks = HashMap<String, DownloadTrack>()
+    private var downloadKey: String? = null
+    private val downloadHits = ArrayList<Pair<RectF, LiveAction?>>()
+    private var graphTop = 0f
+
+    /** The phone's bytes received and sent since it started. */
+    internal var traffic: () -> Pair<Long, Long> = {
+        android.net.TrafficStats.getTotalRxBytes() to android.net.TrafficStats.getTotalTxBytes()
+    }
+
+    private fun isProgress(l: LiveActivity) =
+        l.item == Prefs.LIVE_PROGRESS && !l.isTimer && !l.isCall && !l.isNav && !l.isRecord && l.onTap == null
+
+    private val trackLoop = object : Runnable {
+        override fun run() {
+            if (tracks.isEmpty()) return
+            val (rx, tx) = traffic()
+            tracks.values.forEach { it.traffic(rx, tx, now()) }
+            main.postDelayed(this, 1000L)
+        }
+    }
+
+    private fun follow(l: LiveActivity) {
+        if (!isProgress(l)) return
+        val first = tracks.isEmpty()
+        tracks.getOrPut(l.key) { DownloadTrack() }.update(l, now())
+        if (first) {
+            main.removeCallbacks(trackLoop)
+            main.post(trackLoop)
+        }
+    }
+
+    /** The download whose details a pill opens. The network speed pill opens whatever is downloading. */
+    private fun downloadFor(l: LiveActivity): LiveActivity? = when {
+        !progressDetails -> null
+        isProgress(l) -> l
+        l.item == Prefs.LIVE_SPEED -> live.values.lastOrNull { isProgress(it) }
+        else -> null
+    }
+
+    private fun openLive(l: LiveActivity) {
+        val d = downloadFor(l)
+        if (d != null) openDownload(d) else l.intent?.let { sendPendingIntent(context, it) }
+    }
+
+    private fun openDownload(l: LiveActivity) {
+        graphTop = 0f
+        downloadKey = l.key
+        openCard(Kind.DOWNLOAD)
+    }
+
+    /** The app's own buttons, plus Open (null). */
+    private fun cardButtons(l: LiveActivity): List<LiveAction?> {
+        val own = l.actions.filter { it.title.isNotBlank() }
+        return if (l.intent != null) own.take(2) + null else own.take(3)
+    }
+
+    private fun cardScale() = 0.85f + 0.15f * textScale
+
+    /** Dropped cards sit under the camera; the rest start below it. */
+    private fun cardInset() = if (dropCards) dp(18f) else barH + dp(8f)
+
+    private fun downloadCardHeight(buttons: Boolean) =
+        cardInset() + dp(44f + 14f + 8f + 16f) + dp(18f) * cardScale() + dp(6f + 58f + 14f) + dp(54f) * cardScale() + (if (buttons) dp(12f + 44f) else 0f) + dp(20f)
+
+    private fun drawDownloadCard(c: Canvas, r: RectF, l: LiveActivity, a: Float, record: Boolean) {
+        val tr = tracks[l.key] ?: DownloadTrack().also { it.update(l, now()) }
+        val t = now()
+        val pad = dp(20f)
+        val left = r.left + pad
+        val right = r.right - pad
+        val open = smooth(0f, 1f, (t - cardOpenedAt) / 700f)
+        val spec = resolveSide(leftSpec, l.item, false, liveColor(l), l.title, l.title, l.glyph.ifEmpty { "download" }, l.icon, true, l.mono)
+        val col = SideArt.tint(spec, t)
+        drawTint(c, r, spec.color, a * 0.6f)
+
+        // Icon, name and percent.
+        val iconBox = dp(44f)
+        var y = r.top + cardInset()
+        val midY = y + iconBox / 2
+        if (spec.kind in setOf("none", "dot", "text", "label", "iconlabel", "timer")) {
+            spec.kind = "glyph"
+            spec.glyph = l.glyph.ifEmpty { "download" }
+        }
+        if (SideArt.animates(spec)) frameAgain = true
+        SideArt.draw(c, spec, left, midY, iconBox + dp(8f), dp(1f), text, sp(13f), a, t, null)
+        val known = l.progressMax > 0 && !l.indeterminate || tr.total > 0
+        text.typeface = bold
+        text.textSize = sp(26f)
+        text.fontFeatureSettings = "tnum"
+        text.color = alphaOf(Color.WHITE, a)
+        text.textAlign = Paint.Align.RIGHT
+        val pct = if (known) "${(tr.frac * 100).toInt()}%" else ""
+        c.drawText(pct, right, midY - (text.ascent() + text.descent()) / 2, text)
+        val pctW = if (known) text.measureText("100%") + dp(12f) else 0f
+        text.textAlign = Paint.Align.LEFT
+        text.fontFeatureSettings = null
+        val tx = left + iconBox + dp(14f)
+        val room = max(0f, right - pctW - tx)
+        text.textSize = sp(16f)
+        // The end of a file name says what it is, so long ones are cut in the middle.
+        val name = TextUtils.ellipsize(l.title, text, room, TextUtils.TruncateAt.MIDDLE)
+        c.drawText(name, 0, name.length, tx, midY - dp(3f), text)
+        text.typeface = regular
+        text.textSize = sp(13f)
+        text.color = alphaOf(Color.WHITE, a * 0.6f)
+        val status = when {
+            tr.paused -> "Paused"
+            tr.stalled(t) -> "Waiting"
+            !known -> "Working on it"
+            tr.upload -> "Uploading"
+            else -> "In progress"
+        }
+        val sub = TextUtils.ellipsize(if (l.title == l.appName) status else "${l.appName} · $status", text, room, TextUtils.TruncateAt.END)
+        c.drawText(sub, 0, sub.length, tx, midY + sp(15f), text)
+        y += iconBox + dp(14f)
+
+        // Progress bar.
+        val bh = dp(8f)
+        fill.color = alphaOf(Color.WHITE, a * 0.12f)
+        c.drawRoundRect(left, y, right, y + bh, bh / 2, bh / 2, fill)
+        fill.color = alphaOf(col, a)
+        if (known) {
+            shownProgress += (tr.frac.toFloat() - shownProgress) * 0.15f
+            c.drawRoundRect(left, y, left + max(bh, (right - left) * shownProgress * open), y + bh, bh / 2, bh / 2, fill)
+        } else if (!tr.paused) {
+            val w = (right - left) * 0.3f
+            val x = left - w + (right - left + w) * ((t % 1500L) / 1500f)
+            c.save()
+            c.clipRect(left, y, right, y + bh)
+            c.drawRoundRect(x, y, x + w, y + bh, bh / 2, bh / 2, fill)
+            c.restore()
+        }
+        y += bh + dp(16f)
+
+        // The phone's traffic, second by second.
+        text.typeface = regular
+        text.textSize = sp(12f)
+        text.color = alphaOf(Color.WHITE, a * 0.55f)
+        val rowH = dp(18f) * cardScale()
+        val base = y + rowH - dp(5f)
+        c.drawText("Internet", left, base, text)
+        text.typeface = bold
+        text.textAlign = Paint.Align.RIGHT
+        val upText = "↑ ${ProgressText.size((tr.up.lastOrNull() ?: 0f).toDouble())}/s"
+        val downText = "↓ ${ProgressText.size((tr.down.lastOrNull() ?: 0f).toDouble())}/s"
+        c.drawText(upText, right, base, text)
+        text.color = alphaOf(col, a)
+        c.drawText(downText, right - text.measureText(upText) - dp(12f), base, text)
+        text.textAlign = Paint.Align.LEFT
+        y += rowH + dp(6f)
+        drawTraffic(c, tr, left, y, right, y + dp(58f), col, a * open, t)
+        y += dp(58f + 14f)
+
+        // Speed, time left and size.
+        val own = tr.speed(t)
+        val phone = tr.phoneSpeed()
+        val speed = own ?: phone
+        val eta = tr.left(t)
+        val stats = listOf(
+            // Without a file size, the phone's own speed is the closest there is; say so.
+            (if (own == null && phone != null) "Phone speed" else "Speed") to (speed?.let { "${ProgressText.size(it)}/s" } ?: "…"),
+            "Time left" to when {
+                tr.paused -> "Paused"
+                tr.stalled(t) -> "Waiting"
+                eta != null -> ProgressText.duration(eta)
+                known -> "Working out…"
+                else -> "Unknown"
+            },
+            (if (tr.upload) "Uploaded" else "Downloaded") to (tr.amount() ?: if (known) pct else "Unknown"),
+        )
+        val gap = dp(8f)
+        // The size needs the most room.
+        val unit = (right - left - 2 * gap) / 3.3f
+        val th = dp(54f) * cardScale()
+        var x = left
+        for ((i, s) in stats.withIndex()) {
+            val tw = if (i == 2) unit * 1.3f else unit
+            val ta = smooth(0.2f + i * 0.1f, 0.6f + i * 0.1f, (t - cardOpenedAt) / 800f)
+            val off = dp(8f) * (1f - ta)
+            fill.color = alphaOf(Color.WHITE, a * ta * 0.08f)
+            c.drawRoundRect(x, y + off, x + tw, y + th + off, dp(14f), dp(14f), fill)
+            text.typeface = regular
+            text.textSize = sp(11f)
+            text.color = alphaOf(Color.WHITE, a * ta * 0.55f)
+            val lab = TextUtils.ellipsize(s.first, text, tw - dp(18f), TextUtils.TruncateAt.END)
+            c.drawText(lab, 0, lab.length, x + dp(10f), y + off + dp(8f) - text.ascent(), text)
+            text.typeface = bold
+            text.textSize = sp(14f)
+            // Shrink a long value a little before cutting it.
+            val want = text.measureText(s.second)
+            if (want > tw - dp(18f)) text.textSize = sp(14f) * max(0.75f, (tw - dp(18f)) / want)
+            text.color = alphaOf(Color.WHITE, a * ta)
+            val v = TextUtils.ellipsize(s.second, text, tw - dp(16f), TextUtils.TruncateAt.END)
+            c.drawText(v, 0, v.length, x + dp(10f), y + off + th - dp(10f), text)
+            x += tw + gap
+        }
+        y += th
+
+        if (record) downloadHits.clear()
+        val buttons = cardButtons(l)
+        if (buttons.isEmpty()) return
+        y += dp(12f)
+        val bw = (right - left - gap * (buttons.size - 1)) / buttons.size
+        for ((i, act) in buttons.withIndex()) {
+            val label = act?.title ?: "Open"
+            val stop = label.lowercase().let { "cancel" in it || "stop" in it }
+            val box = RectF(left + i * (bw + gap), y, left + i * (bw + gap) + bw, y + dp(44f))
+            fill.color = if (act == null) alphaOf(col, a) else if (stop) alphaOf(RED, a * 0.24f) else alphaOf(Color.WHITE, a * 0.13f)
+            c.drawRoundRect(box, dp(22f), dp(22f), fill)
+            text.typeface = bold
+            text.textSize = sp(14f)
+            text.color = alphaOf(if (act == null) SideArt.onColor(col) else if (stop) 0xFFFF8A80.toInt() else Color.WHITE, a)
+            text.textAlign = Paint.Align.CENTER
+            val lab = TextUtils.ellipsize(label, text, bw - dp(14f), TextUtils.TruncateAt.END)
+            c.drawText(lab, 0, lab.length, box.centerX(), box.centerY() - (text.ascent() + text.descent()) / 2, text)
+            text.textAlign = Paint.Align.LEFT
+            if (record) downloadHits.add(box to act)
+        }
+    }
+
+    /** Download as a filled curve with upload as a thin line over it, sliding left as time passes. */
+    private fun drawTraffic(c: Canvas, tr: DownloadTrack, l: Float, t: Float, r: Float, b: Float, color: Int, a: Float, now: Long) {
+        fill.color = alphaOf(Color.WHITE, a * 0.05f)
+        c.drawRoundRect(l, t, r, b, dp(14f), dp(14f), fill)
+        val peak = max(20_000f, max(tr.down.maxOrNull() ?: 0f, tr.up.maxOrNull() ?: 0f)) * 1.15f
+        graphTop = if (graphTop <= 0f) peak else graphTop + (peak - graphTop) * 0.12f
+        if (tr.down.size < 2) return
+        val step = (r - l) / (DownloadTrack.SECONDS - 2)
+        // The newest second slides in from the right edge instead of popping in.
+        val slide = ((now - tr.netAt) / 1000f).coerceIn(0f, 1f)
+        val foot = b - dp(5f)
+        fun yOf(v: Float) = foot - (foot - t - dp(6f)) * (v / graphTop).coerceIn(0f, 1f)
+        fun trace(list: ArrayDeque<Float>): Float {
+            iconPath.reset()
+            val n = list.size
+            var px = 0f
+            var py = 0f
+            var first = 0f
+            for (i in 0 until n) {
+                val x = r + step * (1f - slide) - (n - 1 - i) * step
+                val y = yOf(list[i])
+                if (i == 0) {
+                    iconPath.moveTo(x, y)
+                    first = x
+                } else iconPath.cubicTo((px + x) / 2, py, (px + x) / 2, y, x, y)
+                px = x
+                py = y
+            }
+            // Hold the last value until the next one arrives.
+            iconPath.lineTo(r + step, py)
+            return first
+        }
+        c.save()
+        gooPath.reset()
+        gooPath.addRoundRect(l, t, r, b, dp(14f), dp(14f), Path.Direction.CW)
+        c.clipPath(gooPath)
+        val x0 = trace(tr.down)
+        strokePaint.strokeWidth = dp(2f)
+        strokePaint.color = alphaOf(color, a)
+        c.drawPath(iconPath, strokePaint)
+        iconPath.lineTo(r + step, b)
+        iconPath.lineTo(x0, b)
+        iconPath.close()
+        sweepPaint.shader = LinearGradient(0f, t, 0f, b, alphaOf(color, a * 0.42f), alphaOf(color, a * 0.03f), Shader.TileMode.CLAMP)
+        c.drawPath(iconPath, sweepPaint)
+        trace(tr.up)
+        strokePaint.strokeWidth = dp(1.4f)
+        strokePaint.color = alphaOf(Color.WHITE, a * 0.6f)
+        c.drawPath(iconPath, strokePaint)
+        c.restore()
+    }
 
     private fun batteryCardHeight() = barH + dp(206f) * (0.85f + 0.15f * textScale)
 
@@ -1236,6 +1518,10 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         if (card == Kind.BATTERY_INFO) {
             val h = batteryCardHeight()
             return Shape(Kind.BATTERY_INFO, fullWidth(), h, cardR(h), 1f, "battery", y = cy)
+        }
+        if (card == Kind.DOWNLOAD) live[downloadKey]?.let { l ->
+            val h = downloadCardHeight(cardButtons(l).isNotEmpty())
+            return Shape(Kind.DOWNLOAD, fullWidth(), h, cardR(h), 1f, l, y = cy)
         }
         if (tr is NotifInfo) {
             val h = notifHeight(tr)
@@ -1588,7 +1874,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             (to.kind == Kind.MEDIA || to.kind == Kind.PLAYER) && m != null -> m.accent
             to.kind == Kind.BATTERY || to.kind == Kind.BATTERY_INFO -> GREEN
             to.kind == Kind.ALERT -> (to.payload as? AlertInfo)?.color ?: Color.WHITE
-            to.kind == Kind.LIVE -> liveColor(to.payload as? LiveActivity)
+            to.kind == Kind.LIVE || to.kind == Kind.DOWNLOAD -> liveColor(to.payload as? LiveActivity)
             else -> Color.WHITE
         }
     }
@@ -1860,7 +2146,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
         val m = media
         val liveContent = (to.kind == Kind.MEDIA && m?.playing == true && (waveform || spinArt)) ||
-            to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.LIVE || to.kind == Kind.CALL || to.kind == Kind.NOTIF ||
+            to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.DOWNLOAD || to.kind == Kind.LIVE || to.kind == Kind.CALL || to.kind == Kind.NOTIF ||
             (to.kind == Kind.ALERT && (to.payload as? AlertInfo)?.kind == AlertKind.UNLOCK) ||
             (bubTarget > 0f && (bubKind == Kind.LIVE || bubKind == Kind.MEDIA))
         if (animating) {
@@ -2286,7 +2572,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 "app" -> host.media()?.openApp()
                 else -> openCard(Kind.PLAYER)
             }
-            Kind.LIVE -> (item.second as? LiveActivity)?.intent?.let { sendPendingIntent(context, it) }
+            Kind.LIVE -> l?.let { openLive(it) }
             Kind.BATTERY -> if (batteryDetailsOn) openCard(Kind.BATTERY_INFO)
             else -> Unit
         }
@@ -2596,7 +2882,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             Kind.LIVE -> {
                 val l = bubPayload as? LiveActivity
                 val own = l?.onTap
-                if (own != null) own() else l?.intent?.let { sendPendingIntent(context, it) }
+                if (own != null) own() else if (l != null) openLive(l)
             }
             Kind.BATTERY -> if (batteryDetailsOn) openCard(Kind.BATTERY_INFO)
             else -> Unit
@@ -2631,6 +2917,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 }
             }
             Kind.BATTERY_INFO -> drawBatteryCard(c, r, alpha)
+            Kind.DOWNLOAD -> (s.payload as? LiveActivity)?.let { drawDownloadCard(c, r, live[it.key] ?: it, alpha, record) }
             Kind.CALL -> (s.payload as? LiveActivity)?.let { drawCallCard(c, r, live[it.key] ?: it, alpha, record) }
             Kind.IDLE, Kind.HIDDEN -> Unit
         }
@@ -4431,7 +4718,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 tappedNow = false
                 return true
             }
-            if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO) {
+            if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.DOWNLOAD) {
                 onTap(e.x, e.y)
                 return true
             }
@@ -4506,7 +4793,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             if (velocityY < 0) {
                 when (to.kind) {
                     Kind.NOTIF, Kind.ALERT -> dismissTransient()
-                    Kind.PLAYER, Kind.BATTERY_INFO -> closeCard()
+                    Kind.PLAYER, Kind.BATTERY_INFO, Kind.DOWNLOAD -> closeCard()
                     Kind.CALL -> {
                         (to.payload as? LiveActivity)?.let { if (it.incoming) dismissedLive.add(it.key) }
                         closeCard()
@@ -4524,6 +4811,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 openCard(Kind.PLAYER)
             } else if ((to.kind == Kind.BATTERY || isChargeAlert()) && batteryDetailsOn) {
                 openCard(Kind.BATTERY_INFO)
+            } else if (to.kind == Kind.LIVE) {
+                (to.payload as? LiveActivity)?.let { downloadFor(it) }?.let { openDownload(it) }
             }
             return true
         }
@@ -4566,6 +4855,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun closeCard() {
         card = null
+        main.removeCallbacks(collapse)
         queueOpen = false
         lyricsOpen = false
         main.removeCallbacks(batteryPoll)
@@ -4574,7 +4864,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun bumpCollapse() {
         main.removeCallbacks(collapse)
-        main.postDelayed(collapse, playerMs)
+        // A download is worth watching, so its card stays much longer.
+        main.postDelayed(collapse, if (card == Kind.DOWNLOAD) 90_000L else playerMs)
     }
 
     private fun onTap(x: Float, y: Float) {
@@ -4604,7 +4895,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 } else if (l != null && l.isCall) {
                     callKey = l.key
                     openCard(Kind.CALL)
-                } else l?.intent?.let { sendPendingIntent(context, it) }
+                } else if (l != null) openLive(l)
             }
             Kind.CALL -> {
                 val hit = callHits.firstOrNull { it.first.contains(x, y) }
@@ -4636,6 +4927,21 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 }
             }
             Kind.BATTERY_INFO -> closeCard()
+            Kind.DOWNLOAD -> {
+                val hit = downloadHits.firstOrNull { it.first.contains(x, y) }
+                val act = hit?.second
+                if (hit == null) closeCard()
+                else if (act == null) {
+                    closeCard()
+                    (to.payload as? LiveActivity)?.intent?.let { sendPendingIntent(context, it) }
+                    buzz()
+                } else {
+                    // Pause and Cancel leave the card open, so you can see that they worked.
+                    sendPendingIntent(context, act.intent)
+                    bumpCollapse()
+                    buzz()
+                }
+            }
             Kind.PLAYER -> {
                 val mw = host.media()
                 bumpCollapse()
@@ -4702,7 +5008,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     fun handleTouch(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_OUTSIDE -> {
-                if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO) closeCard()
+                if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.DOWNLOAD) closeCard()
                 return false
             }
             MotionEvent.ACTION_DOWN -> {
@@ -4722,14 +5028,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     tmp.inset(-dp(6f), -dp(6f))
                 }
                 if (!tmp.contains(e.x, e.y) || (to.alpha <= 0f && !hiddenIdle)) {
-                    if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO) closeCard()
+                    if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.DOWNLOAD) closeCard()
                     return false
                 }
                 swipeDownX = e.rawX
                 swipeDownY = e.rawY
                 swipeFired = false
                 if (pressSquish) {
-                    pressTarget = if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.NOTIF) 0.985f else 0.94f
+                    pressTarget = if (to.kind == Kind.PLAYER || to.kind == Kind.BATTERY_INFO || to.kind == Kind.DOWNLOAD || to.kind == Kind.NOTIF) 0.985f else 0.94f
                     invalidate()
                 }
                 if (to.kind == Kind.PLAYER && !animating) {
