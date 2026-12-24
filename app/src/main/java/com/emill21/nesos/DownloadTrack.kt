@@ -107,6 +107,9 @@ class DownloadTrack {
     private var lastRx = -1L
     private var lastTx = -1L
 
+    /** False if the app never says how far along it is. */
+    private var measured = false
+
     /** How much is done, 0 to 1. */
     var frac = 0.0
         private set
@@ -122,6 +125,7 @@ class DownloadTrack {
         if (l.title != title || f < frac - 0.02) points.clear()
         title = l.title
         frac = f
+        measured = sizes?.first != null || l.progressMax > 0 && !l.indeterminate
         total = sizes?.second ?: 0.0
         said = sizes?.first
         saidSpeed = ProgressText.speed(l.detail)
@@ -169,7 +173,7 @@ class DownloadTrack {
     }
 
     /** Nothing has moved for a while. */
-    fun stalled(now: Long) = !paused && points.isNotEmpty() && frac < 1.0 && now - points.last().at > 25_000L
+    fun stalled(now: Long) = measured && !paused && points.isNotEmpty() && frac < 1.0 && now - points.last().at > 25_000L
 
     /** Bytes a second for this file. Null if there's no way to know. */
     fun speed(now: Long): Double? = when {

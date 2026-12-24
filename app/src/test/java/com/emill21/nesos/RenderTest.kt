@@ -110,6 +110,8 @@ class RenderTest {
         return LiveActivity(k, "a.b", "Chrome", t, null, 0L, false, false, false, prog, max, ind, if (open) pi else null, detail = detail, actions = acts.map { LiveAction(it, pi) }, glyph = "download", item = Prefs.LIVE_PROGRESS)
     }
     @Test fun words() {
+        run { val q = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 40f }; val n = "holiday-photos-2026-final-version.zip"
+            println("TRK trim: full=${q.measureText(n)} asked for 300, test's stand-in gives '${android.text.TextUtils.ellipsize(n, q, 300f, android.text.TextUtils.TruncateAt.MIDDLE)}'; shadowed=${runCatching { Class.forName("org.robolectric.shadows.ShadowTextUtils") }.isSuccess}") }
         fun t(s: String, sz: String?, sp: String?, l: Long?) {
             val a = ProgressText.sizes(s)?.let { "${it.first?.toLong()}/${it.second.toLong()}" }; val b = ProgressText.speed(s)?.toLong()?.toString(); val c = ProgressText.timeLeft(s)?.div(1000)
             println((if (a == sz && b == sp && c == l) "OK  " else "WRONG ") + "'$s' -> $a | $b | $c")
