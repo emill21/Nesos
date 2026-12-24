@@ -128,36 +128,137 @@ class RenderTest {
         p.update(dl("a", "app", "Installing", 0), 24000); println("TRK restart left=${p.left(24000)} frac=${p.frac} (want null 0)")
         tr.update(dl("a", "f.zip", "40 MB / 100 MB", 40, acts = listOf("Resume")), now); println("TRK paused=${tr.paused} speed=${tr.speed(now)} left=${tr.left(now)}")
     }
-    @Test fun card() {
-        val app = RuntimeEnvironment.getApplication(); IconLibrary.start(app)
-        val dm = app.resources.displayMetrics; val d = dm.density; val sw = dm.widthPixels
-        val hole = android.graphics.Rect(sw / 2 - (13 * d).toInt(), (8 * d).toInt(), sw / 2 + (13 * d).toInt(), (34 * d).toInt())
-        val host = java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(IslandView.Host::class.java)) { _, m, _ -> when (m.returnType) { Boolean::class.javaPrimitiveType -> false; Long::class.javaPrimitiveType -> 0L; String::class.java -> ""; else -> null } } as IslandView.Host
-        val rh = (400 * d).toInt(); val b = Bitmap.createBitmap(sw * 3, rh * 2, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(0xFF33507A.toInt())
-        val cases = listOf<(Int) -> LiveActivity>(
-            { i -> dl("a", "holiday-photos-2026-final-version.zip", "${i * 2}.4 MB / 120 MB", i * 2, 120, acts = listOf("Pause", "Cancel")) },
-            { i -> dl("a", "Minecraft", "Downloading", i * 2, acts = listOf("Cancel")) },
-            { i -> dl("a", "holiday.zip", "40.0 MB / 1.20 GB", 3, acts = listOf("Resume", "Cancel")) },
-            { i -> dl("a", "Uploading video.mp4", "${i * 3} MB of 900 MB", i * 3, 900, open = false) },
-            { i -> dl("a", "Chrome", "", 0, 0, ind = true) },
-            { i -> dl("a", "holiday.zip", "${i * 2} MB / 120 MB", i * 2, 120, acts = listOf("Pause", "Cancel")) },
+
+    private val pi get() = android.app.PendingIntent.getActivity(app, 0, android.content.Intent(app, MainActivity::class.java), android.app.PendingIntent.FLAG_IMMUTABLE)
+    private val forecast = """{"current":{"temperature_2m":41.6,"weather_code":2,"is_day":1,"precipitation":0,"apparent_temperature":37.2,"relative_humidity_2m":61,"wind_speed_10m":8.4},
+      "minutely_15":{"precipitation":[0,0,0,0,0,0]},
+      "hourly":{"time":["2026-12-24T09:00","2026-12-24T10:00","2026-12-24T11:00","2026-12-24T12:00","2026-12-24T13:00","2026-12-24T14:00","2026-12-24T15:00","2026-12-24T16:00"],
+      "temperature_2m":[41,42,44,46,47,45,40,38],"weather_code":[2,2,0,61,61,95,71,0],"is_day":[1,1,1,1,1,1,1,0],"precipitation_probability":[0,5,10,60,80,75,30,0]},
+      "daily":{"time":["2026-12-24","2026-12-25","2026-12-26","2026-12-27","2026-12-28","2026-12-29"],"weather_code":[3,0,61,71,95,2],"temperature_2m_max":[47,51,44,33,39,102],"temperature_2m_min":[35,33,36,-4,28,30],"precipitation_probability_max":[80,0,90,60,40,5]}}"""
+    private fun host(w: WeatherNow?) = java.lang.reflect.Proxy.newProxyInstance(javaClass.classLoader, arrayOf(IslandView.Host::class.java)) { _, m, _ ->
+        when { m.name == "weather" -> w
+            m.name == "batteryDetails" -> BatteryDetails(64, true, false, "Wall charger", 2310, 18.4f, 8.9f, 31.2f, "Good", 2_700_000, 212)
+            m.name == "outputName" -> "Pixel Buds"
+            m.returnType == Boolean::class.javaPrimitiveType -> false; m.returnType == Long::class.javaPrimitiveType -> 0L; m.returnType == String::class.java -> ""; else -> null }
+    } as IslandView.Host
+    private val dm get() = app.resources.displayMetrics
+    private fun hole(): android.graphics.Rect { val sw = dm.widthPixels; val d = dm.density; return android.graphics.Rect(sw / 2 - (13 * d).toInt(), (8 * d).toInt(), sw / 2 + (13 * d).toInt(), (34 * d).toInt()) }
+    private fun view(h: IslandView.Host): IslandView { val sw = dm.widthPixels
+        val v = IslandView(app, h); v.configure(sw, hole(), false); v.setStatusBar((sw * .12f).toInt(), (sw * .86f).toInt(), true, false)
+        v.measure(android.view.View.MeasureSpec.makeMeasureSpec(sw, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(2000, android.view.View.MeasureSpec.EXACTLY)); v.layout(0, 0, sw, 2000); return v }
+    private fun get(v: IslandView, f: String): Any? = IslandView::class.java.getDeclaredField(f).apply { isAccessible = true }.get(v)
+    private fun kind(v: IslandView): String { val to = get(v, "to")!!; return to.javaClass.getDeclaredField("kind").apply { isAccessible = true }.get(to).toString() }
+    private fun height(v: IslandView): Float { val to = get(v, "to")!!; return to.javaClass.getDeclaredField("h").apply { isAccessible = true }.get(to) as Float }
+    private fun tap(v: IslandView, x: Float, y: Float) { IslandView::class.java.getDeclaredMethod("onTap", Float::class.java, Float::class.java).apply { isAccessible = true }.invoke(v, x, y) }
+    private val art by lazy { Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888).also { val c = Canvas(it); c.drawColor(0xFFE0603A.toInt()); c.drawCircle(130f, 80f, 60f, Paint(1).apply { color = 0xFFFFD27A.toInt() }) } }
+    private fun song(playing: Boolean = true) = MediaInfo("Golden Hour Drive", "The Lanterns", art, 0xFFFF9E6B.toInt(), playing, 215_000, 80_000, android.os.SystemClock.elapsedRealtime(), 1f, "a", appName = "Spotify", blur = Bitmap.createScaledBitmap(art, 6, 6, true))
+    private fun timer(ms: Long = 754_000, run: Boolean = true) = LiveActivity("t", "a.b", "Clock", "Pasta timer", null, System.currentTimeMillis() + ms, true, true, false, 0, 0, false, pi, frozenMs = if (run) -1L else ms, actions = listOf(LiveAction(if (run) "Pause" else "Resume", pi), LiveAction("Add 1 min", pi)), item = Prefs.LIVE_TIMERS)
+    private fun nav(detail: String = "12 min · 3.4 mi · 1:05 PM ETA") = LiveActivity("n", "a.b", "Maps", "400 ft", null, 0L, false, false, false, 0, 0, false, pi, isNav = true, subtitle = "Turn left onto Martin Luther King Jr Boulevard toward Downtown", detail = detail, actions = listOf(LiveAction("Exit navigation", pi)), item = Prefs.LIVE_NAV)
+    private fun call() = LiveActivity("c", "a.b", "Phone", "Jordan Lee", null, 0L, false, true, true, 0, 0, false, pi, frozenMs = 83_000, actions = listOf(LiveAction("Hang up", pi), LiveAction("Speaker", pi), LiveAction("Mute", pi)), item = Prefs.LIVE_CALLS)
+    private fun note() = NotifInfo("x", "a.b", "Messages", "Jordan Lee", "Are we still on for tonight? I can bring the snacks and the big speaker if you want", art, art, true, pi, listOf(NotifAction("Mark as read", pi, null), NotifAction("Mute", pi, null)), 0xFF5DB4FF.toInt())
+
+    @Test fun cards() {
+        IconLibrary.start(app); val sw = dm.widthPixels; val d = dm.density; val hole = hole()
+        val w = Weather.read(org.json.JSONObject(forecast), true, "Springfield, Illinois")!!
+        println("CARD weather read temp=${w.temp} feels=${w.feels} hours=${w.hours.map { it.label + it.temp + it.icon }} days=${w.days.map { it.label + it.low + "/" + it.high }} wind=${w.wind}")
+        Prefs.setStr(app, Prefs.IDLE_SHOWS, "weather")
+        val cy = hole.exactCenterY()
+        val cases = listOf<Triple<String, IslandView.Kind, (IslandView) -> Unit>>(
+            Triple("timer", IslandView.Kind.TIMER) { v -> v.putLive(timer(900_000)); v.putLive(timer()); tap(v, sw / 2f, cy) },
+            Triple("nav", IslandView.Kind.NAV) { v -> v.putLive(nav()); tap(v, sw / 2f, cy) },
+            Triple("weather", IslandView.Kind.WEATHER) { v -> tap(v, sw / 2f + 100, cy) },
+            Triple("download", IslandView.Kind.DOWNLOAD) { v -> v.putLive(dl("a", "holiday.zip", "42 MB / 120 MB", 42, 120, acts = listOf("Pause", "Cancel"))); tap(v, sw / 2f, cy) },
+            Triple("battery", IslandView.Kind.BATTERY_INFO) { v -> v.setBattery(true, 64); v.showSampleCard() },
+            Triple("call", IslandView.Kind.CALL) { v -> v.putLive(call()); tap(v, sw / 2f, cy) },
+            Triple("note", IslandView.Kind.NOTIF) { v -> v.showNotification(note()) },
+            Triple("player", IslandView.Kind.PLAYER) { v -> v.setMedia(song()); tap(v, sw / 2f, cy) },
         )
-        cases.forEachIndexed { k, f ->
-            Prefs.setBool(app, Prefs.DROP_CARDS, k != 5)
-            val v = IslandView(app, host); var rx = 0L; var tx = 0L; var s = 0
-            v.traffic = { s++; rx += (2_400_000 + 1_900_000 * kotlin.math.sin(s * 0.7) * kotlin.math.cos(s * 0.23)).toLong(); tx += (260_000 + 200_000 * kotlin.math.sin(s * 0.5)).toLong(); rx to tx }
-            v.configure(sw, hole, false); v.setStatusBar((sw * .12f).toInt(), (sw * .86f).toInt(), true, false)
-            v.measure(android.view.View.MeasureSpec.makeMeasureSpec(sw, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(2000, android.view.View.MeasureSpec.EXACTLY)); v.layout(0, 0, sw, 2000)
-            val one = Bitmap.createBitmap(sw, rh, Bitmap.Config.ARGB_8888); val oc = Canvas(one)
-            fun run(n: Int) = repeat(n) { org.robolectric.shadows.ShadowLooper.idleMainLooper(50, java.util.concurrent.TimeUnit.MILLISECONDS); oc.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR); v.draw(oc) }
-            for (i in 1..30) { v.putLive(f(i)); run(20) }
-            val tap = IslandView::class.java.getDeclaredMethod("onTap", Float::class.java, Float::class.java).apply { isAccessible = true }
-            tap.invoke(v, sw / 2f, hole.exactCenterY()); run(40); v.putLive(f(31)); run(10)
-            c.drawBitmap(one, (k % 3 * sw).toFloat(), (k / 3 * rh).toFloat(), null)
-            c.drawCircle(k % 3 * sw + hole.exactCenterX(), k / 3 * rh + hole.exactCenterY(), hole.width() / 2f, Paint(1).apply { color = 0xFF3A3A40.toInt() })
-            val kind = { val to = IslandView::class.java.getDeclaredField("to").apply { isAccessible = true }.get(v); to.javaClass.getDeclaredField("kind").apply { isAccessible = true }.get(to).toString() }
-            val before = kind(); v.removeLive("a"); println("CARD $k open=$before after finish=${kind()}")
+        for (cmp in listOf(false, true)) {
+            val rh = ((if (cmp) 250 else 440) * d).toInt()
+            for (half in 0..1) {
+                val set = cases.drop(half * 4).take(4)
+                val b = Bitmap.createBitmap(sw * 4, rh * 3, Bitmap.Config.ARGB_8888); val c = Canvas(b)
+                c.drawRect(0f, 0f, b.width.toFloat(), b.height.toFloat(), Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 900f, 700f, intArrayOf(0xFF33507A.toInt(), 0xFFB8D0E8.toInt(), 0xFF7A4B33.toInt()), null, android.graphics.Shader.TileMode.MIRROR) })
+                listOf("classic", "tonal", "glass").forEachIndexed { row, look ->
+                    Prefs.setStr(app, Prefs.CARD_LOOK, look); Prefs.setBool(app, Prefs.CARD_COMPACT, cmp)
+                    set.forEachIndexed { k, (name, want, go) ->
+                        val v = view(host(w)); val one = Bitmap.createBitmap(sw, rh, Bitmap.Config.ARGB_8888); val oc = Canvas(one)
+                        fun run(n: Int) = repeat(n) { org.robolectric.shadows.ShadowLooper.idleMainLooper(40, java.util.concurrent.TimeUnit.MILLISECONDS); oc.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR); v.draw(oc) }
+                        run(15); go(v); run(50)
+                        println("CARD $name $look compact=$cmp kind=${kind(v)} height=${(height(v) / d).toInt()} ${if (kind(v) == want.name) "OK" else "WRONG"}")
+                        c.drawBitmap(one, (k * sw).toFloat(), (row * rh).toFloat(), null)
+                        c.drawCircle(k * sw + hole.exactCenterX(), row * rh + cy, hole.width() / 2f, Paint(1).apply { color = 0xFF3A3A40.toInt() })
+                    }
+                }
+                save(b, "cards_${if (cmp) "small" else "big"}_$half")
+            }
         }
-        save(b, "card")
+    }
+    /** Cards growing out of the camera, and every player style. */
+    @Test fun attached() {
+        IconLibrary.start(app); val sw = dm.widthPixels; val d = dm.density; val hole = hole(); val cy = hole.exactCenterY(); val rh = (470 * d).toInt()
+        val w = Weather.read(org.json.JSONObject(forecast), true, "Springfield")!!
+        Prefs.setBool(app, Prefs.DROP_CARDS, false); Prefs.setStr(app, Prefs.IDLE_SHOWS, "weather")
+        val styles = listOf("classic", "lyrics", "waveform", "glass", "carousel")
+        val b = Bitmap.createBitmap(sw * 5, rh * 2, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(0xFF33507A.toInt())
+        fun shot(k: Int, go: (IslandView) -> Unit) {
+            val v = view(host(w)); val one = Bitmap.createBitmap(sw, rh, Bitmap.Config.ARGB_8888); val oc = Canvas(one)
+            fun run(n: Int) = repeat(n) { org.robolectric.shadows.ShadowLooper.idleMainLooper(40, java.util.concurrent.TimeUnit.MILLISECONDS); oc.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR); v.draw(oc) }
+            run(10); go(v); run(50)
+            c.drawBitmap(one, (k % 5 * sw).toFloat(), (k / 5 * rh).toFloat(), null)
+            c.drawCircle(k % 5 * sw + hole.exactCenterX(), k / 5 * rh + cy, hole.width() / 2f, Paint(1).apply { color = 0xFF3A3A40.toInt() })
+        }
+        styles.forEachIndexed { i, st -> Prefs.setStr(app, Prefs.PLAYER_STYLE, st); shot(i) { v -> v.setMedia(song()); tap(v, sw / 2f, cy) } }
+        shot(5) { v -> v.putLive(timer()); tap(v, sw / 2f, cy) }
+        shot(6) { v -> v.putLive(nav()); tap(v, sw / 2f, cy) }
+        shot(7) { v -> tap(v, sw / 2f + 100, cy) }
+        shot(8) { v -> v.putLive(call()); tap(v, sw / 2f, cy) }
+        shot(9) { v -> v.setBattery(true, 64); v.showSampleCard() }
+        save(b, "attached")
+    }
+    /** How many times a minute each thing asks to be drawn. */
+    @Test fun frames() {
+        IconLibrary.start(app); val sw = dm.widthPixels; val cy = hole().exactCenterY()
+        val w = Weather.read(org.json.JSONObject(forecast), true, "Springfield")!!
+        val cases = listOf<Pair<String, (IslandView) -> Unit>>(
+            "resting" to { _ -> }, "resting with weather" to { _ -> Prefs.setStr(app, Prefs.IDLE_SHOWS, "weather") }, "resting with time" to { _ -> Prefs.setStr(app, Prefs.IDLE_SHOWS, "time") },
+            "music" to { v -> v.setMedia(song()) }, "music paused" to { v -> v.setMedia(song(false)) }, "timer" to { v -> v.putLive(timer()) }, "directions" to { v -> v.putLive(nav()) },
+            "download" to { v -> v.putLive(dl("a", "f", "", 40)) }, "download unknown" to { v -> v.putLive(dl("a", "f", "", 0, 0, ind = true)) }, "charging" to { v -> v.setBattery(true, 50) },
+            "timer card" to { v -> v.putLive(timer()); tap(v, sw / 2f, cy) }, "download card" to { v -> v.putLive(dl("a", "f", "", 40)); tap(v, sw / 2f, cy) }, "neon skin" to { v -> Prefs.setStr(app, Prefs.SKIN, "neon"); v.prefsChanged() },
+        )
+        for (mode in listOf("normal", "saving", "screen off")) cases.forEach { (name, go) ->
+            Prefs.setStr(app, Prefs.IDLE_SHOWS, "nothing"); Prefs.setStr(app, Prefs.SKIN, "classic"); Prefs.setBool(app, Prefs.CHARGE_PILL, true)
+            val v = view(host(w)); val oc = Canvas(Bitmap.createBitmap(sw, 1400, Bitmap.Config.ARGB_8888))
+            if (mode == "saving") v.setSaving(true)
+            go(v); v.prefsChanged()
+            val main = get(v, "main") as android.os.Handler; val tick = get(v, "tick") as Runnable
+            fun step() { org.robolectric.shadows.ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS) }
+            repeat(150) { step(); v.draw(oc) }
+            if (mode == "screen off") v.setAwake(false)
+            var n = 0; var pending = main.hasCallbacks(tick)
+            if (!pending) { v.draw(oc); pending = main.hasCallbacks(tick) }
+            // 10 seconds: draw only when the view's own timer went off.
+            repeat(1000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(10, java.util.concurrent.TimeUnit.MILLISECONDS); if (pending && !main.hasCallbacks(tick)) { n++; v.draw(oc); pending = main.hasCallbacks(tick) } }
+            println("CARD frames $mode ${name.padEnd(22)} ${"%.1f".format(n / 10f)} a second")
+        }
+    }
+    /** Cards must go away when what they show does. */
+    @Test fun closing() {
+        IconLibrary.start(app); val sw = dm.widthPixels; val cy = hole().exactCenterY(); val oc = Canvas(Bitmap.createBitmap(sw, 1400, Bitmap.Config.ARGB_8888))
+        fun run(v: IslandView, ms: Int) = repeat(ms / 40) { org.robolectric.shadows.ShadowLooper.idleMainLooper(40, java.util.concurrent.TimeUnit.MILLISECONDS); v.draw(oc) }
+        fun check(n: String, ok: Boolean, more: String = "") = println((if (ok) "OK  " else "WRONG ") + n + " " + more)
+        var v = view(host(null)); v.putLive(timer()); run(v, 600); tap(v, sw / 2f, cy); run(v, 800); check("timer opens", kind(v) == "TIMER"); v.removeLive("t"); check("timer removed closes", kind(v) == "IDLE", kind(v))
+        v = view(host(null)); v.putLive(timer(-3000)); v.putLive(timer(-3000)); run(v, 800); check("ended timer leaves", kind(v) == "IDLE", kind(v))
+        v = view(host(null)); v.putLive(timer(600_000)); run(v, 600); tap(v, sw / 2f, cy); run(v, 800); v.clockButton("a.b", "pause"); run(v, 100); check("pause freezes", v.liveSummary().first().contains("10:00") || v.liveSummary().first().contains("9:5"), v.liveSummary().toString()); v.clockButton("a.b", "delete"); check("delete closes", kind(v) == "IDLE", kind(v))
+        v = view(host(null)); v.openWeather(); run(v, 400); check("no forecast, no card", kind(v) == "IDLE", kind(v))
+        var went = false; v.showAlert(AlertInfo(AlertKind.NOTE, "Nesos update", "Get", -1, glyph = "m-download", onTap = { went = true })); run(v, 600); tap(v, sw / 2f, cy); check("alert tap runs", went && kind(v) == "IDLE", kind(v))
+        val w = Weather.read(org.json.JSONObject(forecast), true, "x"); v = view(host(w)); v.showAlert(AlertInfo(AlertKind.RAIN, "Rain soon", "in 15 min", -1, onTap = { v.openWeather() })); run(v, 600); tap(v, sw / 2f, cy); check("rain alert opens forecast", kind(v) == "WEATHER", kind(v))
+        Prefs.setBool(app, Prefs.TIMER_DETAILS, false); v = view(host(null)); v.putLive(timer()); run(v, 600); tap(v, sw / 2f, cy); check("switched off opens app", kind(v) == "LIVE", kind(v)); Prefs.setBool(app, Prefs.TIMER_DETAILS, true)
+        // updates
+        fun rel(tag: String, pre: Boolean, apk: Boolean = true) = """{"tag_name":"$tag","prerelease":$pre,"draft":false,"name":"N","body":"b","assets":[${if (apk) "{\"name\":\"Nesos.apk\",\"browser_download_url\":\"https://github.com/x/$tag\"}" else ""}]}"""
+        val js = "[" + listOf(rel("redesign-92", true), rel("v1.0.90", false), rel("v1.0.91", false, apk = false), rel("v1.0.85", false)).joinToString(",") + "]"
+        check("newest stable", Updater.newest(js, false)?.build == 90, "${Updater.newest(js, false)?.build}"); check("newest test", Updater.newest(js, true)?.build == 92); check("bad answer", Updater.newest("{}", true) == null)
+        fun n(t: String, a: String?, b: String?, c: String?) { val i = NavText.parse(t); check("nav '$t'", i.left == a && i.distance == b && i.arrival == c, "${i.left}|${i.distance}|${i.arrival}") }
+        n("12 min · 3.4 mi · 1:05 PM ETA", "12 min", "3.4 mi", "1:05 PM"); n("1 hr 5 min · 62 mi · 14:05", "1 hr 5 min", "62 mi", "14:05"); n("ETA 9:41 AM • 800 m", null, null, "9:41 AM"); n("Arrive at 3:30 p.m.", null, null, "3:30 p.m."); n("", null, null, null); n("toward Main St", null, null, null); n("5h 20m · 340 km · 11:50 PM", "5h 20m", "340 km", "11:50 PM")
     }
 }

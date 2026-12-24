@@ -154,6 +154,7 @@ fun HomeTab(
         }
 
         if (!a11y || !notif) SetupBanner(a11y, notif) { open(Page.ABOUT) }
+        UpdateBanner(resumeTick)
 
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(scheme.surfaceContainer).padding(6.dp),
@@ -501,6 +502,12 @@ val searchIndex = listOf(
     SearchItem("Screen time nudge", "screen time apps minutes", Page.BEHAVIOUR),
     SearchItem("Font and text size", "typeface text", Page.APPEARANCE),
     SearchItem("Card shadow", "shadow", Page.APPEARANCE),
+    SearchItem("Card style", "tonal glass classic compact smaller drop down cards look", Page.APPEARANCE),
+    SearchItem("Save battery", "battery drain power saver effects slow still pause", Page.BEHAVIOUR),
+    SearchItem("Updates", "new version build download beta test", Page.ABOUT),
+    SearchItem("Timer card", "tap timer details pause add minute", Page.LIVE),
+    SearchItem("Directions card", "maps turn arrival eta distance", Page.LIVE),
+    SearchItem("Forecast card", "weather hours days week", Page.WEATHER),
     SearchItem("Width and height", "size bigger smaller", Page.LAYOUT),
     SearchItem("Move the island", "position offset camera align", Page.LAYOUT),
     SearchItem("Stay clear of status bar icons", "overlap icons gap", Page.LAYOUT),

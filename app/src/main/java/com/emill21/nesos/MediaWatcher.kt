@@ -13,6 +13,7 @@ import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 
 /** Follows whatever app is playing music/video and exposes simple controls for it. */
 class MediaWatcher(
@@ -31,7 +32,7 @@ class MediaWatcher(
     private var art: Bitmap? = null
     private var accent: Int = Color.WHITE
     private var blur: Bitmap? = null
-    private val queueIcons = HashMap<Long, Bitmap?>()
+    private val queueIcons = HashMap<String, Bitmap?>()
     private val actionIcons = HashMap<String, Bitmap?>()
 
     private fun readActions(c: MediaController, st: PlaybackState?): List<MediaAction> {
@@ -62,12 +63,15 @@ class MediaWatcher(
     // Covers that apps share as links (content:// or https) are fetched in the background.
     private val loader = java.util.concurrent.Executors.newFixedThreadPool(2)
     private val loading = HashSet<String>()
+    private val failed = HashMap<String, Long>()
     private val uriCache = android.util.LruCache<String, Bitmap>(48)
 
     private fun coverFromUri(uri: android.net.Uri?, size: Int): Bitmap? {
         if (uri == null) return null
         val key = uri.toString() + "@" + size
         uriCache.get(key)?.let { return it }
+        // A link that just failed isn't asked for again at every play and pause.
+        if (SystemClock.elapsedRealtime() < (failed[key] ?: 0L)) return null
         if (!loading.add(key)) return null
         loader.execute {
             val bmp = try {
@@ -79,7 +83,11 @@ class MediaWatcher(
                 loading.remove(key)
                 if (bmp != null) {
                     uriCache.put(key, bmp)
+                    failed.remove(key)
                     refresh()
+                } else {
+                    if (failed.size > 100) failed.clear()
+                    failed[key] = SystemClock.elapsedRealtime() + 60_000L
                 }
             }
         }
@@ -190,7 +198,8 @@ class MediaWatcher(
                     ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI))?.let { android.net.Uri.parse(it) },
                 320,
             )
-        if (rawArt !== lastRawArt) {
+        // Every update hands over a fresh copy of the same cover, so compare the pictures themselves.
+        if (rawArt !== lastRawArt && !(rawArt != null && lastRawArt?.sameAs(rawArt) == true)) {
             lastRawArt = rawArt
             art = try {
                 rawArt?.squareScaled(192)
@@ -250,15 +259,17 @@ class MediaWatcher(
         val idx = q.indexOfFirst { it.queueId == activeId }
         val upcoming = if (idx >= 0) q.drop(idx + 1) else q
         val size = (ctx.resources.displayMetrics.density * 44).toInt()
-        val keep = HashSet<Long>()
+        val keep = HashSet<String>()
         val out = upcoming.take(8).map { item ->
             val d = item.description
-            keep.add(item.queueId)
-            val icon = queueIcons[item.queueId] ?: (try {
+            // Different apps, and new playlists, use the same numbers for other songs.
+            val id = "${c.packageName}/${item.queueId}/${d.title}"
+            keep.add(id)
+            val icon = queueIcons[id] ?: (try {
                 d.iconBitmap?.squareScaled(size)
             } catch (_: Exception) {
                 null
-            } ?: coverFromUri(d.iconUri, size))?.also { queueIcons[item.queueId] = it }
+            } ?: coverFromUri(d.iconUri, size))?.also { queueIcons[id] = it }
             QueueEntry(item.queueId, d.title?.toString() ?: "", d.subtitle?.toString() ?: "", icon)
         }
         queueIcons.keys.retainAll(keep)

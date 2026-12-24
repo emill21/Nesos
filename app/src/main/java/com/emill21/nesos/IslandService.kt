@@ -131,7 +131,9 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     System.currentTimeMillis() - lastRainAlert > 2 * 3600_000L
                 ) {
                     lastRainAlert = System.currentTimeMillis()
-                    alert(AlertKind.RAIN, "Rain soon", "in ${w.rainInMin} min", IslandView.BLUE, Prefs.RAIN_ALERT)
+                    view?.showAlert(
+                        AlertInfo(AlertKind.RAIN, "Rain soon", "in ${w.rainInMin} min", IslandView.BLUE, item = Prefs.RAIN_ALERT, onTap = { view?.openWeather() }),
+                    )
                 }
             }
         }.start()
@@ -168,6 +170,66 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
 
 
+    // ---- saving battery ----
+
+    private var screenOn = true
+    private var powerSave = false
+
+    /** Slower drawing and still effects: always, never, or when Battery Saver is on or the battery is low. */
+    private fun updateSaver() {
+        val low = !plugged && lastLevel in 0..20
+        view?.setSaving(
+            when (Prefs.str(this, Prefs.SAVER)) {
+                "always" -> true
+                "never" -> false
+                else -> powerSave || low
+            },
+        )
+    }
+
+    /** With the screen off there's nothing to draw or watch, so everything on a timer stops. */
+    private fun screenChanged(on: Boolean) {
+        screenOn = on
+        view?.setAwake(on)
+        listOf(periodicScan, modeLoop, screenTimeLoop, weatherLoop).forEach { main.removeCallbacks(it) }
+        updateAudio()
+        if (!on) return
+        main.postDelayed(periodicScan, 300L)
+        main.post(modeLoop)
+        main.postDelayed(screenTimeLoop, 30_000L)
+        val age = System.currentTimeMillis() - (weatherNow?.fetchedAt ?: 0L)
+        main.postDelayed(weatherLoop, (20 * 60_000L - age).coerceIn(1500L, 20 * 60_000L))
+        // A countdown that ended while the phone was asleep still gets its moment.
+        val at = Prefs.str(this, Prefs.COUNTDOWN_AT).toLongOrNull() ?: 0L
+        if (Prefs.bool(this, Prefs.COUNTDOWN_ON) && at in 1..System.currentTimeMillis()) {
+            main.removeCallbacks(countdownDone)
+            main.postDelayed(countdownDone, 800L)
+        }
+        checkUpdate()
+    }
+
+    // ---- updates ----
+
+    private var checkingUpdate = false
+
+    private fun checkUpdate() {
+        if (checkingUpdate || !Updater.due(this)) return
+        checkingUpdate = true
+        Thread {
+            Updater.check(applicationContext)
+            main.post {
+                checkingUpdate = false
+                val f = Updater.waiting(this) ?: return@post
+                // Once per build is enough. After that it waits on the home screen.
+                if (Prefs.sp(this).getString(Prefs.UPDATE_SEEN, "") == f.build.toString()) return@post
+                Prefs.setStr(this, Prefs.UPDATE_SEEN, f.build.toString())
+                view?.showAlert(
+                    AlertInfo(AlertKind.NOTE, "Nesos update", "Get", 0xFFB9B4FF.toInt(), glyph = "m-download", onTap = { Updater.download(this, f) }),
+                )
+            }
+        }.start()
+    }
+
     private var lastMedia: MediaInfo? = null
     private var audioFailed = false
 
@@ -183,7 +245,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     }
 
     private fun updateAudio() {
-        val want = lastMedia?.playing == true &&
+        val want = screenOn && lastMedia?.playing == true &&
             Prefs.bool(this, Prefs.AUDIO_REACTIVE) &&
             Prefs.bool(this, Prefs.WAVEFORM) &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -535,6 +597,11 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     fun noteGeometry(): FloatArray? = view?.noteGeometry()
 
     /** The note box stands in for the island while it's open. */
+    /** For the settings: opens a card so its look can be seen. */
+    fun showSampleCard() {
+        view?.showSampleCard()
+    }
+
     fun setNoteOpen(open: Boolean) {
         view?.setSuppressed(open)
     }
@@ -609,6 +676,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     val prev = lastLevel
                     lastLevel = pct
                     view?.setBattery(plugged, pct)
+                    updateSaver()
                     if (isInitialStickyBroadcast) return
                     if (!plugged && prev > 0 && pct >= 0 && Prefs.bool(ctx, Prefs.LOW_BATTERY)) {
                         val threshold = Prefs.float(ctx, Prefs.LOW_LEVEL).toInt()
@@ -672,14 +740,20 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
                     fgSince = 0L
                     stopSpeed()
                     updateLock()
+                    screenChanged(false)
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     restartScreenTime()
                     startSpeed()
                     updateLock()
+                    screenChanged(true)
                     modes?.wake()
                 }
                 Intent.ACTION_USER_PRESENT -> updateLock()
+                PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
+                    powerSave = getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+                    updateSaver()
+                }
             }
         }
     }
@@ -754,7 +828,8 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     private val periodicScan = object : Runnable {
         override fun run() {
             scanNow()
-            main.postDelayed(this, 4000L)
+            // Status bar changes ask for a look by themselves; this is only a safety net.
+            main.postDelayed(this, 10_000L)
         }
     }
 
@@ -920,6 +995,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
         }
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
@@ -949,7 +1025,6 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             micOn = am?.activeRecordingConfigurations?.any { !it.isClientSilenced } == true
         } catch (_: Exception) {
         }
-        main.postDelayed(weatherLoop, 1500L)
         updateCountdown()
         events = EventWatcher(this, main) { a -> view?.showAlert(a) }.also { it.start() }
         dndOn = getSystemService(NotificationManager::class.java)?.let {
@@ -961,10 +1036,10 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         Prefs.sp(this).registerOnSharedPreferenceChangeListener(this)
         updateGeometry()
         updateLock()
-        main.postDelayed(periodicScan, 500L)
-        main.postDelayed(screenTimeLoop, 30_000L)
         modes = ModeEngine(this, { fgPkg }) { started -> modesChanged(started) }
-        main.post(modeLoop)
+        powerSave = getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+        screenChanged(getSystemService(PowerManager::class.java)?.isInteractive != false)
+        updateSaver()
     }
 
     private fun currentLevel(): Int {
@@ -1022,6 +1097,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     /** Settings changed in bulk: read them all again. */
     fun refresh() {
         view?.prefsChanged()
+        updateSaver()
         updateAudio()
         requestScan()
     }
@@ -1033,13 +1109,14 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
     override fun onSharedPreferenceChanged(sp: SharedPreferences?, key: String?) {
         if (Prefs.quiet) return
         if (key == Prefs.MODES || key == Prefs.MIXES) modes?.reload()
-        if (key == Prefs.CALC_LAST || key == Prefs.DRAWER_LAST) return
+        if (key == Prefs.CALC_LAST || key == Prefs.DRAWER_LAST || key == Prefs.UPDATE_AT || key == Prefs.UPDATE_FOUND || key == Prefs.UPDATE_SEEN) return
         view?.prefsChanged()
         updateAudio()
         when (key) {
             Prefs.COUNTDOWN_ON, Prefs.COUNTDOWN_AT, Prefs.COUNTDOWN_LABEL -> updateCountdown()
             Prefs.WEATHER_ON, Prefs.WEATHER_LAT, Prefs.WEATHER_LON, Prefs.TEMP_UNIT -> refreshWeather()
             Prefs.LIVE_SPEED -> startSpeed()
+            Prefs.SAVER -> updateSaver()
             Prefs.LIVE_TORCH -> updateTorchPill()
             Prefs.LIVE_VOLUME -> if (!Prefs.bool(this, Prefs.LIVE_VOLUME)) view?.removeLive("nesos-volume")
             Prefs.LIVE_VOICE -> if (!Prefs.bool(this, Prefs.LIVE_VOICE)) view?.removeLive("nesos-voice")

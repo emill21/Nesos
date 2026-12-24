@@ -162,6 +162,8 @@ data class AlertInfo(
     val item: String = "",
     /** A drawn icon chosen for this item, replacing the built-in one. */
     val glyph: String = "",
+    /** What tapping it does, instead of just putting it away. */
+    val onTap: (() -> Unit)? = null,
 )
 
 /** Hands events from the notification listener to the island (both run in the same process). */
@@ -174,6 +176,13 @@ object IslandBus {
 
     fun postLive(a: LiveActivity) {
         main.post { onLive?.invoke(a) }
+    }
+
+    /** Set by the notification listener: reads one tucked-away notification again. */
+    var onRefresh: ((String) -> Unit)? = null
+
+    fun refresh(key: String) {
+        main.post { onRefresh?.invoke(key) }
     }
 
     fun liveRemoved(key: String) {
