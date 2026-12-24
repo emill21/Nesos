@@ -58,7 +58,7 @@ class EventWatcher(
     private fun say(key: String, kind: AlertKind, label: String, turnedOn: Boolean, color: Int, value: String? = null) {
         // Switches (Battery Saver, airplane mode, location…) only speak when they really flip.
         // Connections like Wi-Fi or headphones can change device without turning off, so they always speak.
-        if (kind != AlertKind.WIFI && kind != AlertKind.USB && kind.name !in setOf("HEADPHONES", "BLUETOOTH")) {
+        if (kind != AlertKind.WIFI && kind != AlertKind.USB && kind.name !in setOf("HEADSET", "BLUETOOTH")) {
             if (lastState[kind] == turnedOn) return
             lastState[kind] = turnedOn
         }
@@ -167,6 +167,8 @@ class EventWatcher(
     @Volatile
     private var lastHeadphonesAt = 0L
 
+    private var lastHeadphones: Pair<String, Boolean>? = null
+
     /** True right after a headphones alert, so the Bluetooth device alert doesn't repeat it. */
     fun headphonesJustShown() = SystemClock.uptimeMillis() - lastHeadphonesAt < 4000
 
@@ -178,8 +180,12 @@ class EventWatcher(
     private fun headphones(devices: Array<out AudioDeviceInfo>?, added: Boolean) {
         val d = devices?.firstOrNull { it.isSink && it.type in headphoneTypes } ?: return
         if (!settled() || !on(if (added) Prefs.EV_PHONES_ON else Prefs.EV_PHONES_OFF)) return
-        lastHeadphonesAt = SystemClock.uptimeMillis()
         val name = d.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() && it != android.os.Build.MODEL } ?: "Headphones"
+        // One pair can show up as two devices (calls and music): that's still one connection.
+        val same = lastHeadphones == name to added && headphonesJustShown()
+        lastHeadphones = name to added
+        lastHeadphonesAt = SystemClock.uptimeMillis()
+        if (same) return
         say(if (added) Prefs.EV_PHONES_ON else Prefs.EV_PHONES_OFF, AlertKind.HEADSET, name, added, 0xFFFFFFFF.toInt(), if (added) "Connected" else "Disconnected")
     }
 

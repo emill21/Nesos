@@ -184,9 +184,20 @@ object Prefs {
     const val MODE_PILL = "mode_pill"
 
     const val PROGRESS_DETAILS = "progress_details"
+    const val TIMER_DETAILS = "timer_details"
+    const val NAV_DETAILS = "nav_details"
+    const val WEATHER_DETAILS = "weather_details"
+    const val CARD_LOOK = "card_look"             // classic | tonal | glass
+    const val CARD_COMPACT = "card_compact"
+    const val SAVER = "saver"                     // auto | always | never
+    const val UPDATE_AUTO = "update_auto"
+    const val UPDATE_BETA = "update_beta"
+    const val UPDATE_AT = "update_at"
+    const val UPDATE_FOUND = "update_found"
+    const val UPDATE_SEEN = "update_seen"
 
     val boolDefaults = mapOf(
-        PROGRESS_DETAILS to true,
+        PROGRESS_DETAILS to true, TIMER_DETAILS to true, NAV_DETAILS to true, WEATHER_DETAILS to true, UPDATE_AUTO to true,
         MODE_PILL to true,
         ENABLED to true, GLOW to false, BUBBLE to true, DROP_CARDS to true, GOO to true, CARD_SHADOW to true,
         PLAYER_VOLUME to true, PLAYER_QUEUE to true, AUDIO_REACTIVE to true,
@@ -224,6 +235,7 @@ object Prefs {
     )
 
     val stringDefaults = mapOf(
+        CARD_LOOK to "classic", SAVER to "auto",
         DRAWER_FIRST to "toggles", DRAWER_LAST to "toggles",
         OUTLINE to "none", ISLAND_COLOR to "black", FONT to "default", BUBBLE_SIDE to "auto", TWO_MODE to "split", ACCENT to "auto", IDLE_SHOWS to "nothing",
         APP_THEME to "system", SKIN to "classic", COUNTDOWN_LABEL to "Countdown", COUNTDOWN_AT to "0", WEATHER_LAT to "", WEATHER_LON to "", WEATHER_PLACE to "", APP_COLORS to "wallpaper", PLAYER_BG to "blur", PLAYER_STYLE to "classic", PILL_RIGHT to "wave",
@@ -267,7 +279,12 @@ object Prefs {
     fun resetAll(c: Context) {
         val keepA = set(c, EXCLUDED)
         val keepB = set(c, HIDDEN_IN_APPS)
-        sp(c).edit().clear().apply()
+        // Things you made are kept too: losing them to a settings reset would hurt.
+        val made = listOf("note_draft", MIXES, MODES, DOCK_APPS, WEATHER_LAT, WEATHER_LON, WEATHER_PLACE).associateWith { sp(c).getString(it, null) }
+        val done = bool(c, ONBOARDED)
+        val e = sp(c).edit().clear().putBoolean(ONBOARDED, done)
+        made.forEach { (k, v) -> if (v != null) e.putString(k, v) }
+        e.apply()
         setSet(c, EXCLUDED, keepA)
         setSet(c, HIDDEN_IN_APPS, keepB)
     }

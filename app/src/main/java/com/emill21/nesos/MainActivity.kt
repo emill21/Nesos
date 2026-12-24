@@ -202,7 +202,7 @@ enum class Page(val title: String, val subtitle: String, val icon: ImageVector, 
     MODES("Automatic modes", "Change by time, place or app", Icons.Rounded.Schedule, Color(0xFF9A8CF5)),
     DOCK("App dock & calculator", "Your apps and a calculator in the island", Icons.Rounded.Apps, Color(0xFF3FB6A8)),
     BUILDER("Animation builder", "Make your own, then use it anywhere", Icons.Rounded.Animation, Color(0xFFE2739F)),
-    ABOUT("About & help", "Permissions, app theme, reset", Icons.Rounded.Info, Color(0xFF8E8E93)),
+    ABOUT("About & help", "Permissions, updates, app theme, reset", Icons.Rounded.Info, Color(0xFF8E8E93)),
 }
 
 enum class Tab(val label: String, val icon: ImageVector) {

@@ -217,6 +217,16 @@ private fun AppearancePage(onReset: () -> Unit) {
         PrefSlider("Text size", Prefs.TEXT_SCALE, 0.8f..1.3f) { "${(it * 100).roundToInt()}%" }
     }
     Section("Cards") {
+        PrefChoice(
+            "Style", Prefs.CARD_LOOK,
+            listOf("classic" to "Classic", "tonal" to "Tonal", "glass" to "Glass"),
+            desc = "For everything that drops down. Tonal is a flat color from the app or song; Glass lets the screen show through",
+        )
+        RowDivider()
+        PrefSwitch("Compact cards", "Shorter cards with just the main things. The player becomes one row", Prefs.CARD_COMPACT)
+        RowDivider()
+        ActionRow("See it", "Drops a card down on the island", "Show") { IslandService.instance?.showSampleCard() }
+        RowDivider()
         PrefSwitch("Card shadow", "A soft shadow under cards so they float above your apps", Prefs.CARD_SHADOW)
         RowDivider()
         PrefSwitch(
@@ -228,7 +238,7 @@ private fun AppearancePage(onReset: () -> Unit) {
     ResetButton(
         "Reset look",
         listOf(Prefs.ISLAND_COLOR, Prefs.OUTLINE, Prefs.GLOW, Prefs.FONT, Prefs.TEXT_SCALE, Prefs.CARD_RADIUS, Prefs.ISLAND_RADIUS,
-            Prefs.GOO, Prefs.ACCENT, Prefs.CARD_SHADOW, Prefs.SKIN),
+            Prefs.GOO, Prefs.ACCENT, Prefs.CARD_SHADOW, Prefs.SKIN, Prefs.CARD_LOOK, Prefs.CARD_COMPACT),
         onReset,
     )
 }
@@ -550,6 +560,12 @@ fun LivePage() {
             if (item.key == Prefs.LIVE_PROGRESS) {
                 Section { PrefSwitch("Tap for details", "Tap the pill to see speed, time left and a graph. Turn off to open the app instead", Prefs.PROGRESS_DETAILS) }
             }
+            if (item.key == Prefs.LIVE_TIMERS) {
+                Section { PrefSwitch("Tap for details", "Tap the pill for a big countdown with the clock app's own buttons. Turn off to open the app instead", Prefs.TIMER_DETAILS) }
+            }
+            if (item.key == Prefs.LIVE_NAV) {
+                Section { PrefSwitch("Tap for details", "Tap the pill for the next turn, time left and arrival. Turn off to open the app instead", Prefs.NAV_DETAILS) }
+            }
             if (item.key == Prefs.LIVE_SPEED) {
                 Section {
                     PrefSlider("Show network speed above", Prefs.SPEED_THRESHOLD, 100f..5000f, steps = 48) {
@@ -650,6 +666,8 @@ private fun WeatherPage() {
     }
     Section("Weather") {
         PrefSwitch("Weather", "Checks the weather every 20 minutes", Prefs.WEATHER_ON)
+        RowDivider()
+        PrefSwitch("Tap for the forecast", "Tap the weather on the resting island, or a rain alert, to see the next hours and days", Prefs.WEATHER_DETAILS)
         RowDivider()
         PrefSwitch("Rain alerts", "A heads-up on the island when rain is due within 45 minutes", Prefs.RAIN_ALERT)
         RowDivider()
@@ -902,6 +920,13 @@ fun AlertsPage() {
 private fun BehaviourPage() {
     val ctx = LocalContext.current
     var pick by remember { mutableStateOf(false) }
+    Section("Battery use") {
+        PrefChoice(
+            "Save battery", Prefs.SAVER,
+            listOf("auto" to "When it's low", "always" to "Always", "never" to "Never"),
+            desc = "Effects, skins and GIFs hold still, and waves and graphs move less often. \"When it's low\" means Battery Saver is on or you're at 20% or less",
+        )
+    }
     Section("When to hide") {
         PrefSwitch("In landscape", "Keep it out of sideways games and videos", Prefs.HIDE_LANDSCAPE)
         RowDivider()
@@ -1064,7 +1089,8 @@ private fun AboutPage(resumeTick: Int, onResetAll: () -> Unit) {
             Hint(
                 "Nesos only looks at the status bar (to keep clear of its icons) and at which app is open " +
                     "(for \"Hide in these apps\"). With \"Dance to the music\" on it measures how loud the music is, " +
-                    "without recording. Notifications are shown and forgotten. Nothing is stored or sent anywhere."
+                    "without recording. Notifications are shown and forgotten. It only goes online for the weather (your rough area), " +
+                    "lyrics (the song's name), album covers and looking for updates."
             )
         }
     }
@@ -1079,13 +1105,14 @@ private fun AboutPage(resumeTick: Int, onResetAll: () -> Unit) {
             Text(version, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+    UpdateSection()
     OutlinedButton(onClick = { confirm = true }, modifier = Modifier.fillMaxWidth()) { Text("Reset all settings") }
 
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Reset all settings?") },
-            text = { Text("Everything goes back to how it was when you installed Nesos. Your app lists are kept.") },
+            text = { Text("Everything goes back to how it was when you installed Nesos. Your app lists, dock, modes, notes and animations are kept.") },
             confirmButton = {
                 TextButton(onClick = {
                     Prefs.resetAll(ctx)

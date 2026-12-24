@@ -148,7 +148,16 @@ class NoteDraft(note: Note?) {
 
     /** Saves (adds or updates) and returns the saved note, or null if there was nothing to save. */
     fun save(c: Context): Note? {
-        if (isEmpty()) return null
+        if (isEmpty()) {
+            // Everything was erased from a saved note: don't bring the old words back.
+            if (id != 0L) NotesStore.delete(c, id)
+            id = 0L
+            return null
+        }
+        // Just looking at a note shouldn't move it to the top of the list.
+        if (id != 0L) NotesStore.get(c, id)?.let { old ->
+            if (old.text == text() && old.title == title.trim() && old.color == color && old.pinned == pinned && old.audio == audio) return old
+        }
         val now = System.currentTimeMillis()
         val n = Note(
             id = if (id != 0L) id else now,

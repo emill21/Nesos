@@ -454,3 +454,10 @@ fun AppChooser(title: String, chosen: Set<String>, onChange: (String, Boolean) -
         confirmButton = { TextButton(onClick = onDone) { Text("Done") } },
     )
 }
+
+/** The drawer and the note box follow the same card style as everything else that drops down. */
+fun cardBackdrop(c: android.content.Context, accent: Color): Color = when (Prefs.str(c, Prefs.CARD_LOOK)) {
+    "tonal" -> androidx.compose.ui.graphics.lerp(Color(0xFF141419), accent, 0.18f)
+    "glass" -> Color(0xD91B1B22)
+    else -> Color.Black
+}

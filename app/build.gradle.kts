@@ -12,8 +12,9 @@ android {
         applicationId = "com.emill21.nesos"
         minSdk = 30
         targetSdk = 35
-        versionCode = 41
-        versionName = "5.7"
+        // GitHub counts the builds, so the app can tell when a newer one is out.
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 79
+        versionName = "6.0"
     }
 
     signingConfigs {

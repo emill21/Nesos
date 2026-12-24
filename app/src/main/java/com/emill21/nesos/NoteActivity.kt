@@ -275,6 +275,7 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
     val contentAlpha = ((p - 0.45f) / 0.5f).coerceIn(0f, 1f)
 
     val dark = if (Build.VERSION.SDK_INT >= 31) dynamicDarkColorScheme(ctx) else darkColorScheme()
+    val cardBack = remember { cardBackdrop(ctx, dark.primary) }
     val noRipple = remember { MutableInteractionSource() }
     val accent = dark.primary
     val editorColors = EditorColors(Color.White, Color(0xFF8E8E96), accent, Color(0xFF16161A))
@@ -295,7 +296,7 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
                 .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
                 .size(with(density) { w.toDp() }, with(density) { h.toDp() })
                 .clip(RoundedCornerShape(with(density) { r.toDp() }))
-                .background(Color.Black)
+                .background(androidx.compose.ui.graphics.lerp(Color.Black, cardBack, p.coerceIn(0f, 1f)))
                 .clickable(interactionSource = noRipple, indication = null) {},
         ) {
             MaterialTheme(colorScheme = dark.copy(surface = Color.Black, background = Color.Black)) {
@@ -413,6 +414,8 @@ private fun NoteCard(geo: FloatArray?, onClosed: () -> Unit) {
                             TextButton(onClick = {
                                 // Opens the full editor in the app, keeping anything already typed here.
                                 val n = draft.save(ctx)
+                                // It's in the notes now, so it isn't an unsaved one to bring back.
+                                saved = true
                                 IslandService.instance?.setNoteOpen(false)
                                 openNoteEditor(ctx, n?.id ?: draft.id)
                                 onClosed()

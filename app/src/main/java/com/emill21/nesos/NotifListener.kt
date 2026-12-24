@@ -37,6 +37,7 @@ class NotifListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         instance = this
+        IslandBus.onRefresh = { refresh(it) }
         IslandBus.listenerConnected()
         // Pick up timers / calls / downloads that were already running.
         try {
@@ -88,6 +89,20 @@ class NotifListener : NotificationListenerService() {
         }
     }
 
+    /**
+     * After a button on a timer card: the clock app has changed its notification, but Android doesn't
+     * announce changes to a tucked-away one, so look it up.
+     */
+    private fun refresh(key: String) {
+        val since = System.currentTimeMillis()
+        for (wait in longArrayOf(400L, 1300L)) handler.postDelayed({
+            try {
+                snoozedNotifications?.firstOrNull { it.key == key && it.postTime >= since - 200L }?.let { handleLive(it) }
+            } catch (_: Throwable) {
+            }
+        }, wait)
+    }
+
     /** What the app inside the custom notification layout is really showing. */
     private class ViewInfo(val chronoWallBase: Long, val chronoCountDown: Boolean, val texts: String)
 
@@ -136,7 +151,16 @@ class NotifListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap?) {
         try {
-            if (sbn.isOngoing || sbn.notification.category == Notification.CATEGORY_CALL) handleLive(sbn) else handle(sbn, rankingMap)
+            val ex = sbn.notification.extras
+            val max = ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+            // Some apps don't mark a running download as ongoing, so look at the bar itself.
+            val moving = max > 0 && ex.getInt(Notification.EXTRA_PROGRESS, 0) < max || ex.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE)
+            if (sbn.isOngoing || moving || sbn.notification.category == Notification.CATEGORY_CALL) handleLive(sbn)
+            else {
+                // The same notification now says "done": its pill has nothing left to show.
+                drop(sbn.key)
+                handle(sbn, rankingMap)
+            }
         } catch (_: Throwable) {
             // Never let one odd notification crash the listener.
         }
@@ -268,7 +292,7 @@ class NotifListener : NotificationListenerService() {
                 detail = if (!wantProgress) "" else listOf(
                     Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_INFO_TEXT, Notification.EXTRA_TITLE,
                 ).mapNotNull { ex.getCharSequence(it)?.toString()?.trim()?.ifEmpty { null } }.distinct().joinToString("  "),
-                actions = if (wantProgress) actionsOf(n) else emptyList(),
+                actions = actionsOf(n),
                 item = if (wantTimer) Prefs.LIVE_TIMERS else Prefs.LIVE_PROGRESS,
             )
         )
@@ -319,7 +343,8 @@ class NotifListener : NotificationListenerService() {
                     title = title.ifEmpty { "Directions" }, icon = bigIcon(n) ?: appIcon,
                     base = 0L, countDown = false, isTimer = false, isCall = false,
                     progress = 0, progressMax = 0, indeterminate = false, intent = n.contentIntent,
-                    isNav = true, subtitle = text, actions = actions, item = Prefs.LIVE_NAV,
+                    isNav = true, subtitle = text, detail = listOf(Notification.EXTRA_SUB_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_INFO_TEXT, Notification.EXTRA_SUMMARY_TEXT)
+                        .mapNotNull { ex.getCharSequence(it)?.toString()?.trim()?.ifEmpty { null } }.distinct().joinToString(" · "), actions = actions, item = Prefs.LIVE_NAV,
                 )
             )
             return true
