@@ -88,7 +88,7 @@ object Shapes {
 /**
  * What one side of the camera shows, fully worked out, ready to draw.
  * [kind] is one of: native, glyph, ring, disc, app, iconlabel, label, text, battery, battery_o,
- * battery_v, battery_vo, dot, image, anim, none.
+ * battery_v, battery_vo, dot, image, anim, pair (an icon and words), none.
  */
 class SideSpec {
     var kind = "none"
@@ -122,6 +122,33 @@ class SideSpec {
     var on = true
     /** For moving icons: may move again after arriving. */
     var repeats = true
+    /** For "pair": the icon that sits with the words, on the outer end. */
+    var icon: SideSpec? = null
+    /** For "pair": the words are a value (bold, in the side's color) and not a name. */
+    var wordsStrong = false
+    /** For words that tick: the widest they get, so the pill doesn't twitch. */
+    var widest: String? = null
+
+    /** Puts [words] next to the icon this side already shows. */
+    fun pairWith(words: String, strong: Boolean) {
+        val i = icon ?: SideSpec().also { icon = it }
+        i.kind = kind
+        i.glyph = glyph
+        i.level = level
+        i.app = app
+        i.mono = mono
+        i.color = color
+        i.shape = shape
+        i.age = age
+        i.speed = speed
+        i.on = on
+        i.repeats = repeats
+        // The words' block sits behind the icon too, so the icon needs no tile of its own.
+        i.iconStyle = "plain"
+        kind = "pair"
+        text = words
+        wordsStrong = strong
+    }
 }
 
 /** Text faces for side content. */
@@ -176,23 +203,47 @@ object SideArt {
             "native", "glyph", "ring", "disc", "app", "battery", "image", "anim" -> ts
             "battery_o" -> ts * 1.05f
             "battery_v", "battery_vo" -> ts * 0.62f
-            "label", "text" -> textWidth(tp, s, s.text, textSize, h, d, s.kind == "text") + if (hasTextBg(s)) 2 * bgPad(d) else 0f
+            "label", "text" -> textWidth(tp, s, s.widest ?: s.text, textSize, h, d, s.kind == "text") + if (hasTextBg(s)) 2 * bgPad(d) else 0f
+            "pair" -> {
+                val i = s.icon ?: return 0f
+                val words = textWidth(tp, s, s.widest ?: s.text, textSize, h, d, s.wordsStrong)
+                width(i, pairH(s, h, d), d, tp, textSize) + 5f * d + words + if (hasTextBg(s)) 12f * d else 0f
+            }
             "iconlabel" -> ts + 6f * d + textWidth(tp, s, s.text, textSize, h, d, false) + if (hasTextBg(s)) bgPad(d) + 3f * d else 0f
             else -> 0f
         }
     }
 
+    /** Shortens [s]'s words with "…" until the whole side is at most [most] wide. */
+    fun shorten(s: SideSpec, most: Float, h: Float, d: Float, tp: TextPaint, textSize: Float) {
+        if (s.widest != null || s.kind != "label" && s.kind != "text" && s.kind != "iconlabel" && s.kind != "pair") return
+        val full = s.text
+        if (width(s, h, d, tp, textSize) <= most) return
+        var lo = 1
+        var hi = full.length - 1
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            s.text = full.take(mid).trimEnd() + "…"
+            if (width(s, h, d, tp, textSize) <= most) lo = mid else hi = mid - 1
+        }
+        s.text = full.take(lo).trimEnd() + "…"
+    }
+
     private fun bgPad(d: Float) = 7f * d
+
+    /** The bar height that makes a pair's icon the right size: a bit smaller when it sits on a block. */
+    private fun pairH(s: SideSpec, h: Float, d: Float) = tileSize(h, d) * (if (hasTextBg(s)) 0.8f else 0.92f) + 8f * d
 
     /** Black text on light colors, white on dark ones. */
     fun onColor(c: Int): Int {
         val l = 0.2126f * Color.red(c) + 0.7152f * Color.green(c) + 0.0722f * Color.blue(c)
         return if (l < 110f) Color.WHITE else DARK
     }
-    private fun hasTextBg(s: SideSpec) = s.textBg && s.text.isNotBlank() && (s.kind == "label" || s.kind == "text" || s.kind == "iconlabel")
+    private fun hasTextBg(s: SideSpec) = s.textBg && s.text.isNotBlank() && (s.kind == "label" || s.kind == "text" || s.kind == "iconlabel" || s.kind == "pair")
 
     /** True if this side keeps moving (effects that animate), so the caller keeps drawing frames. */
-    fun animates(s: SideSpec) = IconFx.animates(s.effect) || (s.kind == "image" && PicStore.moving(s.glyph))
+    fun animates(s: SideSpec): Boolean = IconFx.animates(s.effect) || (s.kind == "image" && PicStore.moving(s.glyph)) ||
+        (s.kind == "pair" && s.icon?.let { it.kind == "image" && PicStore.moving(it.glyph) } == true)
 
     /** The side's color right now (Color shift keeps changing it). */
     fun tint(s: SideSpec, now: Long) = if (s.effect == "colorshift") IconFx.shifted(s.color, now) else s.color
@@ -290,6 +341,21 @@ object SideArt {
                 // Switches are wide and low, so they can be bigger.
                 val k = if (s.glyph.startsWith("switch")) 1.22f else 1f
                 AnimIcons.draw(c, s.glyph, x + ts / 2 - iconSize * k / 2, cy, iconSize * k, iconCol, s.age, now, s.on, s.repeats)
+            }
+            "pair" -> s.icon?.let { i ->
+                val ih = pairH(s, h, d)
+                val iw = width(i, ih, d, tp, textSize)
+                val w = width(s, h, d, tp, textSize)
+                val outer = if (textBg) 4f * d else 0f
+                val inner = if (textBg) 8f * d else 0f
+                i.color = if (onBlock != 0) onBlock or 0xFF000000.toInt() else color
+                val icon = if (s.alignEnd) x + w - outer - iw else x + outer
+                drawPlain(c, i, icon, cy, ih, d, tp, textSize, a, now, native)
+                // drawPlain reuses the scratch boxes, so the words are drawn last.
+                drawText(
+                    c, s, if (s.alignEnd) x + inner else x + outer + iw + 5f * d, cy, tp, textSize,
+                    if (onBlock != 0) onBlock else withAlpha(if (s.wordsStrong) color else plainWords, a), s.wordsStrong, h, d,
+                )
             }
             "iconlabel" -> if (textBg) {
                 val g = ts * 0.6f
@@ -410,7 +476,7 @@ object SideArt {
     private fun textWidth(tp: TextPaint, s: SideSpec, t: String, size: Float, h: Float, d: Float, bold: Boolean): Float {
         setText(tp, s, size, bold)
         val lines = if (s.stack) twoLines(t) else null
-        if (lines == null) return tp.measureText(t)
+        if (lines == null) return tp.measureText(t).also { tp.fontFeatureSettings = null }
         tp.textSize = stackedSize(tp, tp.textSize, h, d)
         return maxOf(tp.measureText(lines.first), tp.measureText(lines.second))
     }
@@ -418,7 +484,8 @@ object SideArt {
     private fun setText(tp: TextPaint, s: SideSpec, size: Float, bold: Boolean) {
         tp.textSize = size * s.textScale
         tp.isFakeBoldText = false
-        tp.fontFeatureSettings = null
+        // Digits all the same width, so a running time doesn't wobble.
+        tp.fontFeatureSettings = if (s.widest != null) "tnum" else null
         tp.typeface = Faces.get(s.font, s.weight.ifEmpty { if (bold) "bold" else "medium" })
     }
 
@@ -441,6 +508,7 @@ object SideArt {
             c.drawText(lines.second, tx, cy + lh / 2 + mid, tp)
         }
         tp.textAlign = old
+        tp.fontFeatureSettings = null
     }
 
     private fun drawBattery(c: Canvas, cx: Float, cy: Float, w: Float, h: Float, level: Int, color: Int, a: Float, outline: Boolean, d: Float) {

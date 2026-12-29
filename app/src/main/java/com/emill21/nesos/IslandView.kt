@@ -193,6 +193,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun resolveSide(
         out: SideSpec, id: String, right: Boolean, baseColor: Int, label: String, value: String,
         glyph: String, app: android.graphics.Bitmap?, live: Boolean, mono: android.graphics.Bitmap? = null,
+        ticking: String? = null,
     ): SideSpec {
         val item = Items.byKey(id)
         val st = styleFor(id).side(right)
@@ -205,7 +206,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         out.level = level
         out.app = null
         out.mono = null
+        out.widest = null
         when {
+            // The right side draws its own timers and progress rings; the left just shows the number.
+            !right && (variant == "timer" || variant == "time") -> {
+                out.kind = if (ticking.isNullOrEmpty()) "none" else "text"
+                out.text = ticking ?: ""
+                out.widest = ticking?.let { digitTemplate(it) }
+            }
             variant == "native" && live && right -> out.kind = "timer"
             variant == "time" -> {
                 out.kind = "time"
@@ -279,10 +287,40 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         out.textBgFilled = st.iconStyle == "filled"
         if (out.kind == "label" || out.kind == "text" || out.kind == "iconlabel" || out.kind == "time") {
             st.text?.let { out.text = it }
+            if (st.text != null) out.widest = null
             if (st.caps == true) out.text = out.text.uppercase()
+        }
+        // An icon and words together.
+        val w = st.words
+        if (w != null && variant !in ItemDefaults.textVariants && out.kind != "none" && out.kind != "timer") {
+            val said = st.text ?: ItemDefaults.words(w, label, value, ticking)
+            if (said.isNotBlank()) {
+                out.pairWith(if (st.caps == true) said.uppercase() else said, w != "label")
+                if (st.text == null && (w == "timer" || w == "time")) out.widest = digitTemplate(out.text)
+            }
         }
         return out
     }
+
+    /** What counts on a live pill: its running time, how far along it is, or its words. */
+    private fun ticking(l: LiveActivity) = l.timerText()
+        ?: if (!l.isTimer && !l.isNav && !l.indeterminate && l.progressMax > 0) "${(l.progress * 100f / l.progressMax).coerceIn(0f, 100f).roundToInt()}%" else l.title
+
+    private fun ticking(m: MediaInfo) = if (m.duration > 0) "-" + formatTime(m.duration - m.currentPosition()) else ""
+
+    /** One side of a live pill. */
+    private fun liveSide(out: SideSpec, l: LiveActivity, right: Boolean): SideSpec {
+        resolveSide(out, l.item, right, liveColor(l), l.title, l.title, l.glyph, if (right) null else l.icon, true, if (right) null else l.mono, ticking(l))
+        // Directions have no time or progress to draw, just the distance.
+        if (l.isNav && out.kind == "timer") {
+            out.kind = "text"
+            out.text = l.title
+        }
+        return out
+    }
+
+    /** Directions and recordings have a look of their own until you customize them. */
+    private fun ownLook(l: LiveActivity) = (l.isNav || l.isRecord) && styleFor(l.item).let { it.left.isDefault && it.right.isDefault }
 
     /** 0→1 progress of a side's slide-in, and how it moves. */
     private fun motionOf(id: String, right: Boolean): Pair<String, Float> {
@@ -301,6 +339,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     /** Asks for the frames a side needs: smooth while an icon arrives, none while it rests. */
     private fun keepMoving(spec: SideSpec) {
         if (SideArt.animates(spec)) frameAgain = true
+        spec.icon?.let { if (spec.kind == "pair") keepMoving(it) }
         if (spec.kind != "anim") return
         if (AnimIcons.arriving(spec.age)) fastFrame = true
         else {
@@ -316,13 +355,21 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                          native: ((Canvas, Float, Float, Float, Int) -> Unit)?) {
         keepMoving(spec)
         val (kind, p) = motionOf(id, right)
-        val w = SideArt.width(spec, h, dp(1f), text, sp(13f))
+        var w = SideArt.width(spec, h, dp(1f), text, sp(13f))
+        // The outer end stays put; the camera is the limit.
+        val end = if (right) x + w else x
+        val room = if (right) end - (camX + holeW / 2 + dp(1f)) else camX - holeW / 2 - dp(1f) - x
+        // Very long words end in "…" instead of getting too small to read.
+        if (room > dp(24f) && w * 0.72f > room && !animating) {
+            SideArt.shorten(spec, room / 0.72f, h, dp(1f), text, sp(13f))
+            w = SideArt.width(spec, h, dp(1f), text, sp(13f))
+        }
         c.save()
-        // If status bar icons leave too little room, shrink the content so it never runs into the camera.
-        val room = if (right) x + w - (camX + holeW / 2 + dp(1f)) else camX - holeW / 2 - dp(1f) - x
-        if (w > room && room > 0f) (room / w).coerceAtLeast(0.45f).let { c.scale(it, it, if (right) x + w else x, cy) }
-        val alpha = a * Motions.apply(c, kind, p, right, x + w / 2, cy, w, h, dp(1f))
-        SideArt.draw(c, spec, x, cy, h, dp(1f), text, sp(13f), alpha, fxNow(), native)
+        // A running time that gained a digit asks for a slightly wider pill.
+        if (spec.widest != null && w > room + dp(1f) && !animating) main.post { evaluate() }
+        if (w > room && room > 0f) (room / w).coerceAtLeast(0.45f).let { c.scale(it, it, end, cy) }
+        val alpha = a * Motions.apply(c, kind, p, right, if (right) end - w / 2 else x + w / 2, cy, w, h, dp(1f))
+        SideArt.draw(c, spec, if (right) end - w else x, cy, h, dp(1f), text, sp(13f), alpha, fxNow(), native)
         c.restore()
     }
 
@@ -1327,6 +1374,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     /** The pill's own icon, bigger, over a wash of its color. Returns that color. */
     private fun drawCardIcon(c: Canvas, r: RectF, l: LiveActivity, glyph: String, left: Float, midY: Float, a: Float, t: Long): Int {
         val spec = resolveSide(leftSpec, l.item, false, liveColor(l), l.title, l.title, l.glyph.ifEmpty { glyph }, l.icon, true, l.mono)
+        if (spec.kind == "pair") spec.kind = spec.icon!!.kind
         val col = SideArt.tint(spec, fxNow())
         drawTint(c, r, spec.color, a * 0.6f)
         if (spec.kind in setOf("none", "dot", "text", "label", "iconlabel", "timer", "time")) {
@@ -1927,8 +1975,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val s = barH - dp(8f)
         val inset = (barH - s) / 2
         val color = waveColor(m)
-        val ls = resolveSide(leftSpec, Prefs.MEDIA, false, color, m.title, "", "", null, false)
-        val rs = resolveSide(rightSpec, Prefs.MEDIA, true, color, m.title, "", "", null, false)
+        val ls = resolveSide(leftSpec, Prefs.MEDIA, false, color, m.title, "", "", null, false, ticking = ticking(m))
+        val rs = resolveSide(rightSpec, Prefs.MEDIA, true, color, m.title, "", "", null, false, ticking = ticking(m))
         val leftW = if (ls.kind == "native") s else side(dp(1f), SideArt.width(ls, barH, dp(1f), text, sp(13f)))
         if (rs.kind != "native" && rs.kind != "time") {
             return hug(side(inset, leftW), side(inset + dp(2f), SideArt.width(rs, barH, dp(1f), text, sp(13f))))
@@ -1964,7 +2012,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     private fun liveWidthFor(l: LiveActivity): Reach {
         val h = barH
-        if (l.isNav || l.isRecord) {
+        if (ownLook(l)) {
             val s = h - dp(9f)
             val inset = (h - s) / 2 + dp(1f)
             val txt = if (l.isNav) l.title else digitTemplate(l.timerText() ?: l.title)
@@ -1972,9 +2020,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             val iconW = if (l.isRecord) s * 0.84f else if (l.icon == null) s * 0.84f else s
             return hug(inset + iconW, inset + dp(3f) + boldWidth(txt, sp(12.5f)))
         }
-        val color = liveColor(l)
-        val left = resolveSide(leftSpec, l.item, false, color, l.title, l.title, l.glyph, l.icon, true, l.mono)
-        val right = resolveSide(rightSpec, l.item, true, color, l.title, l.title, l.glyph, null, true)
+        val left = liveSide(leftSpec, l, false)
+        val right = liveSide(rightSpec, l, true)
         val inset = (h - SideArt.tileSize(h, dp(1f))) / 2 + dp(1f)
         val leftSide = side(inset, SideArt.width(left, h, dp(1f), text, sp(13f)))
         val known = !l.indeterminate && l.progressMax > 0
@@ -3663,12 +3710,17 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val s = h - dp(8f)
         val inset = (h - s) / 2
         val color = waveColor(m)
-        val left = resolveSide(leftSpec, Prefs.MEDIA, false, color, m.title, "", "", null, false)
-        val right = resolveSide(rightSpec, Prefs.MEDIA, true, color, m.title, "", "", null, false)
+        val left = resolveSide(leftSpec, Prefs.MEDIA, false, color, m.title, "", "", null, false, ticking = ticking(m))
+        val right = resolveSide(rightSpec, Prefs.MEDIA, true, color, m.title, "", "", null, false, ticking = ticking(m))
         if (left.kind == "native") {
             val icon = RectF(r.left + inset, r.centerY() - s / 2, r.left + inset + s, r.centerY() + s / 2)
             drawMusicIcon(c, m, icon, s * 0.32f, a, allowSpin = true)
-        } else drawSide(c, left, r.left + inset + dp(1f), r.centerY(), h, a, Prefs.MEDIA, false, null)
+        } else drawSide(c, left, r.left + inset + dp(1f), r.centerY(), h, a, Prefs.MEDIA, false) { cv, x, y, size, col ->
+            // The album cover next to words: a little bigger than an icon.
+            val big = size * 1.2f
+            val cx = x + size / 2
+            drawMusicIcon(cv, m, RectF(cx - big / 2, y - big / 2, cx + big / 2, y + big / 2), big * 0.32f, Color.alpha(col) / 255f, allowSpin = true)
+        }
         val rightEdge = r.right - inset - dp(2f)
         when (right.kind) {
             "native" -> {
@@ -3696,7 +3748,18 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             }
             else -> {
                 val rw = SideArt.width(right, h, dp(1f), text, sp(13f))
-                drawSide(c, right, rightEdge - rw, r.centerY(), h, a, Prefs.MEDIA, true, null)
+                drawSide(c, right, rightEdge - rw, r.centerY(), h, a, Prefs.MEDIA, true) { cv, x, y, size, col ->
+                    val va = Color.alpha(col) / 255f
+                    if (m.playing || pillRight == "wave" && waveform) {
+                        // The wider wave styles shrink so they don't run into the words.
+                        val k = min(1f, size * 1.15f / waveWidth())
+                        cv.save()
+                        cv.scale(k, k, x + size, y)
+                        drawWave(cv, x + size, y, size, col or 0xFF000000.toInt(), m.playing, va, compact = true)
+                        cv.restore()
+                    }
+                    else drawPause(cv, x + size / 2, y, size * 0.32f, col)
+                }
             }
         }
     }
@@ -3750,16 +3813,15 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     }
 
     private fun drawLivePill(c: Canvas, r: RectF, l: LiveActivity, a: Float) {
-        if (l.isNav || l.isRecord) {
+        if (ownLook(l)) {
             drawHalf(c, RectF(r.left, r.top, camX - camGap(), r.bottom), Kind.LIVE to l, true, a, iconOnly = true)
             drawHalf(c, RectF(camX + camGap(), r.top, r.right, r.bottom), Kind.LIVE to l, false, a)
             return
         }
         val h = r.height()
         val cy = r.centerY()
-        val base = liveColor(l)
-        val left = resolveSide(leftSpec, l.item, false, base, l.title, l.title, l.glyph, l.icon, true, l.mono)
-        val right = resolveSide(rightSpec, l.item, true, base, l.title, l.title, l.glyph, null, true)
+        val left = liveSide(leftSpec, l, false)
+        val right = liveSide(rightSpec, l, true)
         val inset = (h - SideArt.tileSize(h, dp(1f))) / 2 + dp(1f)
         drawSide(c, left, r.left + inset, cy, h, a, l.item, false, null)
         if (right.kind != "timer") {

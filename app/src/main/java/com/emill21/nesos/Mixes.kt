@@ -20,6 +20,15 @@ data class Mix(
         right = st.right.copy(motion = motion, speed = speed, effect = effect),
         entry = entry,
     )
+
+    /** The settings that put this animation on an item. */
+    fun fields(): List<Pair<String, String?>> = listOf("L", "R").flatMap { p ->
+        listOf(
+            "${p}_motion" to motion.takeIf { it != "motion" },
+            "${p}_speed" to speed.toString().takeIf { speed != 1f },
+            "${p}_effect" to effect.takeIf { it != "none" },
+        )
+    } + ("entry" to entry.takeIf { it != "none" })
 }
 
 object Mixes {
@@ -57,13 +66,6 @@ object Mixes {
 
     /** Puts [m] on both sides of each of [items]. */
     fun apply(c: Context, m: Mix, items: Collection<String>) {
-        val fields = listOf("L", "R").flatMap { p ->
-            listOf(
-                "${p}_motion" to m.motion.takeIf { it != "motion" },
-                "${p}_speed" to m.speed.toString().takeIf { m.speed != 1f },
-                "${p}_effect" to m.effect.takeIf { it != "none" },
-            )
-        } + ("entry" to m.entry.takeIf { it != "none" })
-        ItemStyles.setMany(c, items, fields)
+        ItemStyles.setMany(c, items, m.fields())
     }
 }
