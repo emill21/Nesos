@@ -25,6 +25,9 @@ object EntryArt {
         "blocks" to "Blocks", "pinwheel" to "Pinwheel",
     )
 
+    /** How long one takes at normal speed. */
+    const val MS = 1000f
+
     fun label(key: String?) = all.firstOrNull { it.first == (key ?: "none") }?.second ?: "None"
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)

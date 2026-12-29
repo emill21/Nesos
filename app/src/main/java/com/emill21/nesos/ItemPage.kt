@@ -201,10 +201,13 @@ internal fun IslandPreview(item: IslandItem, style: ItemStyle, night: Boolean, s
         if (camera) drawCircle(Color(0xFF1D1E25), 5.5.dp.toPx(), Offset(left + w * reachL / fullW, cy))
         val motionL = style.left.motion ?: "motion"
         val motionR = style.right.motion ?: "motion"
+        val cam = left + w * reachL / fullW
         fun place(spec: SideSpec, cx: Float, motion: String, onRight: Boolean, sw: Float, slide: Float) {
             drawIntoCanvas { cv ->
                 val nc = cv.nativeCanvas
                 nc.save()
+                // Kept on its own side and inside the pill, so it comes out from behind the camera.
+                if (slide < 1f) nc.clipRect(if (onRight) cam else left, top, if (onRight) left + w else cam, top + hh)
                 val a = Motions.apply(nc, motion, slide, onRight, cx, cy, sw, h, d)
                 SideArt.draw(nc, spec, cx - sw / 2, cy, h, d, previewText, ts, a, now)
                 nc.restore()
@@ -230,7 +233,7 @@ internal fun MotionStrip(
         all.forEach { (m, name) ->
             RoundChoice(m == now, name, { onPick(m) }) {
                 LoopingArt(item, side, right, night, clock) { nc, t, cx, cy, w, h, d ->
-                    Motions.apply(nc, m, ((t % 2200L - 150f) / (Motions.ms(m) * 1.3f)).coerceIn(0f, 1f), right, cx, cy, w, h, d)
+                    Motions.apply(nc, m, ((t % 2200L - 150f) / Motions.ms(m)).coerceIn(0f, 1f), right, cx, cy, w, h, d)
                 }
             }
         }

@@ -2,56 +2,135 @@ package com.emill21.nesos
 
 /** Which icons belong to each item, so Wi-Fi only offers Wi-Fi icons, music only music ones, and so on. */
 object RelatedIcons {
-    /**
-     * [library]: how the names of its library icons start, whole words only ("wifi" is wifi and wifi-check).
-     * "=name" is only that one, "!word" leaves out names with that word.
-     * [own]: built-in icons. [moving]: moving icons.
-     */
-    private class Topic(library: String, own: String, moving: String) {
-        private val words = library.split(' ')
-        val starts = words.filter { it[0] != '=' && it[0] != '!' }
-        val exact = words.filter { it[0] == '=' }.map { it.drop(1) }.toSet()
-        val not = words.filter { it[0] == '!' }.map { it.drop(1) }
-        val own = own.split(' ').filter { it.isNotEmpty() }
-        val moving = moving.split(' ').filter { it.isNotEmpty() }
-
-        fun fits(name: String) = name in exact ||
-            starts.any { name == it || name.startsWith("$it-") } && not.none { "-$name-".contains("-$it-") }
+    /** [own]: icons, by their [Glyphs] name; the ones starting with "a-" are more of Android's. [moving]: moving icons. */
+    private class Topic(own: String, moving: String) {
+        val own = own.split(' ')
+        val moving = moving.split(' ')
     }
 
     /** Checks, alerts and switches say what happened (on, off, connected), so every event keeps them. */
     private const val STATUS = "check check_circle check_badge cross cross_circle check_cross exclaim exclaim_two exclaim_circle exclaim_badge warning info switch switch_check checkbox radio"
 
-    private val unlock = Topic("lock key fingerprint face-recognition shield-lock shield-key shield-check =shield =shield-outline !percent", "unlock lock fingerprint face security vpn", "unlock lock check check_circle check_badge")
-    private val power = Topic("battery power-plug power-socket lightning-bolt ev-plug ev-station =bolt =flash =flash-outline =home-battery !bluetooth", "bolt charging battery battery_alert battery_std plug power power_off ev", "battery bolt power $STATUS")
-    private val saver = Topic("battery leaf recycle =sprout =sprout-outline =power-sleep !bluetooth", "saver battery battery_std battery_alert charging", "battery $STATUS")
-    private val wifi = Topic("wifi router router-wireless access-point signal network ethernet lan", "wifi wifi_off signal", "wifi $STATUS")
-    private val hotspot = Topic("access-point wifi broadcast router-wireless antenna signal =radio-tower =cellphone-wireless", "hotspot hotspot_off wifi signal", "wifi $STATUS")
-    private val vpn = Topic("vpn key shield lock incognito tunnel security !percent !airplane !car !sun !moon !sword !cross !bug", "vpn vpn_lock security lock language", "lock unlock $STATUS")
-    private val phones = Topic("headphones headset earbuds =music-note-bluetooth", "headphones headset headset_off bluetooth music", "sound $STATUS")
-    private val bluetooth = Topic("bluetooth =headphones-bluetooth =speaker-bluetooth =phone-bluetooth =phone-bluetooth-outline =mouse-bluetooth =music-note-bluetooth", "bluetooth bluetooth_off bluetooth_on", STATUS)
-    private val devices = Topic("bluetooth headphones speaker watch earbuds =car =car-side =car-connected =headphones-bluetooth =mouse-bluetooth =keyboard =gamepad-variant =laptop !export !import", "bluetooth_on bluetooth car watch speaker headphones headset keyboard laptop", STATUS)
-    private val plane = Topic("airplane airport =shield-airplane =shield-airplane-outline", "plane plane_off", STATUS)
-    private val location = Topic("map-marker crosshairs compass navigation pin =map =map-outline =map-search =marker", "location location_off near_me navigation map", STATUS)
-    private val sound = Topic("volume bell vibrate speaker =alarm-bell", "vibrate bell bell_off bell_ring speaker speaker_low mute", "bell sound $STATUS")
-    private val dnd = Topic("bell-off bell-cancel bell-sleep bell-minus moon sleep =minus-circle =minus-circle-outline =weather-night =cancel =volume-off =volume-mute", "dnd dnd_off moon bell_off mute", "bell minus $STATUS")
-    private val brightness = Topic("brightness lightbulb =weather-sunny =white-balance-sunny =theme-light-dark", "brightness bright sun light", "slider $STATUS")
-    private val theme = Topic("theme-light-dark moon brightness =weather-night =weather-sunny =white-balance-sunny =lightbulb-night =lightbulb-night-outline", "theme moon sun brightness", STATUS)
-    private val rotate = Topic("screen-rotation phone-rotate rotate =crop-rotate", "rotate rotate_lock smartphone sync", "refresh lock unlock $STATUS")
-    private val usb = Topic("usb cable-data harddisk sd =eject =eject-outline =mouse =keyboard =gamepad-variant =printer", "usb eject sd storage keyboard", STATUS)
-    private val internet = Topic("signal wifi network web earth access-point router =cellphone-wireless !box !plus !minus", "signal wifi wifi_off data language", "wifi $STATUS")
-    private val torch = Topic("flashlight torch spotlight lightbulb flash !eye", "torch flash_off light bolt", "bolt switch switch_check power")
-    private val rain = Topic("umbrella weather-rainy weather-pouring weather-partly-rainy weather-lightning weather-snowy-rainy weather-hail weather-cloudy =water =water-outline =cloud =cloud-outline", "umbrella cloud snow", "exclaim exclaim_two exclaim_circle exclaim_badge warning info")
-    private val music = Topic("music playlist headphones album guitar piano disc equalizer radio speaker play pause microphone =record-player =waveform =image-album !box !message !question", "music eq equalizer album headphones play play_circle pause speaker mic", "sound pulse heart star")
-    private val volume = Topic("volume speaker surround-sound equalizer =waveform =tune =tune-vertical", "speaker speaker_low mute eq equalizer", "sound slider up down plus minus")
-    private val progress = Topic("download upload progress sync loading update tray inbox cloud-download cloud-upload cloud-sync file-download file-upload folder-download folder-upload", "download cloud_download upload sync data", "down up loading refresh hourglass check check_circle")
-    private val directions = Topic("navigation map directions sign-direction arrow-up arrow-left arrow-right arrow-top arrow-u compass crosshairs road highway routes =car =car-side =walk =bus =train =bike =motorbike =ferry =flag-checkered", "navigation directions near_me map location car", "up")
-    private val timer = Topic("timer clock alarm watch !light !panel !bell !export !import", "timer alarm hourglass watch", "clock hourglass bell")
-    private val call = Topic("phone voicemail !rotate !bluetooth", "phone phone_talk call_end smartphone mic mic_off", "bell pulse sound")
-    private val recording = Topic("record video movie-open camera monitor projector-screen !party !timer", "rec record videocam camera smartphone", "pulse eye")
-    private val speed = Topic("speedometer gauge network download upload signal swap-vertical transfer", "speed data signal download upload wifi", "down up pulse")
-    private val voice = Topic("microphone waveform record account-voice !player", "mic mic_off record rec eq", "sound pulse")
-    private val countdown = Topic("calendar clock timer party-popper cake gift star =airplane =heart =palm-tree =pine-tree =firework =school =ring", "event timer alarm hourglass gift star heart trophy", "clock hourglass star heart sparkle bell")
+    private val unlock = Topic(
+        "unlock lock fingerprint face security vpn a-lock_clock a-password a-pin a-key a-verified_user a-admin_panel_settings a-shield a-phonelink_lock a-no_encryption a-enhanced_encryption",
+        "unlock lock check check_circle check_badge",
+    )
+    private val power = Topic(
+        "bolt charging battery battery_alert battery_std plug power power_off ev a-battery_unknown a-battery_0_bar a-battery_1_bar a-battery_2_bar a-battery_3_bar a-battery_4_bar a-battery_5_bar a-battery_6_bar a-electric_bolt a-offline_bolt a-electrical_services a-outlet a-charging_station a-energy_savings_leaf a-power_input a-electric_meter a-solar_power a-recycling",
+        "battery bolt power $STATUS",
+    )
+    private val saver = Topic(
+        "saver battery battery_std battery_alert charging a-energy_savings_leaf a-recycling a-battery_1_bar a-battery_3_bar",
+        "battery $STATUS",
+    )
+    private val wifi = Topic(
+        "wifi wifi_off signal a-signal_wifi_4_bar a-signal_wifi_0_bar a-network_wifi a-network_wifi_1_bar a-network_wifi_2_bar a-network_wifi_3_bar a-signal_wifi_4_bar_lock a-signal_wifi_statusbar_connected_no_internet_4 a-signal_wifi_bad a-signal_wifi_off a-wifi_password a-wifi_find a-wifi_channel a-perm_scan_wifi a-network_check a-router a-settings_ethernet a-lan",
+        "wifi $STATUS",
+    )
+    private val hotspot = Topic(
+        "hotspot hotspot_off wifi signal a-tap_and_play a-wifi_calling a-sensors a-sensors_off a-podcasts a-cell_tower a-satellite_alt a-phonelink_ring a-devices",
+        "wifi $STATUS",
+    )
+    private val vpn = Topic(
+        "vpn vpn_lock security lock language a-privacy_tip a-policy a-safety_check a-security_update_good a-gpp_good a-gpp_bad a-gpp_maybe a-public a-public_off a-visibility_off a-private_connectivity",
+        "lock unlock $STATUS",
+    )
+    private val phones = Topic(
+        "headphones headset headset_off bluetooth music a-headset_mic a-headphones_battery a-media_bluetooth_on a-media_bluetooth_off a-earbuds a-earbuds_battery a-spatial_audio a-spatial_audio_off",
+        "sound $STATUS",
+    )
+    private val bluetooth = Topic(
+        "bluetooth bluetooth_off bluetooth_on a-bluetooth_searching a-bluetooth_drive a-settings_bluetooth a-phone_bluetooth_speaker",
+        STATUS,
+    )
+    private val devices = Topic(
+        "bluetooth_on bluetooth car watch speaker headphones headset keyboard laptop a-speaker_group a-mouse a-gamepad a-sports_esports a-videogame_asset a-tv a-tablet a-print a-tablet_android a-watch_off a-speaker_phone",
+        STATUS,
+    )
+    private val plane = Topic(
+        "plane plane_off a-flight a-flight_takeoff a-flight_land a-connecting_airports a-airplane_ticket a-luggage",
+        STATUS,
+    )
+    private val location = Topic(
+        "location location_off near_me navigation map a-my_location a-gps_not_fixed a-gps_off a-pin_drop a-person_pin_circle a-share_location a-add_location a-edit_location a-where_to_vote a-wrong_location a-not_listed_location a-explore a-explore_off",
+        STATUS,
+    )
+    private val sound = Topic(
+        "vibrate bell bell_off bell_ring speaker speaker_low mute a-notifications_paused a-edit_notifications a-notification_important a-circle_notifications a-ring_volume a-volume_mute a-campaign",
+        "bell sound $STATUS",
+    )
+    private val dnd = Topic(
+        "dnd dnd_off moon bell_off mute a-bedtime a-bedtime_off a-do_not_disturb_on_total_silence a-block a-snooze a-hotel a-self_improvement a-notifications_none",
+        "bell minus $STATUS",
+    )
+    private val brightness = Topic(
+        "brightness bright sun light a-brightness_3 theme a-brightness_5 a-brightness_medium a-wb_incandescent a-tungsten a-lightbulb_circle a-tips_and_updates a-settings_brightness a-hdr_auto a-flare",
+        "slider $STATUS",
+    )
+    private val theme = Topic(
+        "theme moon sun brightness a-invert_colors a-contrast a-tonality a-palette a-format_paint a-auto_awesome a-filter_b_and_w",
+        STATUS,
+    )
+    private val rotate = Topic(
+        "rotate rotate_lock smartphone sync a-screen_rotation_alt a-stay_current_landscape a-rotate_left a-rotate_right a-rotate_90_degrees_ccw a-crop_rotate a-flip_camera_android a-autorenew a-cached",
+        "refresh lock unlock $STATUS",
+    )
+    private val usb = Topic(
+        "usb eject sd storage keyboard a-cable a-usb_off a-computer a-dock a-device_hub a-settings_input_hdmi a-settings_input_component a-desktop_windows",
+        STATUS,
+    )
+    private val internet = Topic(
+        "signal wifi wifi_off data language a-signal_cellular_0_bar a-signal_cellular_4_bar a-signal_cellular_connected_no_internet_4_bar a-signal_cellular_nodata a-signal_cellular_off a-network_cell a-lte_mobiledata a-4g_mobiledata a-5g a-cloud_done a-cloud_off a-cell_wifi a-import_export",
+        "wifi $STATUS",
+    )
+    private val torch = Topic(
+        "torch flash_off light bolt a-flashlight_on a-flashlight_off a-flash_auto a-emoji_objects a-light",
+        "bolt switch switch_check power",
+    )
+    private val rain = Topic(
+        "umbrella cloud snow a-water_drop a-thunderstorm a-grain a-cloud_queue a-cyclone a-flood a-shower a-opacity a-severe_cold a-air a-filter_drama a-tsunami",
+        "exclaim exclaim_two exclaim_circle exclaim_badge warning info",
+    )
+    private val music = Topic(
+        "music eq equalizer album headphones play play_circle pause speaker mic a-queue_music a-library_music a-music_video a-music_off a-audio_file a-playlist_play a-skip_next a-skip_previous a-repeat a-shuffle a-radio a-piano a-nightlife a-lyrics a-favorite_border a-stop a-stop_circle a-fast_forward a-mic_external_on a-theater_comedy a-surround_sound",
+        "sound pulse heart star",
+    )
+    private val volume = Topic(
+        "speaker speaker_low mute eq equalizer a-tune a-noise_aware",
+        "sound slider up down plus minus",
+    )
+    private val progress = Topic(
+        "download cloud_download upload sync data a-downloading a-file_download_done a-download_for_offline a-download_done a-arrow_downward a-arrow_circle_down a-system_update a-cloud_upload a-cloud_sync a-upload_file a-publish a-arrow_upward a-arrow_circle_up a-pending a-update a-donut_large a-inbox a-move_to_inbox",
+        "down up loading refresh hourglass check check_circle",
+    )
+    private val directions = Topic(
+        "navigation directions near_me map location car a-assistant_direction a-turn_left a-turn_right a-turn_slight_left a-turn_slight_right a-turn_sharp_left a-turn_sharp_right a-u_turn_left a-u_turn_right a-straight a-roundabout_left a-roundabout_right a-merge a-fork_left a-fork_right a-ramp_left a-ramp_right a-route a-alt_route a-signpost a-traffic a-directions_bus a-directions_walk a-directions_bike a-directions_run a-train a-directions_boat a-local_taxi a-two_wheeler a-electric_car a-local_shipping a-flag a-sports_score a-commute a-local_gas_station",
+        "up",
+    )
+    private val timer = Topic(
+        "timer alarm hourglass watch a-timer_off a-timer_3 a-timer_10 a-schedule a-access_time_filled a-alarm_on a-alarm_off a-alarm_add a-hourglass_top a-hourglass_bottom a-hourglass_full a-hourglass_disabled a-more_time a-history a-av_timer a-punch_clock",
+        "clock hourglass bell",
+    )
+    private val call = Topic(
+        "phone phone_talk call_end smartphone mic mic_off a-phone_disabled a-phone_forwarded a-phone_callback a-phone_missed a-phone_paused a-phone_locked a-add_ic_call a-call_made a-call_received a-call_missed a-call_merge a-call_split a-contact_phone a-video_call a-voicemail a-perm_phone_msg a-dialpad a-support_agent a-settings_phone",
+        "bell pulse sound",
+    )
+    private val recording = Topic(
+        "rec record videocam camera smartphone a-screen_share a-stop_screen_share a-present_to_all a-screenshot a-screenshot_monitor a-mobile_screen_share a-video_camera_back a-video_camera_front a-videocam_off a-movie a-slow_motion_video a-theaters a-missed_video_call a-emergency_recording a-switch_video a-camera_alt a-ondemand_video",
+        "pulse eye",
+    )
+    private val speed = Topic(
+        "speed data signal download upload wifi a-network_ping a-shutter_speed a-swap_vertical_circle a-rocket a-rocket_launch a-trending_up a-moving a-double_arrow a-data_exploration a-insights a-stacked_line_chart a-query_stats",
+        "down up pulse",
+    )
+    private val voice = Topic(
+        "mic mic_off record rec eq a-mic_none a-settings_voice a-record_voice_over a-voice_over_off a-interpreter_mode a-voice_chat",
+        "sound pulse",
+    )
+    private val countdown = Topic(
+        "event timer alarm hourglass gift star heart trophy a-event_available a-event_busy a-event_note a-event_repeat a-today a-date_range a-calendar_month a-calendar_view_day a-cake a-celebration a-festival a-forest a-park a-holiday_village a-school a-sports_soccer a-sports_football a-sports_basketball a-stadium a-attractions a-local_activity a-movie_filter",
+        "clock hourglass star heart sparkle bell",
+    )
 
     private val topics = mapOf(
         Prefs.UNLOCK_ANIM to unlock,
@@ -76,19 +155,11 @@ object RelatedIcons {
 
     fun has(item: IslandItem) = item.key in topics
 
-    /** Built-in icons for [item], as (name, label). */
+    /** Icons for [item], as (name, label). */
     fun own(item: IslandItem): List<Pair<String, String>> =
         topics[item.key]?.own?.mapNotNull { g -> Glyphs.label(g)?.let { g to it } } ?: listOf(item.glyph to item.title)
 
     /** Moving icons for [item], as (name, label). */
     fun moving(item: IslandItem): List<Pair<String, String>> =
         topics[item.key]?.moving?.mapNotNull { m -> AnimIcons.label(m)?.let { m to it } } ?: emptyList()
-
-    /** Library icons for [item], the closest matches first. Reads the library, so not on the main thread. */
-    fun library(item: IslandItem): List<IconLibrary.Entry> {
-        val t = topics[item.key] ?: return emptyList()
-        fun rank(name: String) = t.starts.indexOfFirst { name == it || name.startsWith("$it-") }.let { if (it < 0) t.starts.size else it }
-        return IconLibrary.entries.filter { t.fits(it.key.removePrefix(IconLibrary.PREFIX)) }
-            .sortedBy { rank(it.key.removePrefix(IconLibrary.PREFIX)) }
-    }
 }

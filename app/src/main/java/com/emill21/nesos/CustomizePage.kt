@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -25,15 +26,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -125,12 +123,12 @@ import kotlinx.coroutines.withContext
 
 /** The tools along the bottom, each with its own few tabs. */
 private enum class Tool(val label: String, val icon: ImageVector, val tabs: List<String>) {
-    ICON("Icon", Icons.Rounded.Category, listOf("Icons", "Moving", "Yours")),
+    ICON("Icon", Icons.Rounded.Category, listOf("Icons", "Moving", "Custom")),
     WORDS("Words", Icons.Rounded.Title, listOf("Words", "Font", "Size", "Weight", "Layout")),
     STYLE("Style", Icons.Rounded.Contrast, listOf("Look", "Shape", "Effect")),
     COLOR("Color", Icons.Rounded.Palette, listOf("Day", "Night")),
     MOTION("Motion", Icons.Rounded.Animation, listOf("Move", "Speed")),
-    ENTRY("Entry", Icons.Rounded.AutoAwesome, listOf("Animation", "Saved")),
+    ENTRY("Entry", Icons.Rounded.AutoAwesome, listOf("Animation", "Speed", "Saved")),
 }
 
 /** One thing to pick: words, or a small drawing. */
@@ -197,8 +195,6 @@ internal fun ItemEditor(key: String, startTool: String, startTab: Int, startRigh
     }
     val tab = tabs[tool] ?: if (tool == Tool.COLOR && systemNight) "Night" else tool.tabs[0]
     val night = if (tool == Tool.COLOR) tab == "Night" else systemNight
-    // The keyboard is up when it really takes room on the screen.
-    val typing = open && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     BackHandler(enabled = open) { open = false }
 
     Surface(modifier = Modifier.fillMaxSize(), color = scheme.surface, contentColor = scheme.onSurface) {
@@ -241,7 +237,7 @@ internal fun ItemEditor(key: String, startTool: String, startTab: Int, startRigh
             }
 
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
-                val captions = tool == Tool.MOTION && tab == "Move" || tab == "Effect" || tool == Tool.ENTRY
+                val captions = tab == "Move" || tab == "Effect" || tab == "Animation" || tab == "Saved"
                 val closedH by animateDpAsState(if (captions) 176.dp + 8.dp * LocalDensity.current.fontScale else 150.dp, label = "panel")
                 val p by animateFloatAsState(if (open) 1f else 0f, spring(0.9f, 380f), label = "open")
                 val gap = 10.dp
@@ -253,7 +249,7 @@ internal fun ItemEditor(key: String, startTool: String, startTab: Int, startRigh
                         Modifier.fillMaxWidth().height(stageH),
                     ) { right = it }
                     Surface(shape = RoundedCornerShape(36.dp), color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth().height(panelH)) {
-                        val expands = tab !in setOf("Yours", "Words", "Font", "Size", "Weight", "Layout", "Look", "Speed", "Saved")
+                        val expands = tab !in setOf("Custom", "Words", "Font", "Size", "Weight", "Layout", "Look", "Speed", "Saved")
                         Column(Modifier.padding(top = 12.dp)) {
                             Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Row(Modifier.weight(1f).clip(CircleShape).horizontalScroll(rememberScrollState())) {
@@ -262,7 +258,7 @@ internal fun ItemEditor(key: String, startTool: String, startTab: Int, startRigh
                                         Surface(
                                             onClick = {
                                                 tabs[tool] = name
-                                                if (name == "Yours" || name == "Speed" || name == "Look" || name == "Saved") open = false
+                                                if (name == "Custom" || name == "Speed" || name == "Look" || name == "Saved") open = false
                                             },
                                             shape = CircleShape,
                                             color = if (on) scheme.surfaceContainerHighest else Color.Transparent,
@@ -281,14 +277,14 @@ internal fun ItemEditor(key: String, startTool: String, startTab: Int, startRigh
                             }
                             // A fresh row for each tab, side and tool, so it opens at what's picked.
                             key(tool, tab, right) {
-                                Choices(item, style.side(right), style, right, night, tool, tab, open, typing, { tabs[tool] = it }) { change(*it.toTypedArray()) }
+                                Choices(item, style.side(right), style, right, night, tool, tab, open, { tabs[tool] = it }) { change(*it.toTypedArray()) }
                             }
                         }
                     }
                 }
             }
 
-            if (!typing) Surface(shape = RoundedCornerShape(38.dp), color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+            Surface(shape = RoundedCornerShape(38.dp), color = scheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(horizontal = 6.dp, vertical = 8.dp)) {
                     Tool.entries.forEach { t ->
                         ToolButton(t, t == tool, Modifier.weight(1f)) {
@@ -399,7 +395,7 @@ private fun Stage(
             "gentle" -> 1f to 120f
             else -> 0.75f to 260f
         }
-        fun time(s: SideStyle) = (Motions.ms(s.motion ?: "motion") * 1.2f / (s.speed ?: 1f).coerceIn(0.2f, 4f)).toInt()
+        fun time(s: SideStyle) = (Motions.ms(s.motion ?: "motion") / (s.speed ?: 1f).coerceIn(0.2f, 4f)).toInt()
         slideL.snapTo(0f)
         slideR.snapTo(0f)
         entry.snapTo(0f)
@@ -407,9 +403,9 @@ private fun Stage(
             launch { open.animateTo(1f, spring(dampingRatio = damping, stiffness = stiffness)) }
             delay(200)
         }
-        launch { entry.animateTo(1f, tween(1100)) }
-        launch { slideL.animateTo(1f, tween(time(style.left))) }
-        launch { slideR.animateTo(1f, tween(time(style.right))) }
+        launch { entry.animateTo(1f, tween((EntryArt.MS / (style.entrySpeed ?: 1f)).toInt(), easing = LinearEasing)) }
+        launch { slideL.animateTo(1f, tween(time(style.left), easing = LinearEasing)) }
+        launch { slideR.animateTo(1f, tween(time(style.right), easing = LinearEasing)) }
     }
     val colors = remember(scheme, night) { Scenery(scheme.primary, scheme.tertiary, night) }
     Box(modifier.clip(RoundedCornerShape(40.dp)), contentAlignment = Alignment.Center) {
@@ -458,7 +454,7 @@ private fun Stage(
 
 @Composable
 private fun Choices(
-    item: IslandItem, side: SideStyle, style: ItemStyle, right: Boolean, night: Boolean, tool: Tool, tab: String, open: Boolean, typing: Boolean,
+    item: IslandItem, side: SideStyle, style: ItemStyle, right: Boolean, night: Boolean, tool: Tool, tab: String, open: Boolean,
     go: (String) -> Unit, set: (List<Pair<String, String?>>) -> Unit,
 ) {
     val ctx = LocalContext.current
@@ -484,17 +480,22 @@ private fun Choices(
                 listOf(choice(icon, Glyphs.label(icon.substringAfter(':')) ?: "Icon")) else emptyList()
             val first = listOf(none) + picked + own.map { choice(it.first, it.second) }
             val mine = RelatedIcons.own(item).filter { (g, _) -> first.none { it.key == "glyph:$g" } }.map { (g, name) -> choice("glyph:$g", name) }
-            // Only icons that have to do with this item.
-            val related = related(item)
-            if (open) IconBrowser(related, icon, Modifier.fillMaxSize(), typing, lead = {
-                FlowRow(
-                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) { (first + mine).forEach { Tile(it) } }
-            }) { show(it, words) }
-            else Strip(
-                first + mine + related.orEmpty().filter { e -> first.none { it.key == "glyph:${e.key}" } }.take(30).map { choice("glyph:${it.key}", it.label) },
-            )
+            if (!open) Strip(first + mine)
+            else {
+                // Every icon plain, in a ring or on a disc.
+                val kinds = listOf("glyph" to "Plain", "ring" to "Ring", "disc" to "Disc")
+                var frame by remember { mutableStateOf(icon.substringBefore(':').takeIf { k -> kinds.any { it.first == k } } ?: "glyph") }
+                val glyphs = (own.map { it.first }.filter { it.startsWith("glyph:") }.map { it.drop(6) } + RelatedIcons.own(item).map { it.first }).distinct()
+                val framed = glyphs.map { g -> choice("$frame:$g", Glyphs.label(g) ?: "Icon") }
+                val rest = own.filter { (v, _) -> kinds.none { v.startsWith("${it.first}:") } }.map { choice(it.first, it.second) }
+                val old = picked.filter { o -> framed.none { it.key == o.key } && glyphs.none { o.key.endsWith(":$it") } }
+                Column {
+                    Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        kinds.forEach { (k, name) -> Pill(name, k == frame) { frame = k } }
+                    }
+                    key(frame) { Options(listOf(none) + old + rest + framed, true) }
+                }
+            }
         }
         "Moving" -> Options(
             listOf(Choice("none", "None", icon == "none") { show("none", words) }) + movingFor(item, icon).map { (k, name) ->
@@ -505,7 +506,7 @@ private fun Choices(
             if (item.alert && icon.startsWith(AnimIcons.PREFIX) && icon.substringAfter(':') in AnimIcons.follows)
                 "This one switches on when something turns on or connects, and off when it turns off or disconnects." else null,
         )
-        "Yours" -> Pictures(icon) { show(it ?: ItemDefaults.parts(item, SideStyle(), right).first.let { d -> if (d == "none") "glyph:${item.glyph}" else d }, words) }
+        "Custom" -> Pictures(icon) { show(it ?: ItemDefaults.parts(item, SideStyle(), right).first.let { d -> if (d == "none") "glyph:${item.glyph}" else d }, words) }
         "Words" -> {
             var writing by remember { mutableStateOf(false) }
             val all = ItemDefaults.textVariants(item, right).map { it.first to previewWords(item, it.first) }
@@ -522,7 +523,7 @@ private fun Choices(
                 else show(icon, if (words == "none") "label" else words, "${p}_text" to said)
             }
         }
-        "Font", "Size", "Weight", "Layout" -> if (words == "none") NoWords { go("Words") } else when (tab) {
+        "Font", "Size", "Weight", "Layout" -> if (words == "none") Missing("This side has no words yet.", "Add words") { go("Words") } else when (tab) {
             "Font" -> Strip(fonts.map { (f, name) ->
                 Choice(f, name, f == (side.font ?: "default"), face = FontFamily(Faces.get(f, "bold"))) { one("font", f.takeIf { it != "default" }) }
             })
@@ -579,12 +580,15 @@ private fun Choices(
             Options(all.map { (m, name) ->
                 Choice(m, name, m == now, caption = true, black = true, art = {
                     LoopingArt(item, side, right, night, clock) { nc, t, cx, cy, w, h, d ->
-                        Motions.apply(nc, m, ((t % 2200L - 150f) / (Motions.ms(m) * 1.3f)).coerceIn(0f, 1f), right, cx, cy, w, h, d)
+                        Motions.apply(nc, m, ((t % 2200L - 150f) / Motions.ms(m)).coerceIn(0f, 1f), right, cx, cy, w, h, d)
                     }
                 }) { one("motion", m.takeIf { it != "motion" }) }
             }, open)
         }
-        "Speed" -> Speed(side.speed ?: 1f) { one("speed", if (it == 1f) null else it.toString()) }
+        "Speed" -> if (tool == Tool.ENTRY) {
+            if (style.entry == null) Missing("No entry animation picked yet.", "Pick one") { go("Animation") }
+            else Speed(style.entrySpeed ?: 1f) { set(listOf("entrySpeed" to if (it == 1f) null else it.toString())) }
+        } else Speed(side.speed ?: 1f) { one("speed", if (it == 1f) null else it.toString()) }
         "Animation" -> {
             val now = style.entry ?: "none"
             Options(EntryArt.all.map { (v, name) ->
@@ -605,14 +609,6 @@ private fun Choices(
             })
         }
     }
-}
-
-/** Library icons that go with [item]; null while they load. */
-@Composable
-private fun related(item: IslandItem): List<IconLibrary.Entry>? {
-    var found by remember { mutableStateOf<List<IconLibrary.Entry>?>(null) }
-    LaunchedEffect(item.key) { found = withContext(Dispatchers.IO) { RelatedIcons.library(item) } }
-    return found
 }
 
 /** Moving icons that go with [item]. One picked before stays in the list, so you can see what's chosen. */
@@ -738,10 +734,26 @@ private fun OwnWords(start: String, onClose: () -> Unit, onSave: (String) -> Uni
 // ---------------------------------------------------------------- Pieces
 
 @Composable
-private fun NoWords(onAdd: () -> Unit) {
+private fun Missing(what: String, fix: String, onFix: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 14.dp).height(TILE), verticalAlignment = Alignment.CenterVertically) {
-        Text("This side has no words yet.", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        TextButton(onClick = onAdd) { Text("Add words", fontWeight = FontWeight.Bold) }
+        Text(what, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        TextButton(onClick = onFix) { Text(fix, fontWeight = FontWeight.Bold) }
+    }
+}
+
+@Composable
+private fun Pill(text: String, on: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (on) scheme.primary else scheme.surfaceContainerHighest,
+        contentColor = if (on) scheme.onPrimary else scheme.onSurface,
+        modifier = Modifier.semantics { selected = on },
+    ) {
+        Box(Modifier.height(40.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        }
     }
 }
 

@@ -28,7 +28,7 @@ object AnimIcons {
         "switch" to "Switch", "switch_check" to "Big switch", "checkbox" to "Checkbox", "radio" to "Radio", "power" to "Power", "slider" to "Sliders",
         "lock" to "Lock", "unlock" to "Unlock", "bell" to "Bell", "heart" to "Heart", "star" to "Star", "sparkle" to "Sparkle", "bolt" to "Bolt",
         "clock" to "Clock", "hourglass" to "Hourglass", "loading" to "Loading", "typing" to "Typing", "sound" to "Sound", "pulse" to "Pulse",
-        "wifi" to "Waves", "battery" to "Charging", "down" to "Down", "up" to "Up", "refresh" to "Refresh", "eye" to "Eye", "smile" to "Smile",
+        "wifi" to "Wi-Fi", "battery" to "Charging", "down" to "Down", "up" to "Up", "refresh" to "Refresh", "eye" to "Eye", "smile" to "Smile",
     )
     private val names = all.toMap()
 
@@ -559,14 +559,17 @@ object AnimIcons {
                 c.drawCircle(12f, 12f, 4.6f * back(seg(p, 0f, 0.5f)).coerceAtLeast(0f), fill)
             }
             "wifi" -> {
-                line.strokeWidth = 2.7f
+                // The same shape as Android's Wi-Fi icon: a wedge and two arcs.
+                line.strokeWidth = 2.8f
+                line.strokeCap = Paint.Cap.BUTT
                 val step = if (e > 0f) e else p
-                c.drawCircle(12f, 19f, 2.1f, fill)
-                for (i in 0..2) {
-                    val r = 5.4f + i * 4.7f
-                    line.color = shade(color, 0.25f + 0.75f * seg(step, 0.15f + i * 0.2f, 0.3f + i * 0.2f).let { if (e > 0f || p < 1f) it else 1f })
-                    c.drawArc(12f - r, 19f - r, 12f + r, 19f + r, -135f, 90f, false, line)
+                c.drawArc(12f - 4.3f, 20f - 4.3f, 12f + 4.3f, 20f + 4.3f, -135f, 90f, true, fill)
+                for (i in 0..1) {
+                    val r = 8.4f + i * 5.7f
+                    line.color = shade(color, 0.25f + 0.75f * seg(step, 0.15f + i * 0.28f, 0.35f + i * 0.28f).let { if (e > 0f || p < 1f) it else 1f })
+                    c.drawArc(12f - r, 20f - r, 12f + r, 20f + r, -135f, 90f, false, line)
                 }
+                line.strokeCap = Paint.Cap.ROUND
             }
             "battery" -> {
                 val lv = if (e > 0f) e else p
