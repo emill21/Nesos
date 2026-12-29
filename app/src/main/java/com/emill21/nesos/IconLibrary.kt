@@ -44,8 +44,6 @@ object IconLibrary {
         }
     }
 
-    val categories: List<String> by lazy { entries.map { it.category }.distinct() }
-
     private val byKey: Map<String, Entry> by lazy { entries.associateBy { it.key } }
 
     fun get(key: String): Entry? = byKey[key]
