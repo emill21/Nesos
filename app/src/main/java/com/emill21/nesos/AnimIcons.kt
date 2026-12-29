@@ -28,7 +28,7 @@ object AnimIcons {
         "switch" to "Switch", "switch_check" to "Big switch", "checkbox" to "Checkbox", "radio" to "Radio", "power" to "Power", "slider" to "Sliders",
         "lock" to "Lock", "unlock" to "Unlock", "bell" to "Bell", "heart" to "Heart", "star" to "Star", "sparkle" to "Sparkle", "bolt" to "Bolt",
         "clock" to "Clock", "hourglass" to "Hourglass", "loading" to "Loading", "typing" to "Typing", "sound" to "Sound", "pulse" to "Pulse",
-        "wifi" to "Wi-Fi", "battery" to "Charging", "down" to "Down", "up" to "Up", "refresh" to "Refresh", "eye" to "Eye", "smile" to "Smile",
+        "wifi_round" to "Round Wi-Fi", "wifi" to "Wi-Fi", "battery" to "Charging", "down" to "Down", "up" to "Up", "refresh" to "Refresh", "eye" to "Eye", "smile" to "Smile",
     )
     private val names = all.toMap()
 
@@ -558,16 +558,20 @@ object AnimIcons {
                 c.drawCircle(12f, 12f, 4f + 7f * k, line)
                 c.drawCircle(12f, 12f, 4.6f * back(seg(p, 0f, 0.5f)).coerceAtLeast(0f), fill)
             }
-            "wifi" -> {
-                // The same shape as Android's Wi-Fi icon: a wedge and two arcs.
+            "wifi", "wifi_round" -> {
+                // The same shapes as Android's Wi-Fi icons: pointed, or with round ends like the still one.
+                val round = name == "wifi_round"
                 line.strokeWidth = 2.8f
-                line.strokeCap = Paint.Cap.BUTT
+                line.strokeCap = if (round) Paint.Cap.ROUND else Paint.Cap.BUTT
                 val step = if (e > 0f) e else p
-                c.drawArc(12f - 4.3f, 20f - 4.3f, 12f + 4.3f, 20f + 4.3f, -135f, 90f, true, fill)
+                if (round) c.drawCircle(12f, 18.3f, 2f, fill)
+                else c.drawArc(12f - 4.3f, 20f - 4.3f, 12f + 4.3f, 20f + 4.3f, -135f, 90f, true, fill)
+                // Round ends stick out a little, so those arcs are a bit shorter.
+                val sweep = if (round) 80f else 90f
                 for (i in 0..1) {
                     val r = 8.4f + i * 5.7f
                     line.color = shade(color, 0.25f + 0.75f * seg(step, 0.15f + i * 0.28f, 0.35f + i * 0.28f).let { if (e > 0f || p < 1f) it else 1f })
-                    c.drawArc(12f - r, 20f - r, 12f + r, 20f + r, -135f, 90f, false, line)
+                    c.drawArc(12f - r, 20f - r, 12f + r, 20f + r, -90f - sweep / 2, sweep, false, line)
                 }
                 line.strokeCap = Paint.Cap.ROUND
             }

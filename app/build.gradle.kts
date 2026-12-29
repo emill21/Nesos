@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         // GitHub counts the builds, so the app can tell when a newer one is out.
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 79
-        versionName = "6.3.1"
+        versionName = "6.3.2"
     }
 
     signingConfigs {
