@@ -33,8 +33,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -197,7 +197,8 @@ internal fun ItemEditor(key: String, startTool: String, startTab: Int, startRigh
     }
     val tab = tabs[tool] ?: if (tool == Tool.COLOR && systemNight) "Night" else tool.tabs[0]
     val night = if (tool == Tool.COLOR) tab == "Night" else systemNight
-    val typing = open && WindowInsets.isImeVisible
+    // The keyboard is up when it really takes room on the screen.
+    val typing = open && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     BackHandler(enabled = open) { open = false }
 
     Surface(modifier = Modifier.fillMaxSize(), color = scheme.surface, contentColor = scheme.onSurface) {
