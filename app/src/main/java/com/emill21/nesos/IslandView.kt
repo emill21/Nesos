@@ -355,15 +355,21 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                          native: ((Canvas, Float, Float, Float, Int) -> Unit)?) {
         keepMoving(spec)
         val (kind, p) = motionOf(id, right)
-        val w = SideArt.width(spec, h, dp(1f), text, sp(13f))
+        var w = SideArt.width(spec, h, dp(1f), text, sp(13f))
+        // The outer end stays put; the camera is the limit.
+        val end = if (right) x + w else x
+        val room = if (right) end - (camX + holeW / 2 + dp(1f)) else camX - holeW / 2 - dp(1f) - x
+        // Very long words end in "…" instead of getting too small to read.
+        if (room > dp(24f) && w * 0.72f > room && !animating) {
+            SideArt.shorten(spec, room / 0.72f, h, dp(1f), text, sp(13f))
+            w = SideArt.width(spec, h, dp(1f), text, sp(13f))
+        }
         c.save()
-        // If status bar icons leave too little room, shrink the content so it never runs into the camera.
-        val room = if (right) x + w - (camX + holeW / 2 + dp(1f)) else camX - holeW / 2 - dp(1f) - x
         // A running time that gained a digit asks for a slightly wider pill.
         if (spec.widest != null && w > room + dp(1f) && !animating) main.post { evaluate() }
-        if (w > room && room > 0f) (room / w).coerceAtLeast(0.45f).let { c.scale(it, it, if (right) x + w else x, cy) }
-        val alpha = a * Motions.apply(c, kind, p, right, x + w / 2, cy, w, h, dp(1f))
-        SideArt.draw(c, spec, x, cy, h, dp(1f), text, sp(13f), alpha, fxNow(), native)
+        if (w > room && room > 0f) (room / w).coerceAtLeast(0.45f).let { c.scale(it, it, end, cy) }
+        val alpha = a * Motions.apply(c, kind, p, right, if (right) end - w / 2 else x + w / 2, cy, w, h, dp(1f))
+        SideArt.draw(c, spec, if (right) end - w else x, cy, h, dp(1f), text, sp(13f), alpha, fxNow(), native)
         c.restore()
     }
 

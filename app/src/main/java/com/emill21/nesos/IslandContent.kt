@@ -214,6 +214,21 @@ object SideArt {
         }
     }
 
+    /** Shortens [s]'s words with "…" until the whole side is at most [most] wide. */
+    fun shorten(s: SideSpec, most: Float, h: Float, d: Float, tp: TextPaint, textSize: Float) {
+        if (s.widest != null || s.kind != "label" && s.kind != "text" && s.kind != "iconlabel" && s.kind != "pair") return
+        val full = s.text
+        if (width(s, h, d, tp, textSize) <= most) return
+        var lo = 1
+        var hi = full.length - 1
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            s.text = full.take(mid).trimEnd() + "…"
+            if (width(s, h, d, tp, textSize) <= most) lo = mid else hi = mid - 1
+        }
+        s.text = full.take(lo).trimEnd() + "…"
+    }
+
     private fun bgPad(d: Float) = 7f * d
 
     /** The bar height that makes a pair's icon the right size: a bit smaller when it sits on a block. */

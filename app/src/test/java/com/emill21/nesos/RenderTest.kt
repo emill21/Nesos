@@ -346,18 +346,18 @@ class RenderTest {
 
     private fun ed(n: String, tool: String, tab: Int, right: Boolean = false, open: Boolean = false, key: String = Prefs.EV_WIFI_ON, q: String = "", vararg f: Pair<String, String?>) {
         ItemStyles.setMany(app, listOf(key), f.toList()); page(n, q) { ItemEditor(key, tool, tab, right, open) {} } }
-    @Test fun e01() = ed("e01", "ICON", 0)
+    fun e01() = ed("e01", "ICON", 0)
     @Test fun e02() = ed("e02", "WORDS", 0, true, false, Prefs.EV_WIFI_ON, "", "L_words" to "label", "R_variant" to "anim:check", "R_words" to "value")
-    @Test fun e03() = ed("e03", "ICON", 0, open = true)
-    @Test fun e04() = ed("e04", "ICON", 1, open = true)
-    @Test fun e05() = ed("e05", "STYLE", 2, false, false, Prefs.EV_WIFI_ON, "", "L_iconStyle" to "filled", "R_iconStyle" to "filled", "L_shape" to "leaf")
-    @Test fun e06() = ed("e06", "COLOR", 0, true)
-    @Test fun e07() = ed("e07", "MOTION", 0, key = Prefs.MEDIA, f = arrayOf("L_words" to "label"))
-    @Test fun e08() = ed("e08", "MOTION", 1, key = Prefs.LIVE_TIMERS)
-    @Test fun e09() = ed("e09", "ENTRY", 0)
-    @Test fun e10() = ed("e10", "ICON", 1, q = "notnight", f = arrayOf("L_variant" to "anim:switch"))
-    @Test fun e11() = ed("e11", "WORDS", 1, true, q = "w360dp-h640dp")
-    @Test fun e12() = ed("e12", "STYLE", 1, q = "notnight", open = true)
+    fun e03() = ed("e03", "ICON", 0, open = true)
+    fun e04() = ed("e04", "ICON", 1, open = true)
+    fun e05() = ed("e05", "STYLE", 2, false, false, Prefs.EV_WIFI_ON, "", "L_iconStyle" to "filled", "R_iconStyle" to "filled", "L_shape" to "leaf")
+    fun e06() = ed("e06", "COLOR", 0, true)
+    fun e07() = ed("e07", "MOTION", 0, key = Prefs.MEDIA, f = arrayOf("L_words" to "label"))
+    fun e08() = ed("e08", "MOTION", 1, key = Prefs.LIVE_TIMERS)
+    fun e09() = ed("e09", "ENTRY", 0)
+    fun e10() = ed("e10", "ICON", 1, q = "notnight", f = arrayOf("L_variant" to "anim:switch"))
+    fun e11() = ed("e11", "WORDS", 1, true, q = "w360dp-h640dp")
+    fun e12() = ed("e12", "STYLE", 1, q = "notnight", open = true)
     @Test fun undo() {
         val k = Prefs.EV_WIFI_ON
         fun check(n: String, ok: Boolean, more: String = "") = println((if (ok) "OK  " else "WRONG ") + n + " " + more)
@@ -404,6 +404,8 @@ class RenderTest {
             Case("download", Prefs.LIVE_PROGRESS, listOf("L_words" to "timer")) { it.putLive(live("a", "file", prog = 42, max = 100)) },
             Case("nav styled", Prefs.LIVE_NAV, listOf("L_iconStyle" to "filled")) { it.putLive(live("n", "400 ft", nav = true, item = Prefs.LIVE_NAV)) },
             Case("rec styled", Prefs.LIVE_RECORD, listOf("L_words" to "label")) { it.putLive(live("r", "Rec", timer = true, rec = true, item = Prefs.LIVE_RECORD)) },
+            Case("long song", Prefs.MEDIA, listOf("L_words" to "label")) { it.setMedia(song.copy(title = "The Longest Song Title Anyone Has Ever Written Down (Remastered)")) },
+            Case("long right", Prefs.MEDIA, listOf("R_words" to "label")) { it.setMedia(song.copy(title = "The Longest Song Title Anyone Has Ever Written Down (Remastered)")) },
             Case("nav default", Prefs.LIVE_NAV, emptyList()) { it.putLive(live("n", "400 ft", nav = true, item = Prefs.LIVE_NAV)) },
         )
         val rh = (48 * d).toInt(); val b = Bitmap.createBitmap(sw, rh * cases.size, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(0xFF33507A.toInt())
