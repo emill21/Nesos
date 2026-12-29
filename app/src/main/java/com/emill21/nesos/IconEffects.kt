@@ -412,11 +412,11 @@ object Motions {
 
     /** How long one takes at normal speed. The springy ones need room to settle. */
     fun ms(kind: String) = if (CustomMotion.isCustom(kind)) {
-        if (kind.endsWith(",smooth")) 480f else 760f
+        if (kind.endsWith(",smooth")) 650f else 1000f
     } else when (kind) {
-        "pop", "bounce", "elastic", "swing", "jelly", "shake", "glitch", "blink" -> 720f
-        "spin", "roll", "flip", "fold", "wipe", "iris" -> 540f
-        else -> 420f
+        "pop", "elastic", "swing", "jelly", "shake", "glitch", "blink", "bounce" -> 1050f
+        "spin", "roll", "flip", "fold", "wipe", "iris" -> 850f
+        else -> 700f
     }
 
     private val iris = Path()
@@ -445,7 +445,10 @@ object Motions {
     fun apply(c: Canvas, kind: String, p: Float, right: Boolean, cx: Float, cy: Float, w: Float, h: Float, d: Float): Float {
         if (kind == "still") return if (p > 0f) 1f else 0f
         if (p >= 1f) return 1f
+        if (p <= 0f) return 0f
         val e = 1f - (1f - p) * (1f - p) * (1f - p)
+        // Far enough to start completely out of sight.
+        val far = w + 10f * d
         val dir = if (right) -1f else 1f
         if (CustomMotion.isCustom(kind)) {
             val m = mine.getOrPut(kind) { CustomMotion.parse(kind) } ?: return e
@@ -463,54 +466,87 @@ object Motions {
             if (m.size != 100) c.scale(size, size, cx, cy)
             return if (m.fade) min(1f, p * 1.6f) else 1f
         }
-        val quick = min(1f, p * 3f)
+        val quick = min(1f, p * 5f)
         when (kind) {
-            "glide" -> c.translate(-dir * (1f - e) * 16f * d, 0f)
-            "cross" -> (0.55f + 0.45f * e).let { c.scale(it, it, cx, cy) }
-            "fade" -> return p
-            "rise" -> c.translate(0f, (1f - e) * h * 0.8f)
-            "drop" -> c.translate(0f, -(1f - e) * h * 0.8f)
-            "zoom" -> c.scale(max(0.01f, e), max(0.01f, e), cx, cy)
-            "shrink" -> (1f + 0.9f * (1f - e)).let { c.scale(it, it, cx, cy) }
+            "glide" -> {
+                c.translate(-dir * (1f - e) * far, 0f)
+                return quick
+            }
+            "cross" -> (0.2f + 0.8f * e).let { c.scale(it, it, cx, cy) }
+            "fade" -> return p * p * (3f - 2f * p)
+            "rise" -> {
+                c.translate(0f, (1f - e) * h * 1.1f)
+                return quick
+            }
+            "drop" -> {
+                c.translate(0f, -(1f - e) * h * 1.1f)
+                return quick
+            }
+            "zoom" -> {
+                c.scale(max(0.01f, e), max(0.01f, e), cx, cy)
+                return quick
+            }
+            "shrink" -> {
+                (1f + 1.8f * (1f - e)).let { c.scale(it, it, cx, cy) }
+                return min(1f, p * 2.5f)
+            }
             "pop" -> {
-                max(0.01f, back(p)).let { c.scale(it, it, cx, cy) }
+                // Goes a good fifth past full size, then settles.
+                val q = p - 1f
+                max(0.01f, 1f + 3.9f * q * q * q + 2.9f * q * q).let { c.scale(it, it, cx, cy) }
                 return quick
             }
             "bounce" -> {
-                c.translate(0f, -(1f - dropBounce(p)) * h)
+                c.translate(0f, -(1f - dropBounce(p)) * h * 1.1f)
                 return quick
             }
             "elastic" -> {
-                c.translate(dir * (1f - spring(p)) * 14f * d, 0f)
+                c.translate(dir * (1f - spring(p)) * (w * 0.5f + 14f * d), 0f)
                 return quick
             }
             "spin" -> {
-                c.rotate(-dir * 200f * (1f - e), cx, cy)
-                (0.3f + 0.7f * e).let { c.scale(it, it, cx, cy) }
+                c.rotate(-dir * 420f * (1f - e), cx, cy)
+                (0.15f + 0.85f * e).let { c.scale(it, it, cx, cy) }
+                return quick
             }
             "roll" -> {
-                c.translate(dir * (1f - e) * 14f * d, 0f)
-                if (w <= h * 1.4f) c.rotate(dir * 260f * (1f - e), cx, cy)
+                c.translate(dir * (1f - e) * far, 0f)
+                if (w <= h * 1.4f) c.rotate(dir * 360f * (1f - e), cx, cy)
+                return quick
             }
-            "flip" -> c.scale(max(0.02f, sin(e * PI / 2).toFloat()), 1f, cx, cy)
-            "fold" -> c.scale(1f, max(0.02f, sin(e * PI / 2).toFloat()), cx, cy)
+            // Turns over a few times, slower and slower.
+            "flip" -> {
+                c.scale(max(0.03f, abs(cos((1f - e) * 3 * PI)).toFloat()), 1f, cx, cy)
+                return quick
+            }
+            "fold" -> {
+                c.scale(1f, max(0.03f, abs(cos((1f - e) * 2.5 * PI)).toFloat()), cx, cy)
+                return quick
+            }
             "swing" -> {
-                c.rotate((if (w > h * 1.4f) 12f else 42f) * (1f - spring(p)), cx, cy - h / 2)
+                c.rotate((if (w > h * 1.4f) 20f else 75f) * (1f - spring(p)), cx, cy - h / 2)
                 return quick
             }
             "tilt" -> {
-                c.translate(dir * (1f - e) * 8f * d, 0f)
-                c.rotate(-dir * 24f * (1f - e), cx, cy)
+                c.translate(dir * (1f - e) * far * 0.6f, 0f)
+                c.rotate(-dir * (if (w > h * 1.4f) 22f else 60f) * (1f - e), cx, cy)
+                return quick
             }
-            "stretch" -> c.scale(max(0.02f, 0.2f + 0.8f * e), 1f + 0.25f * (1f - e), cx, cy)
-            "squash" -> c.scale(1f + 0.5f * (1f - e), max(0.02f, 0.15f + 0.85f * e), cx, cy + h / 2)
+            "stretch" -> {
+                c.scale(max(0.02f, 0.05f + 0.95f * back(p)), 1f + 0.5f * (1f - e), cx, cy)
+                return quick
+            }
+            "squash" -> {
+                c.scale(1f + 0.7f * (1f - e), max(0.02f, 0.05f + 0.95f * back(p)), cx, cy + h / 2)
+                return quick
+            }
             "jelly" -> {
-                val k = 0.45f * (1f - p) * cos(p * 16.0).toFloat()
+                val k = 0.6f * (1f - p) * cos(p * 20.0).toFloat()
                 c.scale(1f + k, 1f - k, cx, cy)
                 return quick
             }
             "shake" -> {
-                c.translate((1f - p) * 5f * d * sin(p * 34.0).toFloat(), 0f)
+                c.translate((1f - p) * 10f * d * sin(p * 42.0).toFloat(), 0f)
                 return quick
             }
             "wipe" -> {
@@ -526,13 +562,16 @@ object Motions {
                 c.clipPath(iris)
                 return 1f
             }
-            "blink" -> return if ((p * 7).toInt() % 2 == 0) 0.12f else 1f
+            "blink" -> return if ((p * 7).toInt() % 2 == 0) 0f else 1f
             "glitch" -> {
                 val k = (p * 14).toInt()
-                if (k < 11) c.translate((((k * 7919) % 7) - 3) * 1.3f * d, (((k * 31) % 3) - 1) * d)
+                if (k < 11) c.translate((((k * 7919) % 7) - 3) * 2.6f * d, (((k * 31) % 3) - 1) * 2.5f * d)
                 return if (k < 11 && k % 3 == 0) 0.2f else 1f
             }
-            else -> c.translate(dir * (1f - e) * 10f * d, 0f) // slide
+            else -> { // slide: all the way out from behind the camera
+                c.translate(dir * (1f - e) * far, 0f)
+                return quick
+            }
         }
         return e
     }

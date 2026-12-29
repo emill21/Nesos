@@ -42,6 +42,8 @@ data class ItemStyle(
     val right: SideStyle = SideStyle(),
     /** none | sprinkles | radar | wavy | halo | pixels */
     val entry: String? = null,
+    /** How fast [entry] plays; 1 is normal. */
+    val entrySpeed: Float? = null,
 ) {
     val isDefault get() = this == ItemStyle()
     fun side(right: Boolean) = if (right) this.right else left
@@ -53,7 +55,7 @@ object ItemStyles {
         "variant", "motion", "speed", "iconStyle", "shape", "effect", "colorDay", "colorNight",
         "font", "textSize", "weight", "caps", "text", "stack", "words",
     )
-    val fields: List<String> = sideFields.map { "L_$it" } + sideFields.map { "R_$it" } + listOf("entry")
+    val fields: List<String> = sideFields.map { "L_$it" } + sideFields.map { "R_$it" } + listOf("entry", "entrySpeed")
 
     private fun k(id: String, field: String) = "$PREFIX${id}_$field"
 
@@ -78,7 +80,7 @@ object ItemStyles {
             stack = s("${p}_stack")?.let { it == "true" },
             words = s("${p}_words"),
         )
-        val st = ItemStyle(left = side("L"), right = side("R"), entry = s("entry"))
+        val st = ItemStyle(left = side("L"), right = side("R"), entry = s("entry"), entrySpeed = s("entrySpeed")?.toFloatOrNull())
         return if (c is android.app.Service) Prefs.overrideMix?.on(st) ?: st else st
     }
 

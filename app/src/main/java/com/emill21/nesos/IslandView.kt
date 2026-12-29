@@ -179,6 +179,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private var entryAt = 0L
     private var entryStyle = "none"
     private var entryColor = Color.WHITE
+    private var entrySpeed = 1f
     /** Set while drawing when a side's effect keeps moving. */
     private var frameAgain = false
     private val leftSpec = SideSpec()
@@ -333,6 +334,21 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         return kind to p
     }
 
+    /** While a side comes in, keeps it on its own side, so it slides out from behind the camera. */
+    private fun keepSide(c: Canvas, right: Boolean, p: Float, cy: Float, h: Float) {
+        if (p >= 1f) return
+        if (right) c.clipRect(camX, cy - h, camX + width, cy + h) else c.clipRect(camX - width, cy - h, camX, cy + h)
+    }
+
+    /** For the music cover and waves, which draw themselves: plays the side's animation on [art]. */
+    private fun comeIn(c: Canvas, right: Boolean, l: Float, r: Float, cy: Float, h: Float, a: Float, art: (Float) -> Unit) {
+        val (kind, p) = motionOf(Prefs.MEDIA, right)
+        c.save()
+        keepSide(c, right, p, cy, h)
+        art(a * Motions.apply(c, kind, p, right, (l + r) / 2, cy, r - l, h, dp(1f)))
+        c.restore()
+    }
+
     /** The middle of the camera in this view, for whatever content is being drawn. */
     private var camX = 0f
 
@@ -368,6 +384,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         // A running time that gained a digit asks for a slightly wider pill.
         if (spec.widest != null && w > room + dp(1f) && !animating) main.post { evaluate() }
         if (w > room && room > 0f) (room / w).coerceAtLeast(0.45f).let { c.scale(it, it, end, cy) }
+        keepSide(c, right, p, cy, h)
         val alpha = a * Motions.apply(c, kind, p, right, if (right) end - w / 2 else x + w / 2, cy, w, h, dp(1f))
         SideArt.draw(c, spec, if (right) end - w else x, cy, h, dp(1f), text, sp(13f), alpha, fxNow(), native)
         c.restore()
@@ -2282,11 +2299,13 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val itemSpeed = 1f
         // Something new arrived: its sides slide in, and its entry animation plays.
         if (!sameThing(target, to)) {
-            contentAt = now() + 120L
+            // Wait until the pill is mostly open, or half the movement would be over before you could see it.
+            contentAt = now() + (durations().first / speed * 0.42f).toLong()
             host.scanSoon()
             val entry = curStyle?.entry ?: "none"
             if (entry != "none") {
                 entryStyle = entry
+                entrySpeed = (curStyle?.entrySpeed ?: 1f).coerceIn(0.2f, 4f)
                 entryAt = now() + 80L
                 val id = itemIdOf(target)
                 entryColor = when (val pl = target.payload) {
@@ -2627,7 +2646,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                     }
                     drawContent(c, from, cx, top, oldA, s, dy, false)
                 }
-                val inP = smooth(0.3f, 0.85f, tc)
+                // Pills fade in early so their sides' own animations can be seen; cards take their time.
+                val inP = if (to.h <= barH * 1.2f) smooth(0.24f, 0.45f, tc) else smooth(0.3f, 0.85f, tc)
                 if (inP > 0.01f) {
                     val (s, dy) = when (curContent) {
                         "slide" -> 1f to -dp(14f) * (1f - inP)
@@ -3714,7 +3734,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val right = resolveSide(rightSpec, Prefs.MEDIA, true, color, m.title, "", "", null, false, ticking = ticking(m))
         if (left.kind == "native") {
             val icon = RectF(r.left + inset, r.centerY() - s / 2, r.left + inset + s, r.centerY() + s / 2)
-            drawMusicIcon(c, m, icon, s * 0.32f, a, allowSpin = true)
+            comeIn(c, false, icon.left, icon.right, r.centerY(), h, a) { drawMusicIcon(c, m, icon, s * 0.32f, it, allowSpin = true) }
         } else drawSide(c, left, r.left + inset + dp(1f), r.centerY(), h, a, Prefs.MEDIA, false) { cv, x, y, size, col ->
             // The album cover next to words: a little bigger than an icon.
             val big = size * 1.2f
@@ -3728,23 +3748,23 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 val col = SideArt.tint(right, fxNow())
                 val cy = r.centerY()
                 val wide = if (pillRight == "time" && m.duration > 0) boldWidth("-" + digitTemplate(formatTime(m.duration)), sp(11.5f)) else s * 0.8f
-                SideArt.decorate(c, right, rightEdge - wide, cy - s * 0.42f, rightEdge, cy + s * 0.42f, true, a, fxNow(), dp(1f)) { va ->
+                comeIn(c, true, rightEdge - wide, rightEdge, cy, h, a) { ia -> SideArt.decorate(c, right, rightEdge - wide, cy - s * 0.42f, rightEdge, cy + s * 0.42f, true, ia, fxNow(), dp(1f)) { va ->
                     when {
                         pillRight == "time" && m.duration > 0 -> drawMediaTime(c, m, rightEdge, cy, col, va)
                         pillRight == "wave" && waveform -> drawWave(c, rightEdge, cy, s * 0.8f, col, m.playing, va, compact = true)
                         !m.playing -> drawPause(c, rightEdge - s * 0.3f, cy, s * 0.28f, alphaOf(Color.WHITE, va * 0.8f))
                         else -> drawWave(c, rightEdge, cy, s * 0.8f, col, m.playing, va, compact = true)
                     }
-                }
+                } }
             }
             "time" -> if (m.duration > 0) {
                 if (SideArt.animates(right)) frameAgain = true
                 val cy = r.centerY()
                 val wide = boldWidth("-" + digitTemplate(formatTime(m.duration)), sp(11.5f)) + if (right.textBg) dp(12f) else 0f
                 val edge = rightEdge + if (right.textBg) dp(4f) else 0f
-                SideArt.decorate(c, right, edge - wide, cy - s / 2, edge, cy + s / 2, !right.textBg, a, fxNow(), dp(1f)) { va ->
+                comeIn(c, true, edge - wide, edge, cy, h, a) { ia -> SideArt.decorate(c, right, edge - wide, cy - s / 2, edge, cy + s / 2, !right.textBg, ia, fxNow(), dp(1f)) { va ->
                     drawMediaTime(c, m, rightEdge, cy, SideArt.tint(right, fxNow()), va, if (right.textBg) right else null, h)
-                }
+                } }
             }
             else -> {
                 val rw = SideArt.width(right, h, dp(1f), text, sp(13f))
@@ -3847,6 +3867,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             val end = if (right.textBg) outer + dp(4f) else outer
             val start = end - min(tw, max(0f, room)) - bpad * 2
             c.save()
+            keepSide(c, true, mp, cy, h)
             val ma = a * Motions.apply(c, mk, mp, true, (start + end) / 2, cy, end - start, h, dp(1f))
             SideArt.decorate(c, right, start, cy - bh / 2, end, cy + bh / 2, !right.textBg, ma, fxNow(), dp(1f)) { va ->
                 // Tonal / Filled: a flat color block behind the time.
@@ -3881,6 +3902,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             else -> textEnd - boldWidth(percent, sp(11.5f)) - if (right.textBg) dp(9f) else 0f
         }
         c.save()
+        keepSide(c, true, mp, cy, h)
         val ma = a * Motions.apply(c, mk, mp, true, (start + end) / 2, cy, end - start, h, dp(1f))
         SideArt.decorate(c, right, start, cy - bh / 2, end, cy + bh / 2, !right.textBg, ma, fxNow(), dp(1f)) { va ->
             if (right.textBg) SideArt.block(c, right, start, cy - bh / 2, end, cy + bh / 2, bh / 2, va, fxNow(), dp(1f))
@@ -4036,7 +4058,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     /** The entry animation around the island as something arrives. Returns true while it plays. */
     private fun drawEntry(c: Canvas, isl: RectF, r: Float, a: Float): Boolean {
-        val p = (now() - entryAt) / 900f
+        val p = (now() - entryAt) / (EntryArt.MS / entrySpeed)
         if (p < 0f) return true
         if (p > 1f || entryStyle == "none") {
             entryAt = 0

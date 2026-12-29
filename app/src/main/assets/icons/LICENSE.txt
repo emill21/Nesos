@@ -1,3 +1,7 @@
+android.txt: Material Icons by Google (https://fonts.google.com/icons), Apache License 2.0
+https://www.apache.org/licenses/LICENSE-2.0
+
+library.txt:
 Material Design Icons by Pictogrammers (https://pictogrammers.com), Apache License 2.0
 https://www.apache.org/licenses/LICENSE-2.0
 Icons are unmodified; brand logos were left out.

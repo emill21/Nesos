@@ -14,37 +14,43 @@ class NesosApplication : Application() {
 }
 
 /**
- * Thousands of extra icons (Material Design Icons, Apache 2.0) kept in assets/icons/library.txt,
- * one per line: name|label|category|search words|path. Their keys start with "m-".
+ * More of Android's own Material icons than the ones built into [Glyphs], kept in assets/icons/android.txt,
+ * one per line: name|label|path. Their keys start with "a-".
+ *
+ * An older, bigger set (library.txt, keys starting with "m-") isn't offered anymore. It's only read
+ * if one of its icons was picked before, so those keep working.
  */
 object IconLibrary {
-    class Entry(val key: String, val label: String, val category: String, val search: String, val path: String)
+    class Entry(val key: String, val label: String, val path: String)
 
-    const val PREFIX = "m-"
+    private const val ANDROID = "a-"
+    private const val OLD = "m-"
     @Volatile private var ctx: Context? = null
 
     fun start(c: Context) {
-        ctx = c.applicationContext
-        thread(name = "nesos-icons") { byKey.size }
-    }
-
-    /** Every icon, sorted by category and then by name. */
-    val entries: List<Entry> by lazy {
-        val c = ctx ?: return@lazy emptyList()
-        try {
-            c.assets.open("icons/library.txt").bufferedReader().useLines { lines ->
-                lines.mapNotNull { line ->
-                    val f = line.split('|')
-                    if (f.size != 5) null
-                    else Entry(PREFIX + f[0], f[1], f[2], (f[1] + " " + f[3]).lowercase(), f[4])
-                }.toList()
-            }
-        } catch (_: Exception) {
-            emptyList()
+        val app = c.applicationContext
+        ctx = app
+        thread(name = "nesos-icons") {
+            android.size
+            if (Prefs.sp(app).all.values.any { it is String && ":$OLD" in it }) old.size
         }
     }
 
-    private val byKey: Map<String, Entry> by lazy { entries.associateBy { it.key } }
+    private fun read(file: String, entry: (List<String>) -> Entry?): Map<String, Entry> {
+        val c = ctx ?: return emptyMap()
+        return try {
+            c.assets.open("icons/$file").bufferedReader().useLines { lines -> lines.mapNotNull { entry(it.split('|')) }.associateBy { it.key } }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
 
-    fun get(key: String): Entry? = byKey[key]
+    private val android by lazy { read("android.txt") { f -> if (f.size == 3) Entry(ANDROID + f[0], f[1], f[2]) else null } }
+    private val old by lazy { read("library.txt") { f -> if (f.size == 5) Entry(OLD + f[0], f[1], f[4]) else null } }
+
+    fun get(key: String): Entry? = when {
+        key.startsWith(ANDROID) -> android[key]
+        key.startsWith(OLD) -> old[key]
+        else -> null
+    }
 }

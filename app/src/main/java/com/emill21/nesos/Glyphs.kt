@@ -507,8 +507,7 @@ object Glyphs {
     /** The icon's outline as one path in its 24-unit box. */
     private fun pathFor(name: String): Path? {
         cache[name]?.let { return it }
-        if (name.startsWith(IconLibrary.PREFIX)) {
-            val e = IconLibrary.get(name) ?: return null
+        IconLibrary.get(name)?.let { e ->
             return PathParser().parsePathString(e.path).toPath().asAndroidPath().also { cache[name] = it }
         }
         val vec = vectorFor(name) ?: return null

@@ -196,7 +196,7 @@ class RenderTest {
         }
     }
     /** Cards growing out of the camera, and every player style. */
-    fun attached() {
+    @Test fun attached() {
         IconLibrary.start(app); val sw = dm.widthPixels; val d = dm.density; val hole = hole(); val cy = hole.exactCenterY(); val rh = (470 * d).toInt()
         val w = Weather.read(org.json.JSONObject(forecast), true, "Springfield")!!
         Prefs.setBool(app, Prefs.DROP_CARDS, false); Prefs.setStr(app, Prefs.IDLE_SHOWS, "weather")
@@ -218,7 +218,7 @@ class RenderTest {
         save(b, "attached")
     }
     /** How many times a minute each thing asks to be drawn. */
-    fun frames() {
+    @Test fun frames() {
         IconLibrary.start(app); val sw = dm.widthPixels; val cy = hole().exactCenterY()
         val w = Weather.read(org.json.JSONObject(forecast), true, "Springfield")!!
         val cases = listOf<Pair<String, (IslandView) -> Unit>>(
@@ -358,7 +358,7 @@ class RenderTest {
     fun e10() = ed("e10", "ICON", 1, q = "notnight", f = arrayOf("L_variant" to "anim:switch"))
     fun e11() = ed("e11", "WORDS", 1, true, q = "w360dp-h640dp")
     fun e12() = ed("e12", "STYLE", 1, q = "notnight", open = true)
-    fun undo() {
+    @Test fun undo() {
         val k = Prefs.EV_WIFI_ON
         fun check(n: String, ok: Boolean, more: String = "") = println((if (ok) "OK  " else "WRONG ") + n + " " + more)
         Items.all.forEach { i -> listOf(false, true).forEach { r ->
@@ -379,7 +379,7 @@ class RenderTest {
         click("Undo"); check("undo size", st().left.textSize == null && st().left.words == "value")
         click("Undo"); click("Undo"); check("undo all", st().isDefault)
     }
-    fun pairs() {
+    @Test fun pairs() {
         IconLibrary.start(app)
         val dm = app.resources.displayMetrics; val d = dm.density; val sw = dm.widthPixels
         val hole = android.graphics.Rect(sw / 2 - (13 * d).toInt(), (8 * d).toInt(), sw / 2 + (13 * d).toInt(), (34 * d).toInt())
@@ -426,9 +426,49 @@ class RenderTest {
         save(b, "pairs")
     }
 
-    @Test fun r1() = ed("r1", "ICON", 0, open = true)
-    @Test fun r2() = ed("r2", "ICON", 1, open = true)
-    @Test fun r3() = ed("r3", "ICON", 0, open = true, key = Prefs.MEDIA)
-    @Test fun r4() = ed("r4", "ICON", 0, open = true, key = Prefs.EV_BT_ON, f = arrayOf("L_variant" to "glyph:battery"))
-    @Test fun r5() { IconLibrary.start(app); Items.all.forEach { println((if (RelatedIcons.has(it) && RelatedIcons.library(it).size > 5 && RelatedIcons.moving(it).isNotEmpty()) "OK  " else "WRONG ") + "rel ${it.key} ${RelatedIcons.own(it).size} ${RelatedIcons.moving(it).size} ${RelatedIcons.library(it).size}") } }
+    fun r1() = ed("r1", "ICON", 0, open = true)
+    fun r2() = ed("r2", "ICON", 1, open = true)
+    fun r3() = ed("r3", "ICON", 0, open = true, key = Prefs.MEDIA)
+    fun r4() = ed("r4", "ICON", 0, open = true, key = Prefs.EV_BT_ON, f = arrayOf("L_variant" to "glyph:battery"))
+
+    @Test fun q1() = ed("q1", "ICON", 0, open = true)
+    @Test fun q2() = ed("q2", "ICON", 1, open = true)
+    @Test fun q3() = ed("q3", "ICON", 2)
+    @Test fun q4() = ed("q4", "ENTRY", 1, f = arrayOf("entry" to "confetti", "entrySpeed" to "0.5"))
+    @Test fun q5() = ed("q5", "ENTRY", 1)
+    @Test fun q6() = ed("q6", "ICON", 0, open = true, key = Prefs.MEDIA)
+    @Test fun sheet() {
+        IconLibrary.start(app)
+        val names = Items.all.flatMap { i -> RelatedIcons.own(i).map { it.first } }.distinct()
+        val raw = Items.all.map { RelatedIcons.own(it).size }; println("OK  icons ${names.size} per item ${raw.min()}..${raw.max()}")
+        val n = 26; val cell = 64; val b = Bitmap.createBitmap(n * cell, (names.size + n - 1) / n * cell, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(0xFF202126.toInt())
+        names.forEachIndexed { i, g -> val one = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888); Glyphs.draw(Canvas(one), g, 0f, 24f, 48f, Color.WHITE)
+            var lit = 0; for (x in 0 until 48) for (y in 0 until 48) if (Color.alpha(one.getPixel(x, y)) > 100) lit++
+            if (lit < 60 || lit > 2100) println("WRONG icon $g lit=$lit"); c.drawBitmap(one, (i % n * cell + 8).toFloat(), (i / n * cell + 8).toFloat(), null) }
+        save(b, "sheet")
+    }
+    @Test fun film() {
+        IconLibrary.start(app)
+        val dm = app.resources.displayMetrics; val d = dm.density; val sw = dm.widthPixels
+        val hole = android.graphics.Rect(sw / 2 - (13 * d).toInt(), (8 * d).toInt(), sw / 2 + (13 * d).toInt(), (34 * d).toInt())
+        val cx0 = sw / 2 - (85 * d).toInt(); val cw = (195 * d).toInt(); val rh = (44 * d).toInt(); val steps = 12
+        val art = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888).apply { Canvas(this).apply { drawColor(0xFFE0654F.toInt()); drawRect(100f, 0f, 200f, 100f, Paint().apply { color = 0xFF27304F.toInt() }) } }
+        val song = MediaInfo("Midnight", "Band", art, 0xFFB9B4FF.toInt(), true, 215_000, 10_000, android.os.SystemClock.elapsedRealtime(), 1f, "a")
+        val rows = Motions.all.map { it.first } + "music"
+        val b = Bitmap.createBitmap(cw * steps, rh * rows.size, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(0xFF33507A.toInt())
+        rows.forEachIndexed { ri, m ->
+            val music = m == "music"; val key = if (music) Prefs.MEDIA else Prefs.EV_WIFI_ON; val mm = if (music) "spin" else m
+            ItemStyles.setMany(app, listOf(key), ItemStyles.fields.map { it to null } + listOf("L_motion" to mm, "R_motion" to mm))
+            val v = IslandView(app, host(null)); v.configure(sw, hole, false); v.setStatusBar((sw * .12f).toInt(), (sw * .86f).toInt(), true, false)
+            v.measure(android.view.View.MeasureSpec.makeMeasureSpec(sw, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(2000, android.view.View.MeasureSpec.EXACTLY)); v.layout(0, 0, sw, 2000)
+            val one = Bitmap.createBitmap(sw, rh, Bitmap.Config.ARGB_8888); val oc = Canvas(one)
+            repeat(20) { org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(20)); v.draw(oc) }
+            if (music) v.setMedia(song) else v.showAlert(AlertInfo(AlertKind.WIFI, "Wi-Fi", "Connected", 0xFFFF8FC4.toInt(), glyph = "wifi", item = Prefs.EV_WIFI_ON))
+            var bad = 0
+            repeat(steps * 5) { f -> org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(20)); oc.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR); v.draw(oc)
+                if (f % 5 == 4) { c.drawBitmap(one, android.graphics.Rect(cx0, 0, cx0 + cw, rh), RectF((f / 5 * cw).toFloat(), (ri * rh).toFloat(), ((f / 5 + 1) * cw).toFloat(), ((ri + 1) * rh).toFloat()), null) } }
+            c.drawText(m, 6f, ri * rh + 26f, lab)
+        }
+        save(b, "film")
+    }
 }
