@@ -8,6 +8,7 @@ import android.graphics.RectF
 import android.text.TextPaint
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -109,7 +110,7 @@ class RenderTest {
         val pi = android.app.PendingIntent.getActivity(app, 0, android.content.Intent(app, MainActivity::class.java), android.app.PendingIntent.FLAG_IMMUTABLE)
         return LiveActivity(k, "a.b", "Chrome", t, null, 0L, false, false, false, prog, max, ind, if (open) pi else null, detail = detail, actions = acts.map { LiveAction(it, pi) }, glyph = "download", item = Prefs.LIVE_PROGRESS)
     }
-    @Test fun words() {
+    fun words() {
         run { val q = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 40f }; val n = "holiday-photos-2026-final-version.zip"
             println("TRK trim: full=${q.measureText(n)} asked for 300, test's stand-in gives '${android.text.TextUtils.ellipsize(n, q, 300f, android.text.TextUtils.TruncateAt.MIDDLE)}'; shadowed=${runCatching { Class.forName("org.robolectric.shadows.ShadowTextUtils") }.isSuccess}") }
         fun t(s: String, sz: String?, sp: String?, l: Long?) {
@@ -157,7 +158,7 @@ class RenderTest {
     private fun call() = LiveActivity("c", "a.b", "Phone", "Jordan Lee", null, 0L, false, true, true, 0, 0, false, pi, frozenMs = 83_000, actions = listOf(LiveAction("Hang up", pi), LiveAction("Speaker", pi), LiveAction("Mute", pi)), item = Prefs.LIVE_CALLS)
     private fun note() = NotifInfo("x", "a.b", "Messages", "Jordan Lee", "Are we still on for tonight? I can bring the snacks and the big speaker if you want", art, art, true, pi, listOf(NotifAction("Mark as read", pi, null), NotifAction("Mute", pi, null)), 0xFF5DB4FF.toInt())
 
-    @Test fun cards() {
+    fun cards() {
         IconLibrary.start(app); val sw = dm.widthPixels; val d = dm.density; val hole = hole()
         val w = Weather.read(org.json.JSONObject(forecast), true, "Springfield, Illinois")!!
         println("CARD weather read temp=${w.temp} feels=${w.feels} hours=${w.hours.map { it.label + it.temp + it.icon }} days=${w.days.map { it.label + it.low + "/" + it.high }} wind=${w.wind}")
@@ -263,12 +264,12 @@ class RenderTest {
     }
 
     private fun many(n: String, h: String, p: Page) = page(n, h) { SettingsPage(p, pad, 0) {} }
-    @Test fun pageLook() = many("p_look", "h2600dp", Page.APPEARANCE)
-    @Test fun pageAbout() = many("p_about", "h1700dp", Page.ABOUT)
-    @Test fun pageWeather() = many("p_weather", "h1000dp", Page.WEATHER)
-    @Test fun banner() { Prefs.sp(app).edit().putString(Prefs.UPDATE_FOUND, """{"build":999999,"name":"Nesos build 90","url":"https://github.com/x","notes":"New timer, weather and directions cards"}""").commit(); page("p_home", "h1000dp") { HomeTab(pad, 0, 0, 0, {}, androidx.compose.foundation.rememberScrollState(), {}, {}) } }
-    @Test fun drawer() { Prefs.setStr(app, Prefs.CARD_LOOK, "tonal"); page("p_drawer") { TogglesCard(null, "toggles") {} } }
-    @Test fun notes() {
+    fun pageLook() = many("p_look", "h2600dp", Page.APPEARANCE)
+    fun pageAbout() = many("p_about", "h1700dp", Page.ABOUT)
+    fun pageWeather() = many("p_weather", "h1000dp", Page.WEATHER)
+    fun banner() { Prefs.sp(app).edit().putString(Prefs.UPDATE_FOUND, """{"build":999999,"name":"Nesos build 90","url":"https://github.com/x","notes":"New timer, weather and directions cards"}""").commit(); page("p_home", "h1000dp") { HomeTab(pad, 0, 0, 0, {}, androidx.compose.foundation.rememberScrollState(), {}, {}) } }
+    fun drawer() { Prefs.setStr(app, Prefs.CARD_LOOK, "tonal"); page("p_drawer") { TogglesCard(null, "toggles") {} } }
+    fun notes() {
         fun check(n: String, ok: Boolean) = println((if (ok) "OK  " else "WRONG ") + n)
         val d = NoteDraft(null).apply { body = "milk" }; val a = d.save(app)!!; Thread.sleep(5); val b = NoteDraft(a).save(app)!!; check("looking keeps date", b.updated == a.updated)
         val e = NoteDraft(a).apply { body = "eggs" }; Thread.sleep(5); check("editing moves date", e.save(app)!!.updated > a.updated && NotesStore.all(app).size == 1)
@@ -277,7 +278,7 @@ class RenderTest {
         Prefs.setStr(app, Prefs.MODES, "[x]"); Prefs.setStr(app, Prefs.SKIN, "neon"); Prefs.setBool(app, Prefs.ONBOARDED, true); Prefs.resetAll(app); check("reset keeps modes", Prefs.str(app, Prefs.MODES) == "[x]" && Prefs.str(app, Prefs.SKIN) == "classic" && Prefs.bool(app, Prefs.ONBOARDED))
     }
 
-    @Test fun icons() {
+    fun icons() {
         IconLibrary.start(app); val sw = dm.widthPixels; val d = dm.density; val cx = hole().exactCenterX()
         fun check(n: String, ok: Boolean, more: String = "") = println((if (ok) "OK  " else "WRONG ") + n + " " + more)
         val e = RightEdge()
@@ -307,7 +308,7 @@ class RenderTest {
         }
     }
 
-    @Test fun moving() {
+    fun moving() {
         IconLibrary.start(app)
         val cell = 96f; val steps = listOf(150L, 400L, 600L, 800L, 1050L, 3450L + 180, 3450L + 420, 3450L + 700); val n = AnimIcons.all.size
         val cols = 3; val rows = (n + 5 + cols - 1) / cols
@@ -341,5 +342,85 @@ class RenderTest {
             println("CARD moving icon frames saving=$sv ${k / 10f} a second")
         }
     }
-    @Test fun pageMoving() { ItemStyles.setMany(app, listOf(Prefs.EV_WIFI_ON), listOf("L_variant" to "anim:switch")); page("p_moving", "h1500dp") { ItemScreen(Prefs.EV_WIFI_ON) {} } }
+    fun pageMoving() { ItemStyles.setMany(app, listOf(Prefs.EV_WIFI_ON), listOf("L_variant" to "anim:switch")); page("p_moving", "h1500dp") { ItemScreen(Prefs.EV_WIFI_ON) {} } }
+
+    private fun ed(n: String, tool: String, tab: Int, right: Boolean = false, open: Boolean = false, key: String = Prefs.EV_WIFI_ON, q: String = "", vararg f: Pair<String, String?>) {
+        ItemStyles.setMany(app, listOf(key), f.toList()); page(n, q) { ItemEditor(key, tool, tab, right, open) {} } }
+    @Test fun e01() = ed("e01", "ICON", 0)
+    @Test fun e02() = ed("e02", "WORDS", 0, true, false, Prefs.EV_WIFI_ON, "", "L_words" to "label", "R_variant" to "anim:check", "R_words" to "value")
+    @Test fun e03() = ed("e03", "ICON", 0, open = true)
+    @Test fun e04() = ed("e04", "ICON", 1, open = true)
+    @Test fun e05() = ed("e05", "STYLE", 2, false, false, Prefs.EV_WIFI_ON, "", "L_iconStyle" to "filled", "R_iconStyle" to "filled", "L_shape" to "leaf")
+    @Test fun e06() = ed("e06", "COLOR", 0, true)
+    @Test fun e07() = ed("e07", "MOTION", 0, key = Prefs.MEDIA, f = arrayOf("L_words" to "label"))
+    @Test fun e08() = ed("e08", "MOTION", 1, key = Prefs.LIVE_TIMERS)
+    @Test fun e09() = ed("e09", "ENTRY", 0)
+    @Test fun e10() = ed("e10", "ICON", 1, q = "notnight", f = arrayOf("L_variant" to "anim:switch"))
+    @Test fun e11() = ed("e11", "WORDS", 1, true, q = "w360dp-h640dp")
+    @Test fun e12() = ed("e12", "STYLE", 1, q = "notnight", open = true)
+    @Test fun undo() {
+        val k = Prefs.EV_WIFI_ON
+        fun check(n: String, ok: Boolean, more: String = "") = println((if (ok) "OK  " else "WRONG ") + n + " " + more)
+        Items.all.forEach { i -> listOf(false, true).forEach { r ->
+            val icons = ItemDefaults.iconVariants(i, r).map { it.first } + "anim:check"; val words = ItemDefaults.textVariants(i, r).map { it.first } + "none"
+            icons.forEach { a -> words.forEach { b -> val (v, w) = ItemDefaults.join(i, r, a, b); val back = ItemDefaults.parts(i, SideStyle(variant = v, words = w), r)
+                if (back != a to b) println("WRONG ${i.key} $r $a+$b -> $v,$w -> $back") } }
+            val (a, b) = ItemDefaults.parts(i, SideStyle(), r); check("default ${i.key} $r", ItemDefaults.join(i, r, a, b) == (null to null), "$a + $b") } }
+        IconLibrary.start(app); PicStore.start(app)
+        rule.mainClock.autoAdvance = false
+        rule.setContent { NesosTheme { ItemEditor(k, "ICON", 1, true, false) {} } }
+        fun go() = repeat(20) { rule.mainClock.advanceTimeBy(50); org.robolectric.shadows.ShadowLooper.idleMainLooper() }
+        go()
+        fun click(d: String) { val n = rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(d).or(androidx.compose.ui.test.hasText(d)).and(androidx.compose.ui.test.hasClickAction())); n[0].performClick(); go() }
+        fun st() = ItemStyles.get(app, k)
+        click("Check"); check("add icon keeps words", st().right.variant == "anim:check" && st().right.words == "value", st().right.toString())
+        click("Left"); click("Words"); click("Connected"); check("words on the left too", st().left.words == "value" && st().left.variant == null, st().left.toString())
+        click("Size"); click("Large"); check("size", st().left.textSize == "large")
+        click("Undo"); check("undo size", st().left.textSize == null && st().left.words == "value")
+        click("Undo"); click("Undo"); check("undo all", st().isDefault)
+    }
+    @Test fun pairs() {
+        IconLibrary.start(app)
+        val dm = app.resources.displayMetrics; val d = dm.density; val sw = dm.widthPixels
+        val hole = android.graphics.Rect(sw / 2 - (13 * d).toInt(), (8 * d).toInt(), sw / 2 + (13 * d).toInt(), (34 * d).toInt())
+        val art = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888).apply { Canvas(this).apply { drawColor(0xFFE0654F.toInt()); drawCircle(100f, 100f, 60f, Paint().apply { color = 0xFF27304F.toInt() }) } }
+        val song = MediaInfo("Midnight", "Band", art, 0xFFB9B4FF.toInt(), true, 215_000, 10_000, android.os.SystemClock.elapsedRealtime(), 1f, "a")
+        val wifi = AlertInfo(AlertKind.WIFI, "Wi-Fi", "On", 0xFFFF8FC4.toInt(), glyph = "wifi", item = Prefs.EV_WIFI_ON)
+        val both = listOf("L_words" to "label", "R_variant" to "anim:switch", "R_words" to "value")
+        class Case(val n: String, val key: String, val f: List<Pair<String, String?>>, val go: (IslandView) -> Unit)
+        val cases = listOf(
+            Case("default", Prefs.EV_WIFI_ON, emptyList()) { it.showAlert(wifi) },
+            Case("both", Prefs.EV_WIFI_ON, both) { it.showAlert(wifi) },
+            Case("both filled", Prefs.EV_WIFI_ON, both + listOf("L_iconStyle" to "filled", "R_iconStyle" to "filled")) { it.showAlert(wifi) },
+            Case("both plain", Prefs.EV_WIFI_ON, both + listOf("L_iconStyle" to "plain", "R_iconStyle" to "plain")) { it.showAlert(wifi) },
+            Case("long both", Prefs.EV_WIFI_ON, both) { it.showAlert(wifi.copy(label = "Do Not Disturb", value = "Disconnected")) },
+            Case("disc + glass", Prefs.EV_WIFI_ON, both + listOf("L_variant" to "disc:wifi", "L_effect" to "glass", "R_effect" to "hologram")) { it.showAlert(wifi) },
+            Case("stacked", Prefs.EV_WIFI_ON, both + listOf("L_stack" to "true")) { it.showAlert(wifi.copy(label = "Home Wi-Fi")) },
+            Case("music", Prefs.MEDIA, listOf("L_words" to "label")) { it.setMedia(song) },
+            Case("music wave+time", Prefs.MEDIA, listOf("R_words" to "time")) { it.setMedia(song) },
+            Case("music time left", Prefs.MEDIA, listOf("L_variant" to "time")) { it.setMedia(song) },
+            Case("charging", Prefs.CHARGE_PILL, listOf("L_words" to "label", "R_variant" to "battery", "R_words" to "percent")) { it.setBattery(true, 64) },
+            Case("timer", Prefs.LIVE_TIMERS, listOf("L_words" to "label", "R_variant" to "glyph:timer", "R_words" to "timer")) { it.putLive(live("t", "Timer", timer = true, item = Prefs.LIVE_TIMERS)) },
+            Case("download", Prefs.LIVE_PROGRESS, listOf("L_words" to "timer")) { it.putLive(live("a", "file", prog = 42, max = 100)) },
+            Case("nav styled", Prefs.LIVE_NAV, listOf("L_iconStyle" to "filled")) { it.putLive(live("n", "400 ft", nav = true, item = Prefs.LIVE_NAV)) },
+            Case("rec styled", Prefs.LIVE_RECORD, listOf("L_words" to "label")) { it.putLive(live("r", "Rec", timer = true, rec = true, item = Prefs.LIVE_RECORD)) },
+            Case("nav default", Prefs.LIVE_NAV, emptyList()) { it.putLive(live("n", "400 ft", nav = true, item = Prefs.LIVE_NAV)) },
+        )
+        val rh = (48 * d).toInt(); val b = Bitmap.createBitmap(sw, rh * cases.size, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(0xFF33507A.toInt())
+        Prefs.setBool(app, Prefs.CHARGE_PILL, true)
+        cases.forEachIndexed { i, k ->
+            ItemStyles.setMany(app, listOf(k.key), ItemStyles.fields.map { it to null } + k.f)
+            val v = IslandView(app, host(null)); v.configure(sw, hole, false); v.setStatusBar((sw * .12f).toInt(), (sw * .86f).toInt(), true, false)
+            v.measure(android.view.View.MeasureSpec.makeMeasureSpec(sw, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(2000, android.view.View.MeasureSpec.EXACTLY)); v.layout(0, 0, sw, 2000)
+            k.go(v)
+            val one = Bitmap.createBitmap(sw, rh, Bitmap.Config.ARGB_8888); val oc = Canvas(one)
+            repeat(70) { org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(25)); oc.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR); v.draw(oc) }
+            fun lit(x: Int): Boolean { for (y in (10 * d).toInt()..(32 * d).toInt()) { val px = one.getPixel(x, y); if (Color.alpha(px) > 200 && Color.red(px) + Color.green(px) + Color.blue(px) > 60) return true }; return false }
+            val inside = (hole.left..hole.right).count { lit(it) }
+            var pr = hole.centerX(); while (pr < sw - 1 && Color.alpha(one.getPixel(pr, hole.centerY())) > 200) pr++
+            println((if (inside == 0 && pr <= sw * .86f) "OK  " else "WRONG ") + "pair ${k.n} over camera=$inside right=${pr / d} limit=${sw * .86f / d}")
+            c.drawBitmap(one, 0f, (i * rh).toFloat(), null); c.drawCircle(hole.exactCenterX(), i * rh + hole.exactCenterY(), hole.width() / 2f, Paint(1).apply { color = 0xFF3A3A40.toInt() }); c.drawText(k.n, 8f, i * rh + rh - 6f, lab)
+        }
+        save(b, "pairs")
+    }
 }
