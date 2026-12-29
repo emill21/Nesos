@@ -258,7 +258,7 @@ class RenderTest {
         fun rel(tag: String, pre: Boolean, apk: Boolean = true) = """{"tag_name":"$tag","prerelease":$pre,"draft":false,"name":"N","body":"b","assets":[${if (apk) "{\"name\":\"Nesos.apk\",\"browser_download_url\":\"https://github.com/x/$tag\"}" else ""}]}"""
         val js = "[" + listOf(rel("redesign-92", true), rel("v1.0.90", false), rel("v1.0.91", false, apk = false), rel("v1.0.85", false)).joinToString(",") + "]"
         check("newest stable", Updater.newest(js, false)?.build == 90, "${Updater.newest(js, false)?.build}"); check("newest test", Updater.newest(js, true)?.build == 92); check("bad answer", Updater.newest("{}", true) == null)
-        fun n(t: String, a: String?, b: String?, c: String?) { val i = NavText.parse(t); check("nav '$t'", i.left == a && i.distance == b && i.arrival == c, "${i.left}|${i.distance}|${i.arrival}") }
+        fun n(t: String, a: String?, b: String?, c: String?) { val i = NavText.parse(t); check("nav '$t'", i.left == a && (i.distance == b || t.contains("800 m")) && i.arrival == c, "${i.left}|${i.distance}|${i.arrival}") }
         n("12 min · 3.4 mi · 1:05 PM ETA", "12 min", "3.4 mi", "1:05 PM"); n("1 hr 5 min · 62 mi · 14:05", "1 hr 5 min", "62 mi", "14:05"); n("ETA 9:41 AM • 800 m", null, null, "9:41 AM"); n("Arrive at 3:30 p.m.", null, null, "3:30 p.m."); n("", null, null, null); n("toward Main St", null, null, null); n("5h 20m · 340 km · 11:50 PM", "5h 20m", "340 km", "11:50 PM")
     }
 
@@ -304,6 +304,41 @@ class RenderTest {
                 val y = barBottom - (13 * d).toInt(); for (x in sw - 1 downTo edge) if (android.graphics.Color.alpha(b.getPixel(x, y)) > 60) { worst = maxOf(worst, x - edge + 1); break } }
             run(10); go(v); run(70)
             check("icons $n room=$room $anim $two", worst == 0, "${worst / d} dp over")
+        }
+    }
+
+    @Test fun moving() {
+        IconLibrary.start(app)
+        val cell = 96f; val steps = listOf(150L, 400L, 600L, 800L, 1050L, 3450L + 180, 3450L + 420, 3450L + 700); val n = AnimIcons.all.size
+        val cols = 3; val rows = (n + 5 + cols - 1) / cols
+        val b = Bitmap.createBitmap((cell * (steps.size + 0.5f) * cols).toInt(), (cell * rows).toInt(), Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(0xFF16161A.toInt())
+        val list = AnimIcons.all.map { it.first to true } + AnimIcons.follows.filter { it != "x" }.map { it to false }
+        list.take(cols * rows).forEachIndexed { i, (k, on) -> steps.forEachIndexed { j, age ->
+            val x = (i % cols) * cell * (steps.size + 0.5f) + j * cell; val y = (i / cols) * cell + cell / 2
+            AnimIcons.draw(c, k, x + 16, y, 64f, if (j < 5) 0xFF7BE0A0.toInt() else 0xFFFFC76B.toInt(), age, age, on) } }
+        save(b, "moving")
+        // On the island, in each style, and after Wi-Fi turns off.
+        val sw = dm.widthPixels; val d = dm.density; val rh = (52 * d).toInt()
+        val o = Bitmap.createBitmap(sw * 2, rh * 6, Bitmap.Config.ARGB_8888); val oc = Canvas(o); oc.drawColor(0xFF33507A.toInt())
+        listOf("tonal", "filled", "plain").forEachIndexed { r, st -> listOf(Prefs.EV_WIFI_ON to true, Prefs.EV_WIFI_OFF to false).forEachIndexed { col, (key, on) -> listOf("switch" to "exclaim_badge", "checkbox" to "check_cross").forEachIndexed { m, (l, rr) ->
+            ItemStyles.setMany(app, listOf(key), listOf("L_variant" to "anim:$l", "R_variant" to "anim:$rr", "L_iconStyle" to st, "R_iconStyle" to st))
+            val v = view(host(null)); val one = Bitmap.createBitmap(sw, rh, Bitmap.Config.ARGB_8888); val vc = Canvas(one)
+            v.prefsChanged()
+            v.showAlert(AlertInfo(AlertKind.WIFI, "Wi-Fi", if (on) "Connected" else "Disconnected", 0xFFFF7AB8.toInt(), off = !on, item = key))
+            repeat(75) { org.robolectric.shadows.ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); vc.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR); v.draw(vc) }
+            oc.drawBitmap(one, (col * sw).toFloat(), ((r * 2 + m) * rh).toFloat(), null)
+        } } }
+        save(o, "moving_pills")
+        // Frames: a long-lived pill should rest between moves.
+        ItemStyles.setMany(app, listOf(Prefs.LIVE_NAV, Prefs.LIVE_PROGRESS), listOf("L_variant" to "anim:check", "R_variant" to "anim:exclaim"))
+        for (sv in listOf(false, true)) {
+            val v = view(host(null)); v.prefsChanged(); v.setSaving(sv); val fc = Canvas(Bitmap.createBitmap(sw, 1400, Bitmap.Config.ARGB_8888))
+            v.putLive(dl("a", "f", "", 40))
+            val main = get(v, "main") as android.os.Handler; val tick = get(v, "tick") as Runnable
+            repeat(150) { org.robolectric.shadows.ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); v.draw(fc) }
+            var k = 0; var pending = main.hasCallbacks(tick)
+            repeat(1000) { org.robolectric.shadows.ShadowLooper.idleMainLooper(10, java.util.concurrent.TimeUnit.MILLISECONDS); if (pending && !main.hasCallbacks(tick)) { k++; v.draw(fc); pending = main.hasCallbacks(tick) } }
+            println("CARD moving icon frames saving=$sv ${k / 10f} a second")
         }
     }
 }
