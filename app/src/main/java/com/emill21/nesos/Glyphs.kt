@@ -536,6 +536,39 @@ object Glyphs {
     /** The name people see for an icon, or null if there is no such icon. */
     fun label(name: String): String? = byKey[name.substringBefore('@')]?.label ?: IconLibrary.get(name)?.label
 
+    private const val SMALL = 32
+    private val small = HashMap<String, IntArray>()
+
+    /** A tiny picture of the icon, to compare it with others. */
+    private fun smallOf(name: String) = small.getOrPut(name) {
+        val b = android.graphics.Bitmap.createBitmap(SMALL, SMALL, android.graphics.Bitmap.Config.ARGB_8888)
+        draw(Canvas(b), name, 0f, SMALL / 2f, SMALL.toFloat(), android.graphics.Color.WHITE)
+        IntArray(SMALL * SMALL).also { px ->
+            b.getPixels(px, 0, SMALL, 0, 0, SMALL, SMALL)
+            for (i in px.indices) px[i] = px[i] ushr 24
+        }
+    }
+
+    /** How different two icons look, from 0 (the same) to 1 (nothing in common). */
+    fun difference(a: String, b: String): Float {
+        val p = smallOf(a)
+        val q = smallOf(b)
+        var off = 0L
+        var all = 0L
+        for (i in p.indices) {
+            off += kotlin.math.abs(p[i] - q[i])
+            all += maxOf(p[i], q[i])
+        }
+        return if (all == 0L) 0f else off.toFloat() / all
+    }
+
+    /** [names] without the ones that look the same as one before them. */
+    fun distinct(names: List<String>): List<String> {
+        val out = ArrayList<String>()
+        names.forEach { n -> if (out.none { it == n || difference(it, n) < 0.06f }) out.add(n) }
+        return out
+    }
+
     /** Draws icon [name] in a square of [s] whose left edge is [x] and middle is [cy]. */
     fun draw(c: Canvas, name: String, x: Float, cy: Float, s: Float, color: Int) {
         val p = pathFor(name)

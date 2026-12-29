@@ -24,7 +24,7 @@ object RelatedIcons {
         "battery $STATUS",
     )
     private val wifi = Topic(
-        "wifi wifi_off signal a-signal_wifi_4_bar a-signal_wifi_0_bar a-network_wifi a-network_wifi_1_bar a-network_wifi_2_bar a-network_wifi_3_bar a-signal_wifi_4_bar_lock a-signal_wifi_statusbar_connected_no_internet_4 a-signal_wifi_bad a-signal_wifi_off a-wifi_password a-wifi_find a-wifi_channel a-perm_scan_wifi a-network_check a-router a-settings_ethernet a-lan",
+        "wifi wifi_off signal a-signal_wifi_4_bar a-signal_wifi_0_bar a-network_wifi a-network_wifi_1_bar a-network_wifi_2_bar a-network_wifi_3_bar a-signal_wifi_4_bar_lock a-signal_wifi_statusbar_connected_no_internet_4 a-signal_wifi_bad a-signal_wifi_off a-wifi_password a-wifi_find a-wifi_channel a-perm_scan_wifi a-network_check a-router",
         "wifi $STATUS",
     )
     private val hotspot = Topic(
@@ -48,7 +48,7 @@ object RelatedIcons {
         STATUS,
     )
     private val plane = Topic(
-        "plane plane_off a-flight a-flight_takeoff a-flight_land a-connecting_airports a-airplane_ticket a-luggage",
+        "plane plane_off a-flight_takeoff a-flight_land a-connecting_airports a-airplane_ticket a-luggage",
         STATUS,
     )
     private val location = Topic(
