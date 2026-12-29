@@ -3,7 +3,6 @@ package com.emill21.nesos
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +16,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,44 +43,34 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
- * Every icon in one place: search, pick a group, and choose plain, ringed or on a disc.
+ * A set of icons to search, shown plain, ringed or on a disc. [icons] is null while they load.
  * [lead] goes above the icons until you search. [typing] saves room while the keyboard is up.
  */
 @Composable
-fun IconBrowser(current: String, modifier: Modifier, typing: Boolean = false, lead: @Composable () -> Unit = {}, onPick: (String) -> Unit) {
+fun IconBrowser(icons: List<IconLibrary.Entry>?, current: String, modifier: Modifier, typing: Boolean = false, lead: @Composable () -> Unit = {}, onPick: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
-    var group by remember { mutableStateOf("All") }
     var frameKind by remember {
         mutableStateOf(current.substringBefore(':', "glyph").takeIf { it == "ring" || it == "disc" } ?: "glyph")
     }
-    var all by remember { mutableStateOf<List<IconLibrary.Entry>>(emptyList()) }
-    var groups by remember { mutableStateOf<List<String>>(emptyList()) }
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { IconLibrary.entries to IconLibrary.categories }.let {
-            all = it.first
-            groups = it.second
-        }
-    }
-    val shown = remember(all, query, group) {
+    val all = icons.orEmpty()
+    val shown = remember(icons, query) {
         val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
-        // Searching looks everywhere, whichever group is open.
-        all.filter { e -> if (words.isEmpty()) group == "All" || e.category == group else words.all { it in e.search } }
+        all.filter { e -> words.all { it in e.search } }
     }
     val grid = rememberLazyGridState()
-    LaunchedEffect(query, group) { grid.scrollToItem(0) }
+    LaunchedEffect(query) { grid.scrollToItem(0) }
 
     Column(modifier) {
-        OutlinedTextField(
+        // A handful of icons needs no search.
+        if (all.size > 12) OutlinedTextField(
             value = query,
             onValueChange = { query = it },
             singleLine = true,
             shape = CircleShape,
-            placeholder = { Text("Search icons") },
+            placeholder = { Text("Search these icons") },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = if (query.isEmpty()) null else ({
                 IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, contentDescription = "Clear search") }
@@ -90,24 +78,18 @@ fun IconBrowser(current: String, modifier: Modifier, typing: Boolean = false, le
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         )
         if (!typing) Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            (listOf("All") + groups).forEach { g -> Pill(g, g == group && query.isBlank()) { group = g; query = "" } }
-        }
-        if (!typing) Row(
             Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                if (all.isEmpty()) "Loading…" else "${java.text.NumberFormat.getIntegerInstance().format(shown.size)} icons",
+                if (icons == null) "Loading…" else "${java.text.NumberFormat.getIntegerInstance().format(shown.size)} more to pick from",
                 style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f),
             )
             listOf("glyph" to "Plain", "ring" to "Ring", "disc" to "Disc").forEach { (k, name) -> Pill(name, k == frameKind) { frameKind = k } }
         }
         if (all.isNotEmpty() && shown.isEmpty()) {
-            Text("No icons match “$query”. Try a simpler word.", color = scheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+            Text("None of these icons match “$query”. Try a simpler word.", color = scheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(76.dp),
@@ -117,7 +99,7 @@ fun IconBrowser(current: String, modifier: Modifier, typing: Boolean = false, le
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth().weight(1f),
         ) {
-            if (query.isBlank() && group == "All") item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { lead() }
+            if (query.isBlank()) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { lead() }
             items(shown, key = { it.key }) { e ->
                 val on = current.substringAfter(':') == e.key
                 val ink = (if (on) scheme.onPrimary else scheme.onSurface).toArgb()

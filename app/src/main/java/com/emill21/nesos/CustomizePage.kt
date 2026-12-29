@@ -482,18 +482,21 @@ private fun Choices(
             val picked = if (':' in icon && !icon.startsWith(PicStore.PREFIX) && !icon.startsWith(AnimIcons.PREFIX) && own.none { it.first == icon })
                 listOf(choice(icon, Glyphs.label(icon.substringAfter(':')) ?: "Icon")) else emptyList()
             val first = listOf(none) + picked + own.map { choice(it.first, it.second) }
-            if (open) IconBrowser(icon, Modifier.fillMaxSize(), typing, lead = {
+            val mine = RelatedIcons.own(item).filter { (g, _) -> first.none { it.key == "glyph:$g" } }.map { (g, name) -> choice("glyph:$g", name) }
+            // Only icons that have to do with this item.
+            val related = related(item)
+            if (open) IconBrowser(related, icon, Modifier.fillMaxSize(), typing, lead = {
                 FlowRow(
                     Modifier.fillMaxWidth().padding(bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) { first.forEach { Tile(it) } }
+                ) { (first + mine).forEach { Tile(it) } }
             }) { show(it, words) }
             else Strip(
-                first + Glyphs.all.filter { (g, _) -> first.none { it.key == "glyph:$g" } }.take(40).map { (g, name) -> choice("glyph:$g", name) },
+                first + mine + related.orEmpty().filter { e -> first.none { it.key == "glyph:${e.key}" } }.take(30).map { choice("glyph:${it.key}", it.label) },
             )
         }
         "Moving" -> Options(
-            listOf(Choice("none", "None", icon == "none") { show("none", words) }) + AnimIcons.all.map { (k, name) ->
+            listOf(Choice("none", "None", icon == "none") { show("none", words) }) + movingFor(item, icon).map { (k, name) ->
                 val v = AnimIcons.PREFIX + k
                 Choice(v, name, v == icon, art = { ink -> IconArt(item, v, ink, clock) }) { show(v, words) }
             },
@@ -601,6 +604,21 @@ private fun Choices(
             })
         }
     }
+}
+
+/** Library icons that go with [item]; null while they load. */
+@Composable
+private fun related(item: IslandItem): List<IconLibrary.Entry>? {
+    var found by remember { mutableStateOf<List<IconLibrary.Entry>?>(null) }
+    LaunchedEffect(item.key) { found = withContext(Dispatchers.IO) { RelatedIcons.library(item) } }
+    return found
+}
+
+/** Moving icons that go with [item]. One picked before stays in the list, so you can see what's chosen. */
+private fun movingFor(item: IslandItem, icon: String): List<Pair<String, String>> {
+    val all = RelatedIcons.moving(item)
+    val now = icon.takeIf { it.startsWith(AnimIcons.PREFIX) }?.removePrefix(AnimIcons.PREFIX)
+    return if (now == null || all.any { it.first == now }) all else listOf(now to (AnimIcons.label(now) ?: "Icon")) + all
 }
 
 /** An icon in the tile's own ink color. */

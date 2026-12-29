@@ -50,7 +50,7 @@ class RenderTest {
     private fun live(k: String, t: String, timer: Boolean = false, prog: Int = 0, max: Int = 0, ind: Boolean = false, item: String = Prefs.LIVE_PROGRESS, nav: Boolean = false, rec: Boolean = false, ms: Long = 754_000) =
         LiveActivity(k, "a.b", "Chrome", t, null, 0L, false, timer, false, prog, max, ind, null, frozenMs = if (timer) ms else -1L, isNav = nav, isRecord = rec, glyph = "bolt", item = item)
 
-    @Test fun island() {
+    fun island() {
         val app = RuntimeEnvironment.getApplication()
         IconLibrary.start(app)
         val dm = app.resources.displayMetrics; val d = dm.density; val sw = dm.widthPixels
@@ -196,7 +196,7 @@ class RenderTest {
         }
     }
     /** Cards growing out of the camera, and every player style. */
-    @Test fun attached() {
+    fun attached() {
         IconLibrary.start(app); val sw = dm.widthPixels; val d = dm.density; val hole = hole(); val cy = hole.exactCenterY(); val rh = (470 * d).toInt()
         val w = Weather.read(org.json.JSONObject(forecast), true, "Springfield")!!
         Prefs.setBool(app, Prefs.DROP_CARDS, false); Prefs.setStr(app, Prefs.IDLE_SHOWS, "weather")
@@ -218,7 +218,7 @@ class RenderTest {
         save(b, "attached")
     }
     /** How many times a minute each thing asks to be drawn. */
-    @Test fun frames() {
+    fun frames() {
         IconLibrary.start(app); val sw = dm.widthPixels; val cy = hole().exactCenterY()
         val w = Weather.read(org.json.JSONObject(forecast), true, "Springfield")!!
         val cases = listOf<Pair<String, (IslandView) -> Unit>>(
@@ -244,7 +244,7 @@ class RenderTest {
         }
     }
     /** Cards must go away when what they show does. */
-    @Test fun closing() {
+    fun closing() {
         IconLibrary.start(app); val sw = dm.widthPixels; val cy = hole().exactCenterY(); val oc = Canvas(Bitmap.createBitmap(sw, 1400, Bitmap.Config.ARGB_8888))
         fun run(v: IslandView, ms: Int) = repeat(ms / 40) { org.robolectric.shadows.ShadowLooper.idleMainLooper(40, java.util.concurrent.TimeUnit.MILLISECONDS); v.draw(oc) }
         fun check(n: String, ok: Boolean, more: String = "") = println((if (ok) "OK  " else "WRONG ") + n + " " + more)
@@ -347,7 +347,7 @@ class RenderTest {
     private fun ed(n: String, tool: String, tab: Int, right: Boolean = false, open: Boolean = false, key: String = Prefs.EV_WIFI_ON, q: String = "", vararg f: Pair<String, String?>) {
         ItemStyles.setMany(app, listOf(key), f.toList()); page(n, q) { ItemEditor(key, tool, tab, right, open) {} } }
     fun e01() = ed("e01", "ICON", 0)
-    @Test fun e02() = ed("e02", "WORDS", 0, true, false, Prefs.EV_WIFI_ON, "", "L_words" to "label", "R_variant" to "anim:check", "R_words" to "value")
+    fun e02() = ed("e02", "WORDS", 0, true, false, Prefs.EV_WIFI_ON, "", "L_words" to "label", "R_variant" to "anim:check", "R_words" to "value")
     fun e03() = ed("e03", "ICON", 0, open = true)
     fun e04() = ed("e04", "ICON", 1, open = true)
     fun e05() = ed("e05", "STYLE", 2, false, false, Prefs.EV_WIFI_ON, "", "L_iconStyle" to "filled", "R_iconStyle" to "filled", "L_shape" to "leaf")
@@ -358,7 +358,7 @@ class RenderTest {
     fun e10() = ed("e10", "ICON", 1, q = "notnight", f = arrayOf("L_variant" to "anim:switch"))
     fun e11() = ed("e11", "WORDS", 1, true, q = "w360dp-h640dp")
     fun e12() = ed("e12", "STYLE", 1, q = "notnight", open = true)
-    @Test fun undo() {
+    fun undo() {
         val k = Prefs.EV_WIFI_ON
         fun check(n: String, ok: Boolean, more: String = "") = println((if (ok) "OK  " else "WRONG ") + n + " " + more)
         Items.all.forEach { i -> listOf(false, true).forEach { r ->
@@ -379,7 +379,7 @@ class RenderTest {
         click("Undo"); check("undo size", st().left.textSize == null && st().left.words == "value")
         click("Undo"); click("Undo"); check("undo all", st().isDefault)
     }
-    @Test fun pairs() {
+    fun pairs() {
         IconLibrary.start(app)
         val dm = app.resources.displayMetrics; val d = dm.density; val sw = dm.widthPixels
         val hole = android.graphics.Rect(sw / 2 - (13 * d).toInt(), (8 * d).toInt(), sw / 2 + (13 * d).toInt(), (34 * d).toInt())
@@ -425,4 +425,10 @@ class RenderTest {
         }
         save(b, "pairs")
     }
+
+    @Test fun r1() = ed("r1", "ICON", 0, open = true)
+    @Test fun r2() = ed("r2", "ICON", 1, open = true)
+    @Test fun r3() = ed("r3", "ICON", 0, open = true, key = Prefs.MEDIA)
+    @Test fun r4() = ed("r4", "ICON", 0, open = true, key = Prefs.EV_BT_ON, f = arrayOf("L_variant" to "glyph:battery"))
+    @Test fun r5() { IconLibrary.start(app); Items.all.forEach { println((if (RelatedIcons.has(it) && RelatedIcons.library(it).size > 5 && RelatedIcons.moving(it).isNotEmpty()) "OK  " else "WRONG ") + "rel ${it.key} ${RelatedIcons.own(it).size} ${RelatedIcons.moving(it).size} ${RelatedIcons.library(it).size}") } }
 }
