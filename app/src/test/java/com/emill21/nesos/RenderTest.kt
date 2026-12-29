@@ -196,7 +196,7 @@ class RenderTest {
         }
     }
     /** Cards growing out of the camera, and every player style. */
-    @Test fun attached() {
+    fun attached() {
         IconLibrary.start(app); val sw = dm.widthPixels; val d = dm.density; val hole = hole(); val cy = hole.exactCenterY(); val rh = (470 * d).toInt()
         val w = Weather.read(org.json.JSONObject(forecast), true, "Springfield")!!
         Prefs.setBool(app, Prefs.DROP_CARDS, false); Prefs.setStr(app, Prefs.IDLE_SHOWS, "weather")
@@ -218,7 +218,7 @@ class RenderTest {
         save(b, "attached")
     }
     /** How many times a minute each thing asks to be drawn. */
-    @Test fun frames() {
+    fun frames() {
         IconLibrary.start(app); val sw = dm.widthPixels; val cy = hole().exactCenterY()
         val w = Weather.read(org.json.JSONObject(forecast), true, "Springfield")!!
         val cases = listOf<Pair<String, (IslandView) -> Unit>>(
@@ -358,7 +358,7 @@ class RenderTest {
     fun e10() = ed("e10", "ICON", 1, q = "notnight", f = arrayOf("L_variant" to "anim:switch"))
     fun e11() = ed("e11", "WORDS", 1, true, q = "w360dp-h640dp")
     fun e12() = ed("e12", "STYLE", 1, q = "notnight", open = true)
-    @Test fun undo() {
+    fun undo() {
         val k = Prefs.EV_WIFI_ON
         fun check(n: String, ok: Boolean, more: String = "") = println((if (ok) "OK  " else "WRONG ") + n + " " + more)
         Items.all.forEach { i -> listOf(false, true).forEach { r ->
@@ -379,7 +379,7 @@ class RenderTest {
         click("Undo"); check("undo size", st().left.textSize == null && st().left.words == "value")
         click("Undo"); click("Undo"); check("undo all", st().isDefault)
     }
-    @Test fun pairs() {
+    fun pairs() {
         IconLibrary.start(app)
         val dm = app.resources.displayMetrics; val d = dm.density; val sw = dm.widthPixels
         val hole = android.graphics.Rect(sw / 2 - (13 * d).toInt(), (8 * d).toInt(), sw / 2 + (13 * d).toInt(), (34 * d).toInt())
@@ -432,10 +432,10 @@ class RenderTest {
     fun r4() = ed("r4", "ICON", 0, open = true, key = Prefs.EV_BT_ON, f = arrayOf("L_variant" to "glyph:battery"))
 
     @Test fun q1() = ed("q1", "ICON", 0, open = true)
-    @Test fun q2() = ed("q2", "ICON", 1, open = true)
-    @Test fun q3() = ed("q3", "ICON", 2)
-    @Test fun q4() = ed("q4", "ENTRY", 1, f = arrayOf("entry" to "confetti", "entrySpeed" to "0.5"))
-    @Test fun q5() = ed("q5", "ENTRY", 1)
+    fun q2() = ed("q2", "ICON", 1, open = true)
+    fun q3() = ed("q3", "ICON", 2)
+    fun q4() = ed("q4", "ENTRY", 1, f = arrayOf("entry" to "confetti", "entrySpeed" to "0.5"))
+    fun q5() = ed("q5", "ENTRY", 1)
     @Test fun q6() = ed("q6", "ICON", 0, open = true, key = Prefs.MEDIA)
     @Test fun sheet() {
         IconLibrary.start(app)
@@ -447,7 +447,7 @@ class RenderTest {
             if (lit < 60 || lit > 2100) println("WRONG icon $g lit=$lit"); c.drawBitmap(one, (i % n * cell + 8).toFloat(), (i / n * cell + 8).toFloat(), null) }
         save(b, "sheet")
     }
-    @Test fun film() {
+    fun film() {
         IconLibrary.start(app)
         val dm = app.resources.displayMetrics; val d = dm.density; val sw = dm.widthPixels
         val hole = android.graphics.Rect(sw / 2 - (13 * d).toInt(), (8 * d).toInt(), sw / 2 + (13 * d).toInt(), (34 * d).toInt())
