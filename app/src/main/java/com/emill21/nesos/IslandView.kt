@@ -232,6 +232,14 @@ class IslandView(context: Context, private val host: Host) : View(context) {
                 out.kind = variant.substringBefore(':')
                 out.glyph = variant.substringAfter(':')
             }
+            variant.startsWith(AnimIcons.PREFIX) -> {
+                out.kind = "anim"
+                out.glyph = variant.substringAfter(':')
+                out.on = live || AnimIcons.isOn(label, value)
+                out.repeats = !saving
+                out.speed = (st.speed ?: 1f).coerceIn(0.2f, 4f)
+                out.age = max(0L, ((now() - contentAt) * out.speed).toLong())
+            }
             variant == "iconlabel" -> {
                 out.kind = "iconlabel"
                 out.text = label
@@ -290,10 +298,23 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     /** The middle of the camera in this view, for whatever content is being drawn. */
     private var camX = 0f
 
+    /** Asks for the frames a side needs: smooth while an icon arrives, none while it rests. */
+    private fun keepMoving(spec: SideSpec) {
+        if (SideArt.animates(spec)) frameAgain = true
+        if (spec.kind != "anim") return
+        if (AnimIcons.arriving(spec.age)) fastFrame = true
+        else {
+            sideWait = min(sideWait, max(33L, (AnimIcons.wait(spec.glyph, spec.age, spec.repeats) / spec.speed).toLong()))
+        }
+    }
+
+    /** The shortest time until a resting icon moves again. */
+    private var sideWait = NEVER
+
     /** Draws a side with its slide-in applied; [towardCamera] is the direction it slides from. */
     private fun drawSide(c: Canvas, spec: SideSpec, x: Float, cy: Float, h: Float, a: Float, id: String, right: Boolean,
                          native: ((Canvas, Float, Float, Float, Int) -> Unit)?) {
-        if (SideArt.animates(spec)) frameAgain = true
+        keepMoving(spec)
         val (kind, p) = motionOf(id, right)
         val w = SideArt.width(spec, h, dp(1f), text, sp(13f))
         c.save()
@@ -1312,7 +1333,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             spec.kind = "glyph"
             spec.glyph = l.glyph.ifEmpty { glyph }
         }
-        if (SideArt.animates(spec)) frameAgain = true
+        keepMoving(spec)
         SideArt.draw(c, spec, left, midY, dp(52f), dp(1f), text, sp(13f), a, fxNow(), null)
         return col
     }
@@ -2384,6 +2405,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         fastFrame = false
         petFrames = false
         ringMoving = false
+        sideWait = NEVER
         // Eased values move by time, not by frame, so they look the same at any frame rate.
         frameSteps = ((nowMs - lastFrameAt) / 16f).coerceIn(0.5f, 6f)
         lastFrameAt = nowMs
@@ -2696,6 +2718,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         wait = min(wait, if (petFrames) (if (saving) 100L else 50L) else NEVER)
         // A ring or bar only moves while it catches up with the real number.
         if (ringMoving) wait = min(wait, 33L)
+        wait = min(wait, sideWait)
         wait = min(wait, frameGap(to.kind, to.payload))
         if (bubTarget > 0f) wait = min(wait, frameGap(bubKind ?: Kind.IDLE, bubPayload, bubble = true))
         if (wait < NEVER) main.postDelayed(tick, max(16L, wait))

@@ -88,7 +88,7 @@ object Shapes {
 /**
  * What one side of the camera shows, fully worked out, ready to draw.
  * [kind] is one of: native, glyph, ring, disc, app, iconlabel, label, text, battery, battery_o,
- * battery_v, battery_vo, dot, none.
+ * battery_v, battery_vo, dot, image, anim, none.
  */
 class SideSpec {
     var kind = "none"
@@ -115,6 +115,13 @@ class SideSpec {
     var textBgFilled = false
     /** Right side: line up stacked words on the outer (right) edge. */
     var alignEnd = false
+    /** For moving icons: ms since it appeared (see [AnimIcons.draw]); -1 plays it on a loop. */
+    var age = -1L
+    var speed = 1f
+    /** For moving icons: false if the thing turned off. */
+    var on = true
+    /** For moving icons: may move again after arriving. */
+    var repeats = true
 }
 
 /** Text faces for side content. */
@@ -159,14 +166,14 @@ object SideArt {
 
     fun tileSize(h: Float, d: Float) = h - 8f * d
 
-    private fun hasTile(kind: String) = kind == "native" || kind == "glyph" || kind == "app" || kind == "iconlabel" || kind == "battery" || kind == "image"
+    private fun hasTile(kind: String) = kind == "native" || kind == "glyph" || kind == "app" || kind == "iconlabel" || kind == "battery" || kind == "image" || kind == "anim"
 
     fun width(s: SideSpec, h: Float, d: Float, tp: TextPaint, textSize: Float): Float {
         val ts = tileSize(h, d)
         return when (s.kind) {
             "none" -> 0f
             "dot" -> 8f * d
-            "native", "glyph", "ring", "disc", "app", "battery", "image" -> ts
+            "native", "glyph", "ring", "disc", "app", "battery", "image", "anim" -> ts
             "battery_o" -> ts * 1.05f
             "battery_v", "battery_vo" -> ts * 0.62f
             "label", "text" -> textWidth(tp, s, s.text, textSize, h, d, s.kind == "text") + if (hasTextBg(s)) 2 * bgPad(d) else 0f
@@ -279,6 +286,11 @@ object SideArt {
         when (s.kind) {
             "native" -> if (native != null) native(c, ix, cy, iconSize, iconCol) else Glyphs.draw(c, s.glyph, ix, cy, iconSize, iconCol)
             "glyph" -> Glyphs.draw(c, s.glyph, ix, cy, iconSize, iconCol)
+            "anim" -> {
+                // Switches are wide and low, so they can be bigger.
+                val k = if (s.glyph.startsWith("switch")) 1.22f else 1f
+                AnimIcons.draw(c, s.glyph, x + ts / 2 - iconSize * k / 2, cy, iconSize * k, iconCol, s.age, now, s.on, s.repeats)
+            }
             "iconlabel" -> if (textBg) {
                 val g = ts * 0.6f
                 Glyphs.draw(c, s.glyph, x + bgPad(d) * 0.6f + (ts - g) / 2, cy, g, if (onBlock != 0) onBlock else withAlpha(color, a))

@@ -139,6 +139,11 @@ private fun previewSpec(item: IslandItem, st: SideStyle, right: Boolean, night: 
             out.kind = variant.substringBefore(':')
             out.glyph = variant.substringAfter(':')
         }
+        variant.startsWith(AnimIcons.PREFIX) -> {
+            out.kind = "anim"
+            out.glyph = variant.substringAfter(':')
+            out.on = !item.off && (!item.alert || AnimIcons.isOn(item.label, item.value))
+        }
         variant == "iconlabel" -> {
             out.kind = "iconlabel"
             out.text = item.label
@@ -522,7 +527,8 @@ private fun SideCard(item: IslandItem, side: SideStyle, right: Boolean, night: B
     val spec = previewSpec(item, side, right, night)
     val variant = side.variant ?: ItemDefaults.variant(item, right)
     val shows = (ItemDefaults.iconVariants(item, right) + ItemDefaults.textVariants(item, right)).firstOrNull { it.first == variant }?.second
-        ?: if (variant.startsWith(PicStore.PREFIX)) "Picture" else Glyphs.label(variant.substringAfter(':')) ?: "Icon"
+        ?: if (variant.startsWith(PicStore.PREFIX)) "Picture" else if (variant.startsWith(AnimIcons.PREFIX)) AnimIcons.label(variant.substringAfter(':')) ?: "Icon"
+        else Glyphs.label(variant.substringAfter(':')) ?: "Icon"
     Surface(shape = RoundedCornerShape(32.dp), color = scheme.surfaceContainer, modifier = modifier) {
         Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 14.dp, bottom = 6.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(46.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -531,6 +537,7 @@ private fun SideCard(item: IslandItem, side: SideStyle, right: Boolean, night: B
                     // Long words shrink to fit the corner.
                     val w = SideArt.width(spec, size.height, density, previewText, 13f * density)
                     if (w > size.width) spec.textScale *= size.width / w
+                    spec.age = AnimIcons.STILL
                     if (spec.kind != "none") drawSpec(spec, size.width - minOf(w, size.width) / 2, size.height / 2, size.height)
                 }
             }
@@ -956,7 +963,7 @@ private fun ContentTab(
         Glyphs.all.forEach { (g, name) -> if (icons.none { it.first == "glyph:$g" }) icons.add("glyph:$g" to name) }
     }
     // An icon picked from the library shows first, so you can see what's chosen.
-    if (':' in current && !current.startsWith(PicStore.PREFIX) && icons.none { it.first == current }) icons.add(0, current to (Glyphs.label(current.substringAfter(':')) ?: "Icon"))
+    if (':' in current && !current.startsWith(PicStore.PREFIX) && !current.startsWith(AnimIcons.PREFIX) && icons.none { it.first == current }) icons.add(0, current to (Glyphs.label(current.substringAfter(':')) ?: "Icon"))
     val texts = ItemDefaults.textVariants(item, right)
     var library by remember { mutableStateOf(false) }
     val changed = side.variant != null || side.motion != null || side.speed != null
@@ -999,6 +1006,18 @@ private fun ContentTab(
             Box(Modifier.width(2.dp).height(48.dp).background(MaterialTheme.colorScheme.outlineVariant, CircleShape))
             texts.forEach { (v, _) -> RoundChoice(v == current, null, { pick(v) }) { variantArt(v) } }
         }
+    }
+
+    SectionHead("Moving icons") { LinkText(if (grid) "Row" else "List") { grid = !grid } }
+    val animClock = rememberClock()
+    ChoiceStrip(grid) {
+        AnimIcons.all.forEach { (key, name) ->
+            val v = AnimIcons.PREFIX + key
+            RoundChoice(v == current, name, { pick(v) }) { LoopingArt(item, side, right, night, animClock, variant = v) }
+        }
+    }
+    if (item.alert && current.startsWith(AnimIcons.PREFIX) && current.substringAfter(':') in AnimIcons.follows) {
+        Hint("This one follows what happened: it switches on when something turns on or connects, and off when it turns off or disconnects.", Modifier.padding(horizontal = 8.dp))
     }
 
     Surface(
