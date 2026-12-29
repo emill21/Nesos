@@ -66,6 +66,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         fun cycleSleepTimer()
         fun weather(): WeatherNow?
         fun cameraInUse(): Boolean
+        /** Look at the status bar again shortly. */
+        fun scanSoon()
         fun micInUse(): Boolean
         fun openReply(n: NotifInfo, action: NotifAction)
         fun openNote()
@@ -636,6 +638,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
 
     fun cameraCenterX(): Int = centerX
 
+    fun holeHalf(): Int = (holeW / 2).toInt()
+
     fun setStatusBar(left: Int, right: Int, visible: Boolean, shade: Boolean) {
         val changed = left != safeLeft || right != safeRight || scanStatusVisible != visible || shade != shadeOpen
         safeLeft = left
@@ -982,6 +986,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         if (!enabled || (hideLocked && locked)) return
         if (transient is NotifInfo) return // don't cover a notification that's still up
         if (a.kind == AlertKind.CHARGING && chargeSweep) startChargeAnim(250)
+        if (addsIcon(a.kind)) {
+            // By the time this runs out the new icon has been seen, and the pill gets back any room to spare.
+            roomUntil = now() + 1400L
+            main.removeCallbacks(roomOver)
+            main.postDelayed(roomOver, 1450L)
+        }
         showTransient(a, alertMs)
     }
 
@@ -1029,7 +1039,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     private fun safeWidth(): Float {
         if (!avoidIcons) return Float.MAX_VALUE
         // Couldn't read the status bar: stay within the middle of the screen, where icons rarely are.
-        if (safeRight == Int.MAX_VALUE) return screenW * 0.46f
+        if (safeRight == Int.MAX_VALUE) return screenW * UNKNOWN_RIGHT * 2
         val half = min(centerX - safeLeft, safeRight - centerX) - iconGap
         val floor = max(holeW + dp(8f), dp(30f))
         return max(floor, 2 * half)
@@ -1814,7 +1824,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         // The round bubble keeps a little more distance from icons than pills do.
         val clear = iconGap + dp(4f)
         val halfL = min(centerX - edgeMargin, if (known) centerX - safeLeft - clear else unknownHalf)
-        val halfR = min(screenW - centerX - edgeMargin, if (known) safeRight - centerX - clear else unknownHalf)
+        val halfR = min(screenW - centerX - edgeMargin, if (known) safeRight - centerX - clear else unknownHalf * UNKNOWN_RIGHT / 0.23f)
         // Each side needs room for at least an icon, unless it wants less than that.
         val least = camGap() + dp(28f)
         fun fit(maxL: Float, maxR: Float, side: Int): Pair<Reach, Int>? =
@@ -1842,16 +1852,27 @@ class IslandView(context: Context, private val host: Host) : View(context) {
     /** From the middle of the camera to where a side's content starts. */
     private fun camGap() = max(holeW / 2, dp(6f)) + camSpace
 
+    /** Until then, room is kept for an icon that's about to join the status bar. */
+    private var roomUntil = 0L
+    private val roomOver = Runnable { evaluate() }
+
+    /** Events that usually put an icon of their own in the status bar. */
+    private fun addsIcon(k: AlertKind) = when (k) {
+        AlertKind.RINGER, AlertKind.DND, AlertKind.HEADSET, AlertKind.BLUETOOTH, AlertKind.HOTSPOT, AlertKind.VPN, AlertKind.AIRPLANE,
+        AlertKind.LOCATION, AlertKind.SAVER, AlertKind.WIFI, AlertKind.NETWORK, AlertKind.CHARGING -> true
+        else -> false
+    }
+
     /** How far a pill may reach on each side before it touches status bar icons. */
     private fun limits(): Reach {
         val edgeL = min(centerX - edgeMargin, dp(220f))
         val edgeR = min(screenW - centerX - edgeMargin, dp(220f))
         if (!avoidIcons) return Reach(edgeL, edgeR)
         val least = max(holeW + dp(8f), dp(30f)) / 2
-        if (safeRight == Int.MAX_VALUE) return Reach(min(edgeL, screenW * 0.23f), min(edgeR, screenW * 0.23f))
+        if (safeRight == Int.MAX_VALUE) return Reach(min(edgeL, screenW * 0.23f), min(edgeR, screenW * UNKNOWN_RIGHT))
         return Reach(
             min(edgeL, max(least, centerX - safeLeft - iconGap)),
-            min(edgeR, max(least, safeRight - centerX - iconGap)),
+            min(edgeR, max(least, safeRight - centerX - iconGap - if (now() < roomUntil) dp(22f) else 0f)),
         )
     }
 
@@ -2003,7 +2024,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val list = persistentList()
         val prim = list.firstOrNull()
             ?: return Shape(
-                Kind.IDLE, pill(idleW) + if (pet) petRoom() * 2 else 0f, barH, barH / 2,
+                Kind.IDLE, pill(idleW + if (pet) petRoom() * 2 else 0f), barH, barH / 2,
                 if (hideIdle && !pet) 0f else 1f, null,
             )
         val second = list.getOrNull(1)
@@ -2057,6 +2078,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
             bubFrom = bubP()
             bubTarget = target
             bubStart = now()
+            host.scanSoon()
             invalidate()
         }
     }
@@ -2193,6 +2215,7 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         // Something new arrived: its sides slide in, and its entry animation plays.
         if (!sameThing(target, to)) {
             contentAt = now() + 120L
+            host.scanSoon()
             val entry = curStyle?.entry ?: "none"
             if (entry != "none") {
                 entryStyle = entry
@@ -2412,6 +2435,12 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val a = lerp(from.alpha, to.alpha, smooth(0f, 0.6f, tc))
         val mid = cx + lerp(from.off, to.off, wT())
         island.set(mid - w / 2, top, mid + w / 2, top + h)
+        if (from.h <= barH * 1.2f && to.h <= barH * 1.2f) {
+            // Springy animations swing wider than they end up; don't let them swing over the icons.
+            val lim = limits()
+            island.left = max(island.left, cx - lim.left)
+            island.right = min(island.right, cx + lim.right)
+        }
 
         var needFrames = wiggling || squishing
         // Soft pulses don't need every frame, and blurring each one is expensive.
@@ -5763,6 +5792,8 @@ class IslandView(context: Context, private val host: Host) : View(context) {
         val ORANGE = 0xFFFF9F0A.toInt()
         val BLUE = 0xFF0A84FF.toInt()
         val RED = 0xFFFF453A.toInt()
+        /** How much of the screen a pill may use right of the camera when the icons there can't be read. */
+        private const val UNKNOWN_RIGHT = 0.18f
         private const val NEVER = Long.MAX_VALUE / 4
     }
 }

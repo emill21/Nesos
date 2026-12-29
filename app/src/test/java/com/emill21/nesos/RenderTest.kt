@@ -276,4 +276,34 @@ class RenderTest {
         java.io.File(app.filesDir, "notes.json").writeText("{broken"); NotesStore.all(app); check("damaged file kept", app.filesDir.list()!!.any { it.startsWith("notes-damaged") })
         Prefs.setStr(app, Prefs.MODES, "[x]"); Prefs.setStr(app, Prefs.SKIN, "neon"); Prefs.setBool(app, Prefs.ONBOARDED, true); Prefs.resetAll(app); check("reset keeps modes", Prefs.str(app, Prefs.MODES) == "[x]" && Prefs.str(app, Prefs.SKIN) == "classic" && Prefs.bool(app, Prefs.ONBOARDED))
     }
+
+    @Test fun icons() {
+        IconLibrary.start(app); val sw = dm.widthPixels; val d = dm.density; val cx = hole().exactCenterX()
+        fun check(n: String, ok: Boolean, more: String = "") = println((if (ok) "OK  " else "WRONG ") + n + " " + more)
+        val e = RightEdge()
+        check("nothing seen", e.feed(null, true) == Int.MAX_VALUE); check("first", e.feed(900, true) == 900); check("lost keeps", e.feed(null, true) == 900)
+        check("tighter now", e.feed(800, true) == 800 && !e.unsure); check("freer waits", e.feed(950, true) == 800 && e.unsure); check("freer twice", e.feed(950, true) == 950)
+        check("blink", e.feed(1100, true) == 950 && e.feed(950, true) == 950 && !e.unsure); check("hidden", e.feed(null, false) == Int.MAX_VALUE && e.feed(null, true) == 950)
+        val timer = timer(3_754_000)
+        val cases = listOf<Pair<String, (IslandView) -> Unit>>(
+            "music" to { v -> v.setMedia(song()) }, "timer" to { v -> v.putLive(timer) }, "directions" to { v -> v.putLive(nav()) }, "download" to { v -> v.putLive(dl("a", "f", "", 40)) },
+            "charging" to { v -> v.setBattery(true, 100) }, "two things" to { v -> v.setMedia(song()); v.putLive(timer) },
+            "silent" to { v -> v.showAlert(AlertInfo(AlertKind.RINGER, "Silent mode", "On", -1, item = "")) }, "buds" to { v -> v.showAlert(AlertInfo(AlertKind.HEADSET, "Connected", "Pixel Buds Pro", -1)) },
+            "pet" to { v -> Prefs.setBool(app, Prefs.PET, true); v.prefsChanged() }, "weather" to { v -> Prefs.setStr(app, Prefs.IDLE_SHOWS, "weather"); v.prefsChanged() },
+        )
+        val w = Weather.read(org.json.JSONObject(forecast), true, "x")!!
+        val barBottom = hole().bottom
+        for (room in listOf(38, 60, 95)) for (anim in listOf("bouncy", "jelly", "smooth")) for (two in listOf("split", "bubble")) cases.forEach { (n, go) ->
+            if (two == "bubble" && n != "two things") return@forEach
+            Prefs.setBool(app, Prefs.PET, false); Prefs.setStr(app, Prefs.IDLE_SHOWS, "nothing"); Prefs.setStr(app, Prefs.ANIM_STYLE, anim); Prefs.setStr(app, Prefs.TWO_MODE, two)
+            val edge = (cx + room * d).toInt()
+            val v = view(host(w)); v.setStatusBar((cx - 110 * d).toInt(), edge, true, false)
+            val b = Bitmap.createBitmap(sw, 300, Bitmap.Config.ARGB_8888); val oc = Canvas(b)
+            var worst = 0
+            fun run(k: Int) = repeat(k) { org.robolectric.shadows.ShadowLooper.idleMainLooper(20, java.util.concurrent.TimeUnit.MILLISECONDS); oc.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR); v.draw(oc)
+                val y = barBottom - (13 * d).toInt(); for (x in sw - 1 downTo edge) if (android.graphics.Color.alpha(b.getPixel(x, y)) > 60) { worst = maxOf(worst, x - edge + 1); break } }
+            run(10); go(v); run(70)
+            check("icons $n room=$room $anim $two", worst == 0, "${worst / d} dp over")
+        }
+    }
 }

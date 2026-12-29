@@ -367,6 +367,8 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
         override fun weather(): WeatherNow? = if (Prefs.bool(this@IslandService, Prefs.WEATHER_ON)) weatherNow else null
 
+        override fun scanSoon() = this@IslandService.scanSoon()
+
         override fun cameraInUse(): Boolean = camerasInUse.isNotEmpty()
 
         override fun micInUse(): Boolean = micOn
@@ -843,8 +845,17 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         override fun run() {
             scanNow()
             // Status bar changes ask for a look by themselves; this is only a safety net.
-            main.postDelayed(this, 10_000L)
+            main.postDelayed(this, 5_000L)
         }
+    }
+
+    private val rightEdge = RightEdge()
+    private val burst = Runnable { scanNow() }
+
+    /** Something new is on the island. Often the status bar gets a new icon at the same moment, so look a few times. */
+    private fun scanSoon() {
+        main.removeCallbacks(burst)
+        if (screenOn) for (d in longArrayOf(120L, 450L, 1000L, 2200L)) main.postDelayed(burst, d)
     }
 
     private fun requestScan() {
@@ -858,7 +869,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         val v = view ?: return
         val s = scanner ?: return
         val result = try {
-            s.scan(v.cameraCenterX(), screenW, screenH, locked)
+            s.scan(v.cameraCenterX(), v.holeHalf(), screenW, screenH, locked)
         } catch (_: Exception) {
             null
         }
@@ -866,8 +877,13 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
             scanInfo = "Can't read the status bar yet. Turn Nesos off and on again under Accessibility."
             return
         }
-        // No icons found means the status bar couldn't be read: let the island use its safe fallback.
-        v.setStatusBar(result.left, if (result.icons == 0) Int.MAX_VALUE else result.right, result.statusBarVisible, result.shadeOpen)
+        // If the icons can't be read, the island uses the last place they were, or its safe fallback.
+        val right = rightEdge.feed(result.right.takeIf { !result.shadeOpen }, result.statusBarVisible)
+        if (rightEdge.unsure) {
+            main.removeCallbacks(scanRunnable)
+            main.postDelayed(scanRunnable, 450L)
+        }
+        v.setStatusBar(result.left, right, result.statusBarVisible, result.shadeOpen)
         v.setShadeFraction(result.shadeFraction)
         // While the shade is part-way down, keep checking quickly so the island follows it.
         if (result.shadeFraction > 0.01f && result.shadeFraction < 0.99f) {
@@ -877,9 +893,9 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         val d = resources.displayMetrics.density
         val cx = v.cameraCenterX()
         scanInfo = if (!result.statusBarVisible) "Status bar hidden right now"
-        else if (result.icons == 0) "Can't see the status bar icons on this phone, so the island stays near the middle"
+        else if (right == Int.MAX_VALUE) "Can't see the icons on the right side, so the island stays short there"
         else "Found ${result.icons} status bar items · free space: ${((cx - result.left) / d).toInt()} dp left, " +
-            "${((result.right - cx) / d).toInt()} dp right of the camera"
+            "${((right - cx) / d).toInt()} dp right of the camera"
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -1063,7 +1079,9 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
 
     private fun updateLock() {
         val km = getSystemService(KeyguardManager::class.java)
+        val was = locked
         locked = km?.isKeyguardLocked == true
+        if (locked != was) rightEdge.reset()
         view?.setLocked(locked)
         requestScan()
     }
@@ -1072,6 +1090,7 @@ class IslandService : AccessibilityService(), SharedPreferences.OnSharedPreferen
         val windowManager = wm ?: return
         val metrics = windowManager.currentWindowMetrics
         val bounds = metrics.bounds
+        if (screenW != bounds.width()) rightEdge.reset()
         screenW = bounds.width()
         screenH = bounds.height()
         val cutout = metrics.windowInsets.displayCutout?.boundingRectTop

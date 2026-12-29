@@ -6,6 +6,42 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 
 /**
+ * Remembers where the icons on the right begin. There is always something there (at least the battery),
+ * so seeing nothing means it couldn't be read, not that the space is free.
+ */
+class RightEdge {
+    private var known = -1
+    private var freer = -1
+
+    /** True when the last look needs a second one to be believed. */
+    var unsure = false
+        private set
+
+    fun reset() {
+        known = -1
+        freer = -1
+        unsure = false
+    }
+
+    /** Takes one look at the status bar and returns the edge to use, or MAX_VALUE if it isn't known. */
+    fun feed(seen: Int?, visible: Boolean): Int {
+        unsure = false
+        if (!visible) return Int.MAX_VALUE
+        if (seen == null) return if (known >= 0) known else Int.MAX_VALUE
+        // Icons blink out for a moment while the status bar rearranges itself, so more
+        // space has to be seen twice. Less space counts right away.
+        if (known >= 0 && seen > known + 2 && kotlin.math.abs(seen - freer) > 2) {
+            freer = seen
+            unsure = true
+            return known
+        }
+        known = seen
+        freer = -1
+        return known
+    }
+}
+
+/**
  * Looks at the system status bar (only the status bar) to find where its icons are,
  * so the island can stay in the empty space around the camera.
  */
@@ -14,8 +50,8 @@ class StatusBarScanner(private val svc: AccessibilityService) {
     data class Result(
         /** Right edge of the closest icon left of the camera (px), or 0. */
         val left: Int,
-        /** Left edge of the closest icon right of the camera (px), or screen width. */
-        val right: Int,
+        /** Left edge of the closest icon right of the camera (px), or null if none could be seen there. */
+        val right: Int?,
         val statusBarVisible: Boolean,
         val shadeOpen: Boolean,
         val icons: Int,
@@ -23,13 +59,17 @@ class StatusBarScanner(private val svc: AccessibilityService) {
         val shadeFraction: Float = 0f,
     )
 
+    private companion object {
+        val ICON_BOXES = setOf("system_icons", "statusIcons", "battery")
+    }
+
     private val statusBarHeight: Int by lazy {
         val id = svc.resources.getIdentifier("status_bar_height", "dimen", "android")
         if (id > 0) svc.resources.getDimensionPixelSize(id) else (svc.resources.displayMetrics.density * 40).toInt()
     }
 
     /** Returns null when it can't tell (e.g. window access not available). */
-    fun scan(camX: Int, screenW: Int, screenH: Int, locked: Boolean): Result? {
+    fun scan(camX: Int, holeHalf: Int, screenW: Int, screenH: Int, locked: Boolean): Result? {
         val windows: List<AccessibilityWindowInfo> = try {
             svc.windows
         } catch (_: Exception) {
@@ -47,6 +87,7 @@ class StatusBarScanner(private val svc: AccessibilityService) {
         val wr = Rect()
         val br = Rect()
         val sbH = statusBarHeight
+        val dp = svc.resources.displayMetrics.density
 
         for (w in windows) {
             if (w.type != AccessibilityWindowInfo.TYPE_SYSTEM) continue
@@ -81,6 +122,17 @@ class StatusBarScanner(private val svc: AccessibilityService) {
                     continue
                 }
                 val count = node.childCount
+                // The box around the right-hand icons. Newer status bars don't report every icon inside
+                // it, but the box itself is as wide as all of them together.
+                if (br.height() > 0 && br.top <= sbH && br.bottom <= sbH * 2 && br.width() > 0 && br.right >= screenW - 48 * dp) {
+                    val id = node.viewIdResourceName?.substringAfterLast('/') ?: ""
+                    // A box that starts right beside the camera is the whole half of the bar, icons or not.
+                    val room = if (id in ICON_BOXES) 14 else 40
+                    if (br.left >= camX + holeHalf + room * dp) {
+                        found++
+                        right = minOf(right, br.left)
+                    }
+                }
                 // Newer status bars group an icon's parts under one labelled view (and
                 // some draw icons without any child views), so a labelled group counts too.
                 val labelled = !node.text.isNullOrEmpty() || !node.contentDescription.isNullOrEmpty()
@@ -126,6 +178,6 @@ class StatusBarScanner(private val svc: AccessibilityService) {
         if (!sawSystemUi) return null
         val fraction = if (locked || shadeBottom <= statusBarHeight * 3) 0f
         else ((shadeBottom - statusBarHeight * 3).toFloat() / (screenH * 0.45f - statusBarHeight * 3)).coerceIn(0f, 1f)
-        return Result(left, right, statusBar, shade, icons, fraction)
+        return Result(left, right.takeIf { it < screenW }, statusBar, shade, icons, fraction)
     }
 }
