@@ -341,4 +341,5 @@ class RenderTest {
             println("CARD moving icon frames saving=$sv ${k / 10f} a second")
         }
     }
+    @Test fun pageMoving() { ItemStyles.setMany(app, listOf(Prefs.EV_WIFI_ON), listOf("L_variant" to "anim:switch")); page("p_moving", "h1500dp") { ItemScreen(Prefs.EV_WIFI_ON) {} } }
 }

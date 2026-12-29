@@ -595,10 +595,11 @@ object AnimIcons {
             "refresh" -> with(c, 1f, turn = 360f * out(seg(p, 0f, 1f)) + 360f * inOut(e)) {
                 c.drawArc(3.4f, 3.4f, 20.6f, 20.6f, -20f, 290f, false, line)
                 path.reset()
-                path.moveTo(20.8f, 3f)
-                path.lineTo(20.6f, 9.4f)
-                path.lineTo(14.4f, 9f)
-                c.drawPath(path, line)
+                path.moveTo(12.4f, -0.6f)
+                path.lineTo(12.4f, 7.4f)
+                path.lineTo(17f, 3.4f)
+                path.close()
+                c.drawPath(path, fill)
             }
             "eye", "smile" -> {
                 // Two quick blinks.
