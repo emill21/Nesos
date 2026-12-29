@@ -106,6 +106,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -474,26 +475,40 @@ private fun Choices(
     when (tab) {
         "Icons" -> {
             val own = ItemDefaults.iconVariants(item, right).filter { it.first != "none" }
-            fun choice(v: String, name: String) = Choice(v, name, v == icon, art = { ink -> IconArt(item, v, ink, clock) }) { show(v, words) }
+            // The item's usual icon is one tile, whether it was saved as the default or picked by name.
+            val usual = own.any { it.first == "native" } && item.key != Prefs.MEDIA
+            val plain = "glyph:${item.glyph}"
+            val appIcon = usual && item.key in setOf(Prefs.LIVE_PROGRESS, Prefs.LIVE_NAV, Prefs.LIVE_TIMERS, Prefs.LIVE_CALLS)
+            fun choice(v: String, name: String): Choice = when {
+                v == "native" && appIcon -> Choice(v, "App icon", icon == v, art = { ink ->
+                    Text("App\nicon", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ink, textAlign = TextAlign.Center)
+                }) { show(v, words) }
+                v == plain && usual && !appIcon -> Choice(v, name, icon == v || icon == "native", art = { ink -> IconArt(item, v, ink, clock) }) { show("native", words) }
+                else -> Choice(v, name, v == icon, art = { ink -> IconArt(item, v, ink, clock) }) { show(v, words) }
+            }
             val none = Choice("none", "None", icon == "none") { show("none", words) }
-            val picked = if (':' in icon && !icon.startsWith(PicStore.PREFIX) && !icon.startsWith(AnimIcons.PREFIX) && own.none { it.first == icon })
+            // Each look once: some outlined and sharp icons are the same as the rounded one.
+            val glyphs = remember(item.key, right) {
+                Glyphs.distinct(own.map { it.first }.filter { it.startsWith("glyph:") }.map { it.removePrefix("glyph:") } + RelatedIcons.own(item).map { it.first })
+            }
+            fun framed(frame: String) = glyphs.map { g -> choice("$frame:$g", Glyphs.label(g) ?: "Icon") }
+            val framedKinds = listOf("glyph" to "Plain", "ring" to "Ring", "disc" to "Disc")
+            val rest = own.filter { (v, _) -> framedKinds.none { v.startsWith("${it.first}:") } && !(v == "native" && usual && !appIcon) }
+                .map { choice(it.first, it.second) }
+            // One that isn't offered (anymore) stays in view while it's in use.
+            val old = if (framedKinds.any { icon.startsWith("${it.first}:") } && glyphs.none { icon.endsWith(":$it") })
                 listOf(choice(icon, Glyphs.label(icon.substringAfter(':')) ?: "Icon")) else emptyList()
-            val first = listOf(none) + picked + own.map { choice(it.first, it.second) }
-            val mine = RelatedIcons.own(item).filter { (g, _) -> first.none { it.key == "glyph:$g" } }.map { (g, name) -> choice("glyph:$g", name) }
-            if (!open) Strip(first + mine)
-            else {
+            if (!open) {
+                val inFrame = if (icon.startsWith("ring:") || icon.startsWith("disc:")) framed(icon.substringBefore(':')).filter { it.on } else emptyList()
+                Strip(listOf(none) + old + inFrame + rest + framed("glyph"))
+            } else {
                 // Every icon plain, in a ring or on a disc.
-                val kinds = listOf("glyph" to "Plain", "ring" to "Ring", "disc" to "Disc")
-                var frame by remember { mutableStateOf(icon.substringBefore(':').takeIf { k -> kinds.any { it.first == k } } ?: "glyph") }
-                val glyphs = (own.map { it.first }.filter { it.startsWith("glyph:") }.map { it.drop(6) } + RelatedIcons.own(item).map { it.first }).distinct()
-                val framed = glyphs.map { g -> choice("$frame:$g", Glyphs.label(g) ?: "Icon") }
-                val rest = own.filter { (v, _) -> kinds.none { v.startsWith("${it.first}:") } }.map { choice(it.first, it.second) }
-                val old = picked.filter { o -> framed.none { it.key == o.key } && glyphs.none { o.key.endsWith(":$it") } }
+                var frame by remember { mutableStateOf(icon.substringBefore(':').takeIf { k -> framedKinds.any { it.first == k } } ?: "glyph") }
                 Column {
                     Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        kinds.forEach { (k, name) -> Pill(name, k == frame) { frame = k } }
+                        framedKinds.forEach { (k, name) -> Pill(name, k == frame) { frame = k } }
                     }
-                    key(frame) { Options(listOf(none) + old + rest + framed, true) }
+                    key(frame) { Options(listOf(none) + old + rest + framed(frame), true) }
                 }
             }
         }
