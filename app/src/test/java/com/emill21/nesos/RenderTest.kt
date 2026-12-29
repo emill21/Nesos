@@ -358,7 +358,7 @@ class RenderTest {
     fun e10() = ed("e10", "ICON", 1, q = "notnight", f = arrayOf("L_variant" to "anim:switch"))
     fun e11() = ed("e11", "WORDS", 1, true, q = "w360dp-h640dp")
     fun e12() = ed("e12", "STYLE", 1, q = "notnight", open = true)
-    @Test fun undo() {
+    fun undo() {
         val k = Prefs.EV_WIFI_ON
         fun check(n: String, ok: Boolean, more: String = "") = println((if (ok) "OK  " else "WRONG ") + n + " " + more)
         Items.all.forEach { i -> listOf(false, true).forEach { r ->
@@ -431,7 +431,7 @@ class RenderTest {
     fun r3() = ed("r3", "ICON", 0, open = true, key = Prefs.MEDIA)
     fun r4() = ed("r4", "ICON", 0, open = true, key = Prefs.EV_BT_ON, f = arrayOf("L_variant" to "glyph:battery"))
 
-    @Test fun q1() = ed("q1", "ICON", 0, open = true)
+    fun q1() = ed("q1", "ICON", 0, open = true)
     fun q2() = ed("q2", "ICON", 1, open = true)
     fun q3() = ed("q3", "ICON", 2)
     fun q4() = ed("q4", "ENTRY", 1, f = arrayOf("entry" to "confetti", "entrySpeed" to "0.5"))
@@ -472,11 +472,17 @@ class RenderTest {
         save(b, "film")
     }
 
-    @Test fun w2() = ed("w2", "ICON", 0, open = true, key = Prefs.LIVE_TIMERS)
-    @Test fun w3() = ed("w3", "ICON", 0, true, true, Prefs.EV_WIFI_ON, "", "R_variant" to "disc:wifi")
-    @Test fun w4() = ed("w4", "ICON", 0, key = Prefs.EV_AIR_ON)
-    @Test fun dups() { IconLibrary.start(app)
+    fun w2() = ed("w2", "ICON", 0, open = true, key = Prefs.LIVE_TIMERS)
+    fun w3() = ed("w3", "ICON", 0, true, true, Prefs.EV_WIFI_ON, "", "R_variant" to "disc:wifi")
+    fun w4() = ed("w4", "ICON", 0, key = Prefs.EV_AIR_ON)
+    fun dups() { IconLibrary.start(app)
         Items.all.distinctBy { RelatedIcons.own(it) }.forEach { i -> val a = (ItemDefaults.iconVariants(i, false).map { it.first }.filter { it.startsWith("glyph:") }.map { it.drop(6) } + RelatedIcons.own(i).map { it.first }).distinct()
             val b = Glyphs.distinct(a); val near = b.flatMapIndexed { x, m -> b.drop(x + 1).map { Triple(m, it, Glyphs.difference(m, it)) } }.filter { it.third < .16f }
             println("OK  dup ${i.key} ${a.size}->${b.size} gone=${a - b.toSet()} close=${near.joinToString { "${it.first}~${it.second}:%.2f".format(it.third) }}") } }
+
+    @Test fun z1() = ed("z1", "ICON", 1, open = true, f = arrayOf("L_variant" to "anim:wifi_round"))
+    @Test fun z2() { val b = Bitmap.createBitmap(1600, 400, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(Color.BLACK)
+        IconLibrary.start(app)
+        listOf("wifi_round", "wifi").forEachIndexed { r, n -> for (i in 0..7) AnimIcons.draw(c, n, i * 200f + 20, r * 200f + 100, 160f, Color.WHITE, 150L + i * 125, 0L, true, false) }
+        Glyphs.draw(c, "wifi", 1420f, 100f, 160f, 0xFFFF8FC4.toInt()); save(b, "z2") }
 }
